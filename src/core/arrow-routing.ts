@@ -1,0 +1,256 @@
+import type { ServerElement } from '../types.js';
+
+export interface Rect { x: number; y: number; width: number; height: number }
+export type Point = [number, number];
+
+export interface RouteOptions {
+  /** Space kept clear around every shape the path passes (default 16). */
+  margin?: number;
+  /** Space between a shape's edge and the arrow's end (default 8). */
+  gap?: number;
+  /** What a bend costs, in the units of length (default 30): fewer bends are preferred over a slightly shorter path. */
+  bendCost?: number;
+}
+
+type Side = 0 | 1 | 2 | 3; // top, right, bottom, left
+const DIRECTION: readonly Point[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const REACH = 150;
+const MAX_NODES = 40_000;
+
+const overlap = (a0: number, a1: number, b0: number, b1: number): [number, number] | null => {
+  const lo = Math.max(a0, b0);
+  const hi = Math.min(a1, b1);
+  return lo <= hi ? [lo, hi] : null;
+};
+
+// Where an arrow meets a side. When the two shapes face each other with their ranges overlapping, both ends use the
+// middle of the shared range, so the arrow can run straight.
+function port(rect: Rect, side: Side, other: Rect): Point {
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const shared = side % 2 === 1
+    ? overlap(rect.y, rect.y + rect.height, other.y, other.y + other.height)
+    : overlap(rect.x, rect.x + rect.width, other.x, other.x + other.width);
+  const along = shared ? (shared[0] + shared[1]) / 2 : undefined;
+  if (side === 0) return [along ?? cx, rect.y];
+  if (side === 2) return [along ?? cx, rect.y + rect.height];
+  return side === 1 ? [rect.x + rect.width, along ?? cy] : [rect.x, along ?? cy];
+}
+
+const contains = (outer: Rect, inner: Rect): boolean =>
+  outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
+
+const touches = (a: Rect, b: Rect, reach: number): boolean =>
+  a.x - reach < b.x + b.width && a.x + a.width + reach > b.x && a.y - reach < b.y + b.height && a.y + a.height + reach > b.y;
+
+// A binary min-heap of [priority, state].
+class Heap {
+  private items: Array<[number, number]> = [];
+  get size(): number { return this.items.length; }
+  push(priority: number, state: number): void {
+    const items = this.items;
+    items.push([priority, state]);
+    let i = items.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (items[parent]![0] <= items[i]![0]) break;
+      [items[parent], items[i]] = [items[i]!, items[parent]!];
+      i = parent;
+    }
+  }
+  pop(): [number, number] {
+    const items = this.items;
+    const top = items[0]!;
+    const last = items.pop()!;
+    if (items.length > 0) {
+      items[0] = last;
+      let i = 0;
+      for (;;) {
+        const [l, r] = [2 * i + 1, 2 * i + 2];
+        let smallest = i;
+        if (l < items.length && items[l]![0] < items[smallest]![0]) smallest = l;
+        if (r < items.length && items[r]![0] < items[smallest]![0]) smallest = r;
+        if (smallest === i) break;
+        [items[smallest], items[i]] = [items[i]!, items[smallest]!];
+        i = smallest;
+      }
+    }
+    return top;
+  }
+}
+
+// The cheapest right-angled path between two points that stays out of the blocked rectangles (they may be touched).
+function shortestPath(from: Point, to: Point, blocked: readonly Rect[], bendCost: number): { path: Point[]; cost: number } | null {
+  const xs = [...new Set([from[0], to[0], ...blocked.flatMap(r => [r.x, r.x + r.width])])].sort((a, b) => a - b);
+  const ys = [...new Set([from[1], to[1], ...blocked.flatMap(r => [r.y, r.y + r.height])])].sort((a, b) => a - b);
+  if (xs.length * ys.length > MAX_NODES) return null;
+  const nx = xs.length;
+  const ny = ys.length;
+  const inside = (x: number, y: number): boolean => blocked.some(r => x > r.x && x < r.x + r.width && y > r.y && y < r.y + r.height);
+  const free = new Uint8Array(nx * ny);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) free[i * ny + j] = inside(xs[i]!, ys[j]!) ? 0 : 1;
+
+  const start = xs.indexOf(from[0]) * ny + ys.indexOf(from[1]);
+  const goal = xs.indexOf(to[0]) * ny + ys.indexOf(to[1]);
+  if (!free[start] || !free[goal]) return null;
+
+  // State: node * 5 + the direction it was reached by (4 = none yet).
+  const best = new Float64Array(nx * ny * 5).fill(Infinity);
+  const before = new Int32Array(nx * ny * 5).fill(-1);
+  const heap = new Heap();
+  const heuristic = (node: number): number => Math.abs(xs[(node / ny) | 0]! - to[0]) + Math.abs(ys[node % ny]! - to[1]);
+  const first = start * 5 + 4;
+  best[first] = 0;
+  heap.push(heuristic(start), first);
+
+  while (heap.size > 0) {
+    const [, state] = heap.pop();
+    const node = (state / 5) | 0;
+    const dir = state % 5;
+    const cost = best[state]!;
+    if (node === goal) {
+      const path: Point[] = [];
+      for (let st = state; st !== -1; st = before[st]!) {
+        const n = (st / 5) | 0;
+        path.push([xs[(n / ny) | 0]!, ys[n % ny]!]);
+      }
+      return { path: path.reverse(), cost };
+    }
+    const [i, j] = [(node / ny) | 0, node % ny];
+    for (let d = 0; d < 4; d++) {
+      const [ni, nj] = [i + DIRECTION[d]![0], j + DIRECTION[d]![1]];
+      if (ni < 0 || nj < 0 || ni >= nx || nj >= ny || !free[ni * ny + nj]) continue;
+      const [x0, y0, x1, y1] = [xs[i]!, ys[j]!, xs[ni]!, ys[nj]!];
+      if (inside((x0 + x1) / 2, (y0 + y1) / 2)) continue;
+      const next = (ni * ny + nj) * 5 + d;
+      const total = cost + Math.abs(x1 - x0) + Math.abs(y1 - y0) + (dir !== 4 && dir !== d ? bendCost : 0);
+      if (total < best[next]!) {
+        best[next] = total;
+        before[next] = state;
+        heap.push(total + heuristic(ni * ny + nj), next);
+      }
+    }
+  }
+  return null;
+}
+
+const simplify = (points: Point[]): Point[] => {
+  const out: Point[] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    const before = out[out.length - 2];
+    if (before && last && ((before[0] === last[0] && last[0] === p[0]) || (before[1] === last[1] && last[1] === p[1]))) out[out.length - 1] = p;
+    else out.push(p);
+  }
+  return out;
+};
+
+// Whether a path passes through the inside of a rectangle (touching its edge is allowed).
+const crossesInterior = (path: readonly Point[], r: Rect): boolean => path.slice(1).some((p, i) => {
+  const a = path[i]!;
+  return Math.max(a[0], p[0]) > r.x && Math.min(a[0], p[0]) < r.x + r.width && Math.max(a[1], p[1]) > r.y && Math.min(a[1], p[1]) < r.y + r.height;
+});
+const clear = (path: readonly Point[], rects: readonly Rect[]): boolean => !rects.some(r => crossesInterior(path, r));
+
+const bends = (points: readonly Point[]): number => Math.max(0, points.length - 2);
+const length = (points: readonly Point[]): number => points.slice(1).reduce((sum, p, i) => sum + Math.abs(p[0] - points[i]![0]) + Math.abs(p[1] - points[i]![1]), 0);
+
+/**
+ * A right-angled path from one shape to another that keeps clear of the other shapes. The ends sit `gap` outside the
+ * shapes' sides, which are chosen to give the cheapest path. Returns null when there is none (the shapes are walled in
+ * or the canvas is too large to search); the caller then keeps a straight arrow.
+ *
+ * `obstacles` are the shapes in the way. One that contains either end is a backdrop, not an obstacle, and is ignored.
+ */
+export function routeOrthogonal(from: Rect, to: Rect, obstacles: readonly Rect[], options: RouteOptions = {}): Point[] | null {
+  const { margin = 16, gap = 8, bendCost = 30 } = options;
+  const solid = obstacles.filter(o => !contains(o, from) && !contains(o, to));
+  // The last stretch before a shape is straight and long enough to carry an arrowhead; between shapes close together
+  // it is as short as the margin allows.
+  return bestRoute(from, to, solid, 30, { margin, gap, bendCost }) ?? bestRoute(from, to, solid, margin, { margin, gap, bendCost });
+}
+
+// Leaving a shape on the side that faces the other, and arriving on the side that faces back, reads as a flow; any other
+// pair costs this much extra, so it is chosen only when it is clearly shorter.
+const SIDE_PENALTY = 40;
+function facingSides(from: Rect, to: Rect): [Side, Side] {
+  const [dx, dy] = [to.x + to.width / 2 - (from.x + from.width / 2), to.y + to.height / 2 - (from.y + from.height / 2)];
+  const out: Side = Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 2 : 0) : (dx >= 0 ? 1 : 3);
+  return [out, ((out + 2) % 4) as Side];
+}
+
+function bestRoute(from: Rect, to: Rect, solid: readonly Rect[], stub: number, { margin, gap, bendCost }: Required<RouteOptions>): Point[] | null {
+  const everything = [from, to, ...solid];
+  const [facingOut, facingIn] = facingSides(from, to);
+  const grown = (r: Rect): Rect => ({ x: r.x - margin, y: r.y - margin, width: r.width + 2 * margin, height: r.height + 2 * margin });
+
+  // Every side pair, cheapest possible first: a pair can cost no less than the distance between its two ends, so the
+  // search stops as soon as that exceeds the best path found (usually after the first one or two).
+  const pairs = ([0, 1, 2, 3] as Side[]).flatMap(a => ([0, 1, 2, 3] as Side[]).map(b => {
+    const [pa, pb] = [port(from, a, to), port(to, b, from)];
+    const p0: Point = [pa[0] + DIRECTION[a]![0] * gap, pa[1] + DIRECTION[a]![1] * gap];
+    const p3: Point = [pb[0] + DIRECTION[b]![0] * gap, pb[1] + DIRECTION[b]![1] * gap];
+    const s0: Point = [p0[0] + DIRECTION[a]![0] * stub, p0[1] + DIRECTION[a]![1] * stub];
+    const s1: Point = [p3[0] + DIRECTION[b]![0] * stub, p3[1] + DIRECTION[b]![1] * stub];
+    return { p0, p3, s0, s1, penalty: (a === facingOut ? 0 : SIDE_PENALTY) + (b === facingIn ? 0 : SIDE_PENALTY), lower: Math.abs(p3[0] - p0[0]) + Math.abs(p3[1] - p0[1]) };
+  })).sort((x, y) => x.lower - y.lower);
+
+  const best: { path: Point[] | null; cost: number } = { path: null, cost: Infinity };
+  // A candidate is kept when it keeps clear of every shape, and of the two it joins, and is cheaper than the best so far.
+  const consider = (path: Point[], penalty: number): boolean => {
+    if (!clear(path, solid) || crossesInterior(path, from) || crossesInterior(path, to)) return false;
+    const cost = length(path) + bendCost * bends(path) + penalty;
+    if (cost < best.cost) Object.assign(best, { path, cost });
+    return true;
+  };
+
+  for (const { p0, p3, s0, s1, lower, penalty } of pairs) {
+    if (lower >= best.cost) break;
+    // Often the two ends line up, and no search is needed.
+    if ((s0[0] === s1[0] || s0[1] === s1[1]) && consider(simplify([p0, s0, s1, p3]), penalty)) continue;
+    const region = { x: Math.min(s0[0], s1[0]), y: Math.min(s0[1], s1[1]), width: Math.abs(s1[0] - s0[0]), height: Math.abs(s1[1] - s0[1]) };
+    // A path found among the nearby shapes may still run past one left out, so it is checked against all of them.
+    for (const among of [everything.filter(o => touches(region, o, REACH)), everything]) {
+      const found = shortestPath(s0, s1, among.map(grown), bendCost);
+      if (found && consider(simplify([p0, ...found.path, p3]), penalty)) break;
+    }
+  }
+  return best.path;
+}
+
+const NOT_OBSTACLES = new Set(['arrow', 'line', 'freedraw', 'frame', 'magicframe']);
+const SHAPE_TYPES = new Set(['rectangle', 'diamond', 'ellipse']);
+
+const rectOf = (e: ServerElement): Rect => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
+
+/**
+ * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
+ * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
+ * (which sit inside their shapes). Returns false, leaving the arrow alone, when there is no route.
+ */
+export function routeArrowAround(arrow: ServerElement, start: ServerElement, end: ServerElement, elements: Iterable<ServerElement>): boolean {
+  if (start.id === end.id) return false;
+  const all = [...elements];
+  const [startBox, endBox] = [rectOf(start), rectOf(end)];
+  // A zone behind the ends (it contains one of them) is a backdrop; the text written inside it, such as its title, is
+  // annotation, not something to route round.
+  const zones = all.filter(e => SHAPE_TYPES.has(e.type) && e.id !== start.id && e.id !== end.id && (contains(rectOf(e), startBox) || contains(rectOf(e), endBox))).map(rectOf);
+  const obstacles: Rect[] = [];
+  for (const e of all) {
+    if (e.isDeleted || NOT_OBSTACLES.has(e.type) || e.id === start.id || e.id === end.id || e.id === arrow.id) continue;
+    if (e.type === 'text' && (e.containerId || zones.some(z => contains(z, rectOf(e))))) continue;
+    const box = rectOf(e);
+    // Whatever lies inside an end shape (a card's header and text, a label) is part of it: the path stops at its outline.
+    if (contains(rectOf(start), box) || contains(rectOf(end), box)) continue;
+    obstacles.push(box);
+  }
+  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles);
+  if (!path) return false;
+  const [x, y] = path[0]!;
+  const points = path.map(([px, py]): Point => [px - x, py - y]);
+  const xs = points.map(p => p[0]);
+  const ys = points.map(p => p[1]);
+  Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+  return true;
+}

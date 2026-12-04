@@ -1,0 +1,80 @@
+import type { AiProvider, Block, Message, RunEvent, SecretResolver, ToolSpec } from './types.js';
+
+// A tool result goes back to the model whole; a describe of a large canvas must not exhaust its context.
+const MAX_RESULT_CHARS = 20000;
+
+export interface RunOptions {
+  provider: AiProvider;
+  model: string;
+  system: string;
+  tools: ToolSpec[];
+  callTool: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>;
+  resolver: SecretResolver;
+  maxSteps: number;
+  maxOutputTokens: number;
+  // Earlier turns of a chat, as plain text: tool steps are not carried over, the model looks at the canvas again.
+  history?: Message[];
+  // One line per step, tool and outcome, never the prompt or the reply: for the server log.
+  log?: (line: string) => void;
+  signal?: AbortSignal;
+}
+
+const truncate = (text: string): string =>
+  text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated: ${text.length - MAX_RESULT_CHARS} more characters]`;
+
+async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: boolean }, options: RunOptions): Promise<{ text: string; isError: boolean }> {
+  if (call.invalid) return { text: `The arguments for "${call.name}" were not valid JSON; call it again with valid arguments.`, isError: true };
+  try { return await options.callTool(call.name, call.input); }
+  catch (error) { return { text: (error as Error).message, isError: true }; }
+}
+
+export async function* runConversation(userMessage: string, options: RunOptions): AsyncGenerator<RunEvent> {
+  const { provider, model, signal } = options;
+  let steps = 0;
+  try {
+    const key = await options.resolver.resolve(provider.id);
+    const messages: Message[] = [...(options.history ?? []), { role: 'user', content: [{ type: 'text', text: userMessage }] }];
+
+    while (steps < options.maxSteps && !signal?.aborted) {
+      steps += 1;
+      const assistant: Block[] = [];
+      let text = '';
+      let stop: 'end' | 'tool_use' | 'max_tokens' = 'end';
+      let usage: { outputTokens: number; reasoningTokens?: number } | undefined;
+      for await (const event of provider.stream({ model, system: options.system, messages, tools: options.tools, maxTokens: options.maxOutputTokens, apiKey: key, signal })) {
+        if (event.type === 'text') { text += event.text; yield { type: 'text', text: event.text }; }
+        else if (event.type === 'tool_use') assistant.push(event);
+        else if (event.type === 'usage') usage = event;
+        else stop = event.reason;
+      }
+      const spent = usage ? `, ${usage.outputTokens} output tokens${usage.reasoningTokens ? ` (${usage.reasoningTokens} reasoning)` : ''}` : '';
+      options.log?.(`step ${steps}: stop=${stop}${spent}`);
+      if (text) assistant.unshift({ type: 'text', text });
+      messages.push({ role: 'assistant', content: assistant });
+
+      if (stop === 'max_tokens') {
+        const used = usage ? ` (${usage.outputTokens} used${usage.reasoningTokens ? `, ${usage.reasoningTokens} of them on reasoning` : ''})` : '';
+        throw new Error(`The model ran out of output tokens${used}; a reasoning model spends them on thinking too. Raise AI_MAX_OUTPUT_TOKENS, lower the model's reasoning effort with AI_REQUEST_EXTRA, or ask for less`);
+      }
+      const calls = assistant.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use');
+      if (calls.length === 0) { yield { type: 'done', steps, stopped: false }; return; }
+
+      const results: Block[] = [];
+      for (const call of calls) {
+        if (signal?.aborted) break;
+        const result = await runTool(call, options);
+        options.log?.(`tool ${call.name} ${result.isError ? `failed: ${result.text.slice(0, 200)}` : 'ok'}`);
+        yield { type: 'tool', name: call.name, isError: result.isError };
+        results.push({ type: 'tool_result', toolUseId: call.id, content: truncate(result.text), isError: result.isError });
+      }
+      if (signal?.aborted) break;
+      messages.push({ role: 'user', content: results });
+    }
+
+    if (signal?.aborted) yield { type: 'done', steps, stopped: true };
+    else yield { type: 'error', message: `Stopped after ${options.maxSteps} steps; raise AI_MAX_STEPS to allow more` };
+  } catch (error) {
+    if (signal?.aborted) yield { type: 'done', steps, stopped: true };
+    else yield { type: 'error', message: (error as Error).message };
+  }
+}

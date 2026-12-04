@@ -1,0 +1,180 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createCanvas } from './canvas.js';
+import { MAIN_CANVAS_ID, isCanvasId } from './canvas-id.js';
+import type { Canvas } from './canvas.js';
+import { STATE_FILE_NAME, commitCanvasMutation, forgetDurableBlobs, loadDurableState } from './canvas-persistence.js';
+import type { DurableStateStatus } from './canvas-persistence.js';
+
+const MAX_NAME_CHARS = 80;
+const META_FILE = 'canvas.json';
+const CANVASES_DIR = 'canvases';
+const TRASH_DIR = '.trash';
+
+export class CanvasError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export interface CanvasSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface CanvasMeta {
+  name: string;
+  createdAt: string;
+}
+
+const slugify = (name: string): string =>
+  name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+
+// The main canvas keeps the data directory itself, so a deployment that predates
+// multiple canvases keeps its saved scene where it is. The others live in canvases/<id>.
+export class CanvasRegistry {
+  private readonly canvases = new Map<string, Canvas>();
+
+  constructor(private readonly root: string | null) {}
+
+  // Call once the data directory lock is held.
+  openMain(): DurableStateStatus {
+    return this.load(MAIN_CANVAS_ID, this.root).status;
+  }
+
+  main(): Canvas {
+    return this.canvases.get(MAIN_CANVAS_ID)!;
+  }
+
+  get(id: string): Canvas | undefined {
+    const loaded = this.canvases.get(id);
+    if (loaded || !isCanvasId(id) || !this.root) return loaded;
+    const dir = this.directoryOf(id);
+    return existsSync(dir) ? this.load(id, dir).canvas : undefined;
+  }
+
+  list(): CanvasSummary[] {
+    const ids = new Set<string>([MAIN_CANVAS_ID, ...this.canvases.keys()]);
+    if (this.root && existsSync(join(this.root, CANVASES_DIR))) {
+      for (const entry of readdirSync(join(this.root, CANVASES_DIR), { withFileTypes: true })) {
+        if (entry.isDirectory() && isCanvasId(entry.name)) ids.add(entry.name);
+      }
+    }
+    return [...ids].map(id => this.summary(id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  }
+
+  create(name: unknown): Canvas {
+    const clean = this.cleanName(name);
+    const base = slugify(clean) || 'canvas';
+    let id = base;
+    for (let n = 2; this.exists(id); n++) id = `${base.slice(0, 40 - String(n).length - 1)}-${n}`;
+    return this.make(id, clean);
+  }
+
+  rename(id: string, name: unknown): Canvas {
+    const canvas = this.require(id);
+    canvas.name = this.cleanName(name);
+    this.writeMeta(canvas);
+    return canvas;
+  }
+
+  duplicate(id: string, name: unknown): Canvas {
+    const source = this.require(id);
+    const copy = this.create(name ?? `${source.name} copy`);
+    try {
+      commitCanvasMutation(copy, () => {
+        source.elements.forEach((element, key) => copy.elements.set(key, structuredClone(element)));
+        source.files.forEach((file, key) => copy.files.set(key, { ...file }));
+        source.comments.forEach((comment, key) => copy.comments.set(key, structuredClone(comment)));
+      });
+    } catch (error) {
+      this.discard(copy);
+      throw error;
+    }
+    return copy;
+  }
+
+  // A removed canvas is moved aside, not deleted, so it can still be put back by hand.
+  remove(id: string): Canvas {
+    if (id === MAIN_CANVAS_ID) throw new CanvasError(400, 'The main canvas cannot be deleted');
+    const canvas = this.require(id);
+    this.discard(canvas);
+    return canvas;
+  }
+
+  private discard(canvas: Canvas): void {
+    this.canvases.delete(canvas.id);
+    if (!canvas.dir || !this.root) return;
+    forgetDurableBlobs(canvas.dir);
+    const trash = join(this.root, CANVASES_DIR, TRASH_DIR);
+    mkdirSync(trash, { recursive: true, mode: 0o700 });
+    renameSync(canvas.dir, join(trash, `${canvas.id}-${Date.now()}-${randomUUID().slice(0, 8)}`));
+  }
+
+  private require(id: string): Canvas {
+    const canvas = this.get(id);
+    if (!canvas) throw new CanvasError(404, `Canvas "${id}" not found`);
+    return canvas;
+  }
+
+  private exists(id: string): boolean {
+    return id === MAIN_CANVAS_ID || this.canvases.has(id) || Boolean(this.root && existsSync(this.directoryOf(id)));
+  }
+
+  private directoryOf(id: string): string {
+    return id === MAIN_CANVAS_ID ? this.root! : join(this.root!, CANVASES_DIR, id);
+  }
+
+  private cleanName(name: unknown): string {
+    if (typeof name !== 'string' || !name.trim()) throw new CanvasError(400, 'name is required');
+    if (name.trim().length > MAX_NAME_CHARS) throw new CanvasError(400, `name is limited to ${MAX_NAME_CHARS} characters`);
+    return name.trim();
+  }
+
+  private make(id: string, name: string): Canvas {
+    const dir = this.root ? this.directoryOf(id) : null;
+    if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const { canvas } = this.load(id, dir, name);
+    this.writeMeta(canvas);
+    return canvas;
+  }
+
+  private load(id: string, dir: string | null, name?: string): { canvas: Canvas; status: DurableStateStatus } {
+    const meta = this.readMeta(dir);
+    const canvas = createCanvas(id, name ?? meta?.name ?? (id === MAIN_CANVAS_ID ? 'Main' : id), dir, meta?.createdAt);
+    const status = loadDurableState(canvas);
+    this.canvases.set(id, canvas);
+    return { canvas, status };
+  }
+
+  private summary(id: string): CanvasSummary {
+    const loaded = this.canvases.get(id);
+    const dir = loaded ? loaded.dir : this.root ? this.directoryOf(id) : null;
+    const meta = loaded ? null : this.readMeta(dir);
+    const statePath = dir ? join(dir, STATE_FILE_NAME) : null;
+    const modified = statePath && existsSync(statePath) ? statSync(statePath).mtime.toISOString() : null;
+    const createdAt = loaded?.createdAt ?? meta?.createdAt ?? modified ?? new Date(0).toISOString();
+    return { id, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt };
+  }
+
+  private readMeta(dir: string | null): CanvasMeta | null {
+    if (!dir) return null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(dir, META_FILE), 'utf8'));
+      return typeof parsed?.name === 'string' && typeof parsed.createdAt === 'string' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeMeta(canvas: Canvas): void {
+    if (!canvas.dir) return;
+    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt };
+    const temporary = join(canvas.dir, `.tmp-${randomUUID()}.json`);
+    writeFileSync(temporary, JSON.stringify(meta), { mode: 0o600 });
+    renameSync(temporary, join(canvas.dir, META_FILE));
+  }
+}

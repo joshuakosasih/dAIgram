@@ -1,0 +1,356 @@
+import { test, expect } from '@playwright/test';
+import { base } from './fixtures.mjs';
+
+const frame = (id, name, x, index) => ({ ...base, id, type: 'frame', name, x, y: 0, width: 800, height: 500, index });
+const ENABLED = { enabled: true, provider: 'openai-compatible', model: 'test-model', busy: false };
+const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
+
+async function open(page, request, elements = []) {
+  expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+}
+
+// The server side is covered by check-ai-api.mjs; here the page talks to a stand-in.
+async function mockAi(page, { status = ENABLED, events = [{ type: 'done', steps: 1, stopped: false }], hold } = {}) {
+  const runs = [];
+  const runHeaders = [];
+  const stops = [];
+  const streams = [];
+  await page.route('**/api/ai/status', route => route.fulfill({ json: status }));
+  await page.route('**/api/ai/runs', async route => { runs.push(route.request().postDataJSON()); runHeaders.push(route.request().headers()); await route.fulfill({ status: 202, json: { runId: `run${runs.length}` } }); });
+  await page.route('**/api/ai/runs/*/events', async route => {
+    streams.push(route.request().url());
+    if (hold) await hold.promise;
+    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse(typeof events === 'function' ? events(runs.length) : events) });
+  });
+  await page.route('**/api/ai/runs/*/stop', route => { stops.push(route.request().url()); hold?.release(); return route.fulfill({ json: { stopped: true } }); });
+  return { runs, runHeaders, stops, streams };
+}
+
+const gate = () => { let release; const promise = new Promise(r => { release = r; }); return { promise, release }; };
+const chat = page => page.getByRole('button', { name: 'Chat', exact: true });
+const message = page => page.getByRole('textbox', { name: 'Message' });
+const send = page => page.getByRole('button', { name: 'Send' });
+
+test('without configuration the drawer says so and cannot send', async ({ page, request }) => {
+  await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await open(page, request);
+  await chat(page).click();
+  await expect(page.getByText('Set AI_PROVIDER.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Connect an AI' })).toBeVisible();
+  await expect(message(page)).toBeDisabled();
+});
+
+test('a message streams the reply and the tool steps, and the next one carries the chat so far', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [
+    { type: 'tool', name: 'batch_create_elements', isError: false },
+    { type: 'text', text: 'Added a box.' },
+    { type: 'done', steps: 2, stopped: false }
+  ] });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('draw a box');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('draw a box');
+  await expect(page.getByRole('log')).toContainText('ran batch_create_elements');
+  await expect(page.getByRole('log')).toContainText('Added a box.');
+  expect(ai.runs[0]).toEqual({ message: 'draw a box', history: [] });
+
+  await message(page).fill('now make it blue');
+  await message(page).press('Enter');
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].history).toEqual([{ role: 'user', text: 'draw a box' }, { role: 'assistant', text: 'Added a box.' }]);
+
+  await page.getByRole('button', { name: 'Close AI chat' }).click();
+  await chat(page).click();
+  await expect(page.getByRole('log')).toContainText('draw a box');
+});
+
+test('the current frame is the default scope, and it can be switched off', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await open(page, request, [frame('fa', 'Alpha', 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
+  await page.getByRole('tab', { name: /^Alpha/ }).click();
+  await chat(page).click();
+  await expect(page.getByLabel('Only change “Alpha”')).toBeChecked();
+  await message(page).fill('tidy');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].frame).toBe('fa');
+
+  await page.getByLabel('Only change “Alpha”').uncheck();
+  await message(page).fill('and the rest');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].frame).toBeUndefined();
+});
+
+test('Stop ends the run and says so', async ({ page, request }) => {
+  const hold = gate();
+  const ai = await mockAi(page, { hold, events: [{ type: 'done', steps: 1, stopped: true }] });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('slow thing');
+  await send(page).click();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('log')).toContainText('Stopped.');
+  expect(ai.stops).toHaveLength(1);
+  await message(page).fill('again');
+  await expect(send(page)).toBeEnabled();
+});
+
+test('the server\'s refusal, such as a run already in progress, is shown', async ({ page, request }) => {
+  await mockAi(page);
+  await page.route('**/api/ai/runs', route => route.fulfill({ status: 409, json: { error: 'A run is already in progress' } }));
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('hi');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('A run is already in progress');
+});
+
+test('leaving the page stops a run that is still going', async ({ page, request }) => {
+  const hold = gate();
+  const ai = await mockAi(page, { hold });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('long job');
+  await send(page).click();
+  await expect.poll(() => ai.streams.length).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect.poll(() => ai.stops.length).toBe(1);
+  hold.release();
+});
+
+test('Chat and Comments do not open on top of each other', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await expect(page.getByRole('complementary', { name: 'Comments' })).toBeVisible();
+  await chat(page).click();
+  await expect(page.getByRole('complementary', { name: 'AI chat' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Comments' })).toBeHidden();
+});
+
+test('a long chat is trimmed to what the server accepts, oldest first, and never starts with a reply', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: 'y'.repeat(3900) }, { type: 'done', steps: 1, stopped: false }] });
+  await open(page, request);
+  await chat(page).click();
+  for (let n = 1; n <= 14; n++) {
+    await message(page).fill(`message ${n} ${'q'.repeat(3000)}`);
+    await send(page).click();
+    await expect.poll(() => ai.runs.length).toBe(n);
+    await expect(send(page).or(page.getByRole('button', { name: 'Stop' }))).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden();
+  }
+  const { history } = ai.runs.at(-1);
+  expect(history.length).toBeLessThanOrEqual(40);
+  expect(history.reduce((sum, turn) => sum + turn.text.length, 0)).toBeLessThanOrEqual(40000);
+  expect(history.every((turn, i) => turn.role === (i % 2 === 0 ? 'user' : 'assistant'))).toBe(true);
+  expect(history.at(-2).text).toContain('message 13');
+});
+
+test('a message that got no answer is not carried into the next one', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  let refusals = 2;
+  await page.route('**/api/ai/runs', async route => {
+    if (refusals-- > 0) { await route.fulfill({ status: 409, json: { error: 'A run is already in progress' } }); return; }
+    ai.runs.push(route.request().postDataJSON());
+    await route.fulfill({ status: 202, json: { runId: `run${ai.runs.length}` } });
+  });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('first try');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('A run is already in progress');
+  await message(page).fill('second try');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('second try');
+  await expect(page.getByRole('log').getByText('A run is already in progress')).toHaveCount(2);
+  await message(page).fill('third try');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].history).toEqual([]);
+});
+
+test('Stop pressed before the server has answered still stops the run', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  const answer = gate();
+  await page.route('**/api/ai/runs', async route => {
+    ai.runs.push(route.request().postDataJSON());
+    await answer.promise;
+    await route.fulfill({ status: 202, json: { runId: 'late' } });
+  });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('go');
+  await send(page).click();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  expect(ai.stops).toHaveLength(0);
+  answer.release();
+  await expect.poll(() => ai.stops.length).toBe(1);
+  expect(ai.stops[0]).toContain('/runs/late/stop');
+});
+
+test('a last event with no blank line after it is still read', async ({ page, request }) => {
+  await mockAi(page);
+  await page.route('**/api/ai/runs/*/events', route => route.fulfill({
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+    body: `data: ${JSON.stringify({ type: 'text', text: 'All done.' })}\r\n\r\ndata: ${JSON.stringify({ type: 'done', steps: 1, stopped: false })}`
+  }));
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('go');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('All done.');
+  await expect(page.getByRole('log')).not.toContainText('connection to the run was lost');
+});
+
+test('a reply that is only whitespace is not carried into the next message', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: '\n\n' }, { type: 'tool', name: 'describe_scene', isError: false }, { type: 'done', steps: 2, stopped: false }] });
+  await open(page, request);
+  await chat(page).click();
+  for (const text of ['first', 'second']) {
+    await message(page).fill(text);
+    await send(page).click();
+    await expect(page.getByRole('log')).toContainText(text);
+    await expect(send(page).or(page.getByRole('button', { name: 'Stop' }))).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden();
+  }
+  expect(ai.runs[1].history).toEqual([]);
+});
+
+test('the chat survives a reload and carries on from it, New chat clears it, and a day-old chat is dropped', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: 'Added a box.' }, { type: 'done', steps: 1, stopped: false }] });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('draw a box');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('Added a box.');
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await chat(page).click();
+  await expect(page.getByRole('log')).toContainText('Added a box.');
+  await message(page).fill('make it blue');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].history).toEqual([{ role: 'user', text: 'draw a box' }, { role: 'assistant', text: 'Added a box.' }]);
+
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.reload();
+  await chat(page).click();
+  await expect(page.getByRole('log')).not.toContainText('Added a box.');
+
+  await message(page).fill('again');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('Added a box.');
+  await expect(send(page)).toBeVisible();
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('jdraw-ai-chat:main'));
+    localStorage.setItem('jdraw-ai-chat:main', JSON.stringify({ ...saved, savedAt: Date.now() - 13 * 60 * 60 * 1000 }));
+  });
+  await page.reload();
+  await chat(page).click();
+  await expect(page.getByRole('log')).not.toContainText('again');
+});
+
+const connect = page => page.getByRole('region', { name: 'Connect an AI' });
+
+async function saveOwnKey(page) {
+  await connect(page).getByRole('radio', { name: /My own key/ }).check();
+  await connect(page).getByRole('textbox', { name: 'Model' }).fill('my-model');
+  await connect(page).getByLabel('API key', { exact: true }).fill('sk-browser-key');
+  await connect(page).getByRole('button', { name: 'Use this key' }).click();
+}
+
+test('with no server model, the connect panel takes your own key, and the chat then runs on it', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await open(page, request);
+  await chat(page).click();
+  await expect(connect(page).getByText('claude mcp add --transport http excalidraw')).toBeVisible();
+  await saveOwnKey(page);
+  await expect(connect(page)).toHaveCount(0);
+  await message(page).fill('draw a box');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runHeaders[0]).toMatchObject({ 'x-ai-provider': 'openai-compatible', 'x-ai-base-url': 'https://api.openai.com/v1', 'x-ai-model': 'my-model', 'x-ai-key': 'sk-browser-key' });
+  expect(ai.runs[0], 'the key is in a header, not the body').toEqual({ message: 'draw a box', history: [] });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('jdraw-ai-chat:main'))).not.toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('jdraw-ai-chat:main'))).not.toContain('sk-browser-key');
+});
+
+test('with a server model and your own key, you pick which answers; the server\'s sends no key', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(connect(page).getByRole('radio', { name: /The server's model/ })).toBeChecked();
+  await saveOwnKey(page);
+  await expect(page.locator('.ai-model')).toHaveText('my-model (your key)');
+  await connect(page).getByRole('radio', { name: /The server's model/ }).check();
+  await expect(page.locator('.ai-model')).toHaveText('test-model');
+  await message(page).fill('hello');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(Object.keys(ai.runHeaders[0]).filter(h => h.startsWith('x-ai-'))).toEqual([]);
+});
+
+test('Remove key forgets it, and the choice survives a reload', async ({ page, request }) => {
+  await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await open(page, request);
+  await chat(page).click();
+  await saveOwnKey(page);
+  await page.reload();
+  await expect(page.locator('.ai-model')).toHaveText('my-model (your key)');
+  await chat(page).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await connect(page).getByRole('button', { name: 'Remove key' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('jdraw-ai-own'))).toBeNull();
+  await expect(message(page)).toBeDisabled();
+});
+
+test('a failed status request does not start spending your own key', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await page.route('**/api/ai/status', route => route.abort());
+  await open(page, request);
+  await chat(page).click();
+  await page.evaluate(() => localStorage.setItem('jdraw-ai-own', JSON.stringify({ provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'm', apiKey: 'sk-x' })));
+  await page.reload();
+  await chat(page).click();
+  await expect(connect(page)).toBeVisible();
+  await expect(message(page)).toBeDisabled();
+  expect(ai.runs).toHaveLength(0);
+  // The key is saved but not chosen: its radio is unchecked, and choosing it is what makes the chat use it.
+  const mine = connect(page).getByRole('radio', { name: /My own key/ });
+  await expect(mine).not.toBeChecked();
+  // The panel closes as soon as the chat is usable.
+  await mine.click();
+  await expect(message(page)).toBeEnabled();
+});
+
+test('a key with characters a header cannot carry is not accepted', async ({ page, request }) => {
+  await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await open(page, request);
+  await chat(page).click();
+  await connect(page).getByRole('textbox', { name: 'Model' }).fill('my-model');
+  await connect(page).getByLabel('API key', { exact: true }).fill('sk-with space');
+  await expect(connect(page).getByRole('button', { name: 'Use this key' })).toBeDisabled();
+  await connect(page).getByLabel('API key', { exact: true }).fill('sk-clean');
+  await expect(connect(page).getByRole('button', { name: 'Use this key' })).toBeEnabled();
+});
+
+test('choosing the server\'s model shows no key form; choosing My own key does', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(connect(page).getByRole('radio', { name: /The server's model/ })).toBeChecked();
+  await expect(connect(page).getByRole('textbox', { name: 'Model' })).toHaveCount(0);
+  await expect(connect(page).getByLabel('API key', { exact: true })).toHaveCount(0);
+  await connect(page).getByRole('radio', { name: /My own key/ }).check();
+  await expect(connect(page).getByRole('textbox', { name: 'Model' })).toBeVisible();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).check();
+  await expect(connect(page).getByRole('textbox', { name: 'Model' })).toHaveCount(0);
+});

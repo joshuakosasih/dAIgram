@@ -1,0 +1,201 @@
+#!/usr/bin/env node
+// layout_diagram: the layout on its own, then drawn through the MCP tool, a frame and the CLI.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { layoutDiagram } from '../dist/core/diagram-layout.js';
+import { checkLayout } from '../dist/core/layout-check.js';
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+
+const erd = {
+  direction: 'right',
+  nodes: [
+    { id: 'users', kind: 'table', label: 'users', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }, { name: 'email', value: 'text' }] },
+    { id: 'orders', kind: 'table', label: 'orders', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }, { name: 'user_id', value: 'uuid', marker: 'FK' }, { name: 'total', value: 'numeric' }] },
+    { id: 'sample', kind: 'json', label: 'orders row (example)', json: { id: '7f3a', total: 42.5 } },
+  ],
+  edges: [{ from: 'orders', to: 'users', label: 'many-to-one' }, { from: 'sample', to: 'orders', style: 'dotted' }],
+};
+const flow = {
+  nodes: [{ id: 'start', kind: 'terminator', label: 'Request' }, { id: 'a', label: 'Check A' }, { id: 'b', label: 'Check B' },
+    { id: 'both', kind: 'decision', label: 'A and B?' }, { id: 'ok', label: 'Serve' }, { id: 'no', label: 'Reject', color: 'red' }],
+  groups: [{ label: 'Independent checks', nodes: ['a', 'b'] }],
+  edges: [{ from: 'start', to: 'a' }, { from: 'start', to: 'b' }, { from: 'a', to: 'both' }, { from: 'b', to: 'both' }, { from: 'both', to: 'ok', label: 'Yes' }, { from: 'both', to: 'no', label: 'No' }],
+};
+const centre = (laid, id) => { const e = laid.elements.find(x => x.id === id); return [e.x + e.width / 2, e.y + e.height / 2]; };
+
+await check('what cannot be drawn is left out and reported, and the rest is drawn', async () => {
+  const laid = await layoutDiagram({
+    nodes: [{ id: 'a' }, { id: 'a' }, { id: 'b' }],
+    edges: [{ from: 'a', to: 'zzz' }, { from: 'a', to: 'a' }, { from: 'a', to: 'b' }, { from: 'a', to: 'b' }],
+    groups: [{ label: 'g', nodes: ['nope', 'a'] }, { label: 'h', nodes: ['a'] }, { label: 'empty', nodes: ['nope'] }],
+  });
+  assert.deepEqual(Object.keys(laid.shapes).sort(), ['a', 'b']);
+  assert.equal(laid.elements.filter(e => e.type === 'arrow').length, 1);
+  assert.equal(laid.elements.filter(e => e.type === 'rectangle' && e.id?.startsWith('group-')).length, 1);
+  for (const word of ['listed twice', '"zzz"', 'to itself', 'two groups', 'no nodes', 'drawn once']) assert.ok(laid.warnings.some(w => w.includes(word)), word);
+});
+
+await check('ids that would clash get a number added, whatever builds them', async () => {
+  const laid = await layoutDiagram({ nodes: [{ id: 'a', kind: 'table', rows: [] }, { id: 'a-header' }, { id: 'group-1' }, { id: 'b' }], groups: [{ label: 'Z', nodes: ['b'] }] });
+  const ids = laid.elements.map(e => e.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.includes('a-header') && ids.includes('a-header-2') && ids.includes('group-1-2'));
+});
+
+await check('ids already on the canvas make the diagram take a prefix', async () => {
+  const laid = await layoutDiagram({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] }, new Set(['a']));
+  assert.equal(laid.idPrefix, 'd2-');
+  assert.ok(laid.elements.every(e => !e.id || e.id.startsWith('d2-')));
+  assert.ok(laid.warnings.some(w => w.includes('d2-')));
+});
+
+await check('a json value that is huge or nested too deeply is trimmed, and long lines are cut', async () => {
+  const huge = await layoutDiagram({ nodes: [{ id: 'j', kind: 'json', json: 'x'.repeat(200000) }] });
+  assert.ok(huge.elements.find(e => e.id === 'j-body').text.length < 5000);
+  let deep = {};
+  for (let i = 0; i < 200000; i++) deep = { d: deep };
+  await layoutDiagram({ nodes: [{ id: 'j', kind: 'json', json: deep }] });
+  const laid = await layoutDiagram({ nodes: [{ id: 'j', kind: 'json', json: { text: 'y'.repeat(5000) } }] });
+  assert.ok(laid.elements.find(e => e.id === 'j-body').text.split('\n').every(line => line.length <= 101));
+});
+
+await check('the most the tool accepts is laid out in a few seconds', async () => {
+  const nodes = Array.from({ length: 100 }, (_, i) => ({ id: `n${i}`, label: `Node ${i}` }));
+  const edges = Array.from({ length: 200 }, (_, i) => ({ from: `n${i % 100}`, to: `n${(i * 7 + 13) % 100 === i % 100 ? (i + 1) % 100 : (i * 7 + 13) % 100}`, label: 'x' }))
+    .filter((e, i, all) => all.findIndex(o => o.from === e.from && o.to === e.to) === i);
+  const groups = Array.from({ length: 20 }, (_, g) => ({ label: `G${g}`, nodes: nodes.slice(g * 5, g * 5 + 5).map(n => n.id) }));
+  const started = Date.now();
+  await layoutDiagram({ nodes, edges, groups });
+  assert.ok(Date.now() - started < 20000, `${Date.now() - started} ms`);
+});
+
+await check('the direction decides the flow: down puts a target below its source, right puts it to the right', async () => {
+  const spec = { nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] };
+  const down = await layoutDiagram(spec);
+  assert.ok(centre(down, 'b')[1] > centre(down, 'a')[1] + 60 && Math.abs(centre(down, 'b')[0] - centre(down, 'a')[0]) < 5);
+  const right = await layoutDiagram({ ...spec, direction: 'right' });
+  assert.ok(centre(right, 'b')[0] > centre(right, 'a')[0] + 100);
+});
+
+await check('shapes are sized to their labels, and a card is an outer shape, a header and a body', async () => {
+  const laid = await layoutDiagram({ nodes: [{ id: 'short', label: 'A' }, { id: 'long', label: 'A fairly long label for a box' }, { id: 't', kind: 'table', label: 'users', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }] }] });
+  const w = id => laid.elements.find(e => e.id === id).width;
+  assert.ok(w('long') > w('short') + 100);
+  for (const part of ['t', 't-header', 't-body']) assert.ok(laid.elements.some(e => e.id === part), part);
+  assert.equal(laid.shapes.t, 't');
+  assert.match(laid.elements.find(e => e.id === 't-body').text, /PK id\s+uuid/);
+});
+
+await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
+  for (const spec of [erd, flow]) {
+    const laid = await layoutDiagram(spec);
+    const arrows = laid.elements.filter(e => e.type === 'arrow');
+    assert.equal(arrows.length, spec.edges.length);
+    const shapesOnly = laid.elements.filter(e => e.type !== 'arrow');
+    const report = checkLayout(shapesOnly.map(e => ({ ...e, width: e.width, height: e.height })));
+    assert.deepEqual(report.issues.filter(i => i.kind !== 'text-overflow'), [], JSON.stringify(report.issues));
+  }
+});
+
+await check('an id prefix is put on every element and every arrow end, and the shapes map keeps the plain ids', async () => {
+  const laid = await layoutDiagram({ ...flow, idPrefix: 'v2-' });
+  assert.ok(laid.elements.filter(e => e.id).every(e => e.id.startsWith('v2-')));
+  const arrow = laid.elements.find(e => e.type === 'arrow');
+  assert.match(arrow.startElementId, /^v2-/);
+  assert.equal(laid.shapes.start, 'v2-start');
+});
+
+// ---- through the server ----
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const port = 36000 + Math.floor(Math.random() * 3000);
+const base = `http://127.0.0.1:${port}`;
+const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' };
+const child = spawn('node', [join(root, 'dist', 'server.js')], { env, stdio: 'ignore' });
+const tool = async (name, args) => {
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+  if (result.isError) throw new Error(result.content[0].text);
+  const text = result.content[0].text;
+  return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+};
+const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements;
+try {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  await check('the tool draws it: shapes, bound and routed arrows, no layout problems, and the reply maps nodes to shapes', async () => {
+    const result = await tool('layout_diagram', erd);
+    assert.deepEqual(Object.keys(result.shapes).sort(), ['orders', 'sample', 'users']);
+    const els = await scene();
+    const arrow = els.find(e => e.type === 'arrow' && e.start?.id === 'orders');
+    assert.equal(arrow.end.id, 'users');
+    assert.equal(arrow.elbowed, true);
+    assert.equal(arrow.label?.text, 'many-to-one');
+    assert.deepEqual(result.issues ?? [], []);
+  });
+
+  await check('a second diagram gets a prefix of its own when ids clash, and sits beside the first', async () => {
+    const again = await tool('layout_diagram', erd);
+    assert.equal(again.idPrefix, 'd2-');
+    assert.ok(again.warnings.length > 0);
+    const before = await scene();
+    const rightEdge = Math.max(...before.map(e => e.x + (e.width ?? 0)));
+    await tool('layout_diagram', { ...flow, idPrefix: 'f-' });
+    const placed = (await scene()).find(e => e.id === 'f-start');
+    assert.ok(placed.x >= rightEdge, `${placed.x} < ${rightEdge}`);
+  });
+
+  await check('on a frame it is drawn relative to the frame, held to it, and the frame grows to hold it', async () => {
+    await tool('add_frame', { name: 'Alpha', width: 300, height: 200 });
+    const result = await tool('layout_diagram', { ...flow, idPrefix: 'g-', frame: 'Alpha' });
+    const frame = (await scene()).find(e => e.type === 'frame' && e.name === 'Alpha');
+    const shape = (await scene()).find(e => e.id === 'g-start');
+    assert.equal(shape.frameId, frame.id);
+    assert.ok(shape.x >= frame.x && shape.y >= frame.y);
+    assert.ok(result.frameGrew, 'the frame grew');
+  });
+
+  await check('the CLI draws a diagram from a file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'diagram-'));
+    const file = join(dir, 'd.json');
+    writeFileSync(file, JSON.stringify({ ...flow, idPrefix: 'c-' }));
+    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'layout', file], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.ok(JSON.parse(cli.stdout).count > 6);
+    assert.ok((await scene()).some(e => e.id === 'c-start'));
+  });
+
+  await check('a position far away is pulled in, and too many nodes are still refused', async () => {
+    await assert.rejects(tool('layout_diagram', { nodes: Array.from({ length: 101 }, (_, i) => ({ id: `m${i}` })) }));
+    await tool('layout_diagram', { nodes: [{ id: 'far' }], x: 1e6, idPrefix: 'far-' });
+    assert.ok((await scene()).find(e => e.id === 'far-far').x < 30000);
+  });
+
+  await check('an empty diagram and an unusable id are refused before anything is drawn; a bad edge is only reported', async () => {
+    const before = (await scene()).length;
+    await assert.rejects(tool('layout_diagram', { nodes: [{ id: 'bad id!' }] }));
+    await assert.rejects(tool('layout_diagram', { nodes: [] }));
+    assert.equal((await scene()).length, before);
+    const result = await tool('layout_diagram', { nodes: [{ id: 'x' }], edges: [{ from: 'x', to: 'nope' }], idPrefix: 'bad-' });
+    assert.ok(result.warnings.some(w => w.includes('nope')));
+  });
+} finally {
+  child.kill('SIGTERM');
+}
+process.exit(failed ? 1 : 0);

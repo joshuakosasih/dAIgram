@@ -1,0 +1,48 @@
+import { z } from 'zod';
+import { batchCreateElementsStrict, getElements } from './canvas-client.js';
+import { layoutDiagram } from './diagram-layout.js';
+import { checkLayout } from './layout-check.js';
+import { frameScope, growFrame, intoFrame } from './frame-ops.js';
+import { prepareElement } from './normalize.js';
+
+const COLORS = z.enum(['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray']);
+const NAME = z.string().regex(/^[A-Za-z0-9_.-]+$/).max(60);
+const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)));
+
+// The layout runs in the server's own process and blocks it while it works: the counts below keep that to about a second.
+export const DiagramArgs = z.object({
+  nodes: z.array(z.object({
+    id: NAME,
+    label: z.string().max(200).optional(),
+    kind: z.enum(['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json']).optional(),
+    rows: z.array(z.object({ name: z.string().max(80), value: z.string().max(120).optional(), marker: z.string().max(8).optional() })).max(60).optional(),
+    json: z.unknown().optional(),
+    color: COLORS.optional(),
+    number: z.union([z.number(), z.string().max(10)]).optional()
+  })).min(1).max(100),
+  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(60).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional() })).max(200).optional(),
+  groups: z.array(z.object({ id: NAME.optional(), label: z.string().max(80), nodes: z.array(z.string().max(60)).min(1).max(100), color: COLORS.optional() })).max(20).optional(),
+  direction: z.enum(['right', 'down']).optional(),
+  spacing: z.number().min(20).max(200).optional(),
+  idPrefix: z.string().regex(/^[A-Za-z0-9_.-]{0,20}$/).optional(),
+  x: COORDINATE.optional(),
+  y: COORDINATE.optional(),
+  frame: z.string().optional()
+});
+
+/** Lays a described diagram out and draws it: on a frame (positions relative to it) or to the right of what is there. */
+export async function drawDiagram(args: unknown) {
+  const { x, y, frame: frameRef, ...spec } = DiagramArgs.parse(args);
+  const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
+  const existing = await getElements();
+  const laid = await layoutDiagram(spec, new Set(existing.map(e => e.id)));
+  const right = existing.length ? Math.max(...existing.map(e => e.x + (e.width ?? 0))) + 120 : 0;
+  const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
+  // An arrow's position is worked out from its ends.
+  const placed = laid.elements.map(e => (e.type === 'arrow' ? e : { ...e, x: e.x + ox, y: e.y + oy }));
+  const created = await batchCreateElementsStrict(placed.map(e => prepareElement(scope ? intoFrame(e, scope) : e)));
+  const frameGrew = scope ? await growFrame(scope, created) : undefined;
+  const made = new Set(created.map(e => e.id));
+  const issues = checkLayout(await getElements()).issues.filter(i => i.ids.some(id => made.has(id))).slice(0, 10);
+  return { success: true, count: created.length, ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}) };
+}

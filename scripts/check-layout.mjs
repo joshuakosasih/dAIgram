@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// The layout check: what it reports on small scenes, then through the MCP tool and the CLI against a server.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkLayout } from '../dist/core/layout-check.js';
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+
+const box = (id, x, y, w = 160, h = 80, extra = {}) => ({ id, type: 'rectangle', x, y, width: w, height: h, ...extra });
+const kinds = report => report.issues.map(i => i.kind);
+
+await check('a tidy scene has no issues', () => {
+  const report = checkLayout([box('a', 0, 0, 160, 80, { text: 'Web app' }), box('b', 300, 0, 160, 80, { text: 'API' }),
+    { id: 'ar', type: 'arrow', x: 168, y: 40, width: 124, height: 0, points: [[0, 0], [124, 0]], start: { id: 'a' }, end: { id: 'b' } }]);
+  assert.deepEqual(report.issues, []);
+  assert.equal(report.ok, true);
+});
+
+await check('a label that does not fit is reported, with what the box needs', () => {
+  const report = checkLayout([box('a', 0, 0, 100, 40, { text: 'Customer subscription renewal service', fontSize: 20 })]);
+  assert.deepEqual(kinds(report), ['text-overflow']);
+  assert.match(report.issues[0].message, /needs about/);
+});
+
+await check('a label given as label: { text } on the shape, as the server stores it, is checked too', () => {
+  const report = checkLayout([box('a', 0, 0, 160, 80, { label: { text: 'Customer subscription renewal and invoicing background worker' }, fontSize: 16 })]);
+  assert.deepEqual(kinds(report), ['text-overflow']);
+});
+
+await check('a bound text element that was measured by the browser is trusted over the estimate', () => {
+  const report = checkLayout([{ ...box('a', 0, 0, 200, 80), boundElements: [{ id: 't', type: 'text' }] },
+    { id: 't', type: 'text', x: 20, y: 20, width: 260, height: 25, text: 'Too wide', containerId: 'a', fontSize: 20 }]);
+  assert.deepEqual(kinds(report), ['text-overflow']);
+});
+
+await check('shapes on top of each other are reported; a zone that holds shapes and a label inside a shape are not', () => {
+  const overlapping = checkLayout([box('a', 0, 0), box('b', 100, 40)]);
+  assert.deepEqual(kinds(overlapping), ['overlap']);
+  const zone = checkLayout([box('zone', -40, -40, 600, 300, { backgroundColor: '#e9ecef' }), box('a', 0, 0), box('b', 300, 0),
+    { id: 'free', type: 'text', x: 10, y: 10, width: 60, height: 20, text: 'Hi' }]);
+  assert.deepEqual(zone.issues.filter(i => i.kind === 'overlap'), []);
+});
+
+await check('an arrow through a shape it does not join is reported; one that goes round, or only touches its own ends, is not', () => {
+  const wall = box('w', 200, -60, 40, 220);
+  const through = checkLayout([box('a', 0, 0), wall, box('b', 300, 0),
+    { id: 'ar', type: 'arrow', x: 168, y: 40, width: 124, height: 0, points: [[0, 0], [124, 0]], start: { id: 'a' }, end: { id: 'b' } }]);
+  assert.ok(kinds(through).includes('arrow-crosses-shape'));
+  const around = checkLayout([box('a', 0, 0), wall, box('b', 300, 0),
+    { id: 'ar', type: 'arrow', x: 80, y: -8, width: 300, height: 0, points: [[0, 0], [0, -80], [300, -80], [300, 0]], start: { id: 'a' }, end: { id: 'b' } }]);
+  assert.ok(!kinds(around).includes('arrow-crosses-shape'));
+});
+
+await check('cramped neighbours, an oversized box, a clipped element and an arrow joined to nothing are reported', () => {
+  const report = checkLayout([box('a', 0, 0, 100, 60, { text: 'A' }), box('b', 108, 0, 100, 60, { text: 'B' }),
+    box('big', 0, 300, 600, 400, { text: 'Hi' }),
+    { id: 'fr', type: 'frame', name: 'Tab', x: 1000, y: 0, width: 300, height: 200 }, box('out', 1200, 50, 300, 100, { frameId: 'fr', text: 'Out' }),
+    { id: 'loose', type: 'arrow', x: 2000, y: 2000, width: 100, height: 0, points: [[0, 0], [100, 0]] }]);
+  for (const kind of ['cramped', 'oversized', 'outside-frame', 'unattached-arrow']) assert.ok(kinds(report).includes(kind), kind);
+});
+
+await check('shapes on different frames are not cramped by each other', () => {
+  const report = checkLayout([box('a', 0, 0, 100, 60, { frameId: 'f1' }), box('b', 110, 0, 100, 60, { frameId: 'f2' })]);
+  assert.deepEqual(report.issues.filter(i => i.kind === 'cramped'), []);
+});
+
+await check('a canvas of thousands of elements with long diagonal arrows is checked in good time', () => {
+  const shapes = Array.from({ length: 2000 }, (_, i) => box(`s${i}`, (i % 50) * 200, Math.floor(i / 50) * 120, 160, 80));
+  const arrows = Array.from({ length: 500 }, (_, i) => ({ id: `a${i}`, type: 'arrow', x: 0, y: i * 8, width: 9000, height: 4000, points: [[0, 0], [9000, 4000]] }));
+  const started = Date.now();
+  checkLayout([...shapes, ...arrows]);
+  // A worst case bounded by a sampling cap, not a benchmark: the limit is far above what it takes.
+  assert.ok(Date.now() - started < 30000, `${Date.now() - started} ms`);
+});
+
+await check('the worst issues come first and a long list is cut with a count of what was left out', () => {
+  const crowd = Array.from({ length: 12 }, (_, i) => box(`s${i}`, i * 10, 0, 80, 60));
+  const report = checkLayout([...crowd, box('t', 0, 500, 60, 30, { text: 'A very long label indeed', fontSize: 20 })]);
+  assert.equal(report.issues[0].kind, 'text-overflow');
+  assert.equal(report.issues.length, 25);
+  assert.ok(report.omitted && Object.values(report.omitted).reduce((a, b) => a + b, 0) > 0);
+});
+
+// ---- through the server ----
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const port = 36000 + Math.floor(Math.random() * 3000);
+const base = `http://127.0.0.1:${port}`;
+const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' };
+const child = spawn('node', [join(root, 'dist', 'server.js')], { env, stdio: 'ignore' });
+try {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    await new Promise(r => setTimeout(r, 100));
+  }
+  await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [
+    { id: 'fa', type: 'frame', name: 'Alpha', x: 0, y: 0, width: 600, height: 300 }, box('in1', 20, 20, 100, 60, { frameId: 'fa' }), box('in2', 60, 40, 100, 60, { frameId: 'fa' }),
+    box('elsewhere1', 2000, 0), box('elsewhere2', 2050, 20)] }) });
+
+  await check('the MCP tool and the CLI report the same, and a frame limits the check to it', async () => {
+    const call = async args => {
+      const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_layout', arguments: args } }) });
+      const line = (await res.text()).split('\n').find(l => l.startsWith('data: '));
+      return JSON.parse(JSON.parse(line.slice(6)).result.content[0].text);
+    };
+    const whole = await call({});
+    assert.equal(whole.issues.filter(i => i.kind === 'overlap').length, 2);
+    const inFrame = await call({ frame: 'Alpha' });
+    assert.deepEqual(inFrame.issues.filter(i => i.kind === 'overlap').map(i => i.ids.sort().join()), ['in1,in2']);
+    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'check', '--frame', 'Alpha'], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.deepEqual(JSON.parse(cli.stdout).issues.map(i => i.kind), inFrame.issues.map(i => i.kind));
+  });
+} finally {
+  child.kill('SIGTERM');
+}
+process.exit(failed ? 1 : 0);
