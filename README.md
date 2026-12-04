@@ -18,9 +18,9 @@ Core drawing runs locally (Node ≥ 20, AGPL-3.0) — no API keys or accounts. M
 - **Describe a diagram, don't position it.** `layout_diagram` takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes).
 - **Agents check their own work.** `check_layout` reports labels that do not fit, overlaps, arrows through shapes and clipped frames; `fit_to_text`, `route_arrows` and the bulk tools fix them.
 - **An AI chat on the canvas.** Provider-agnostic, with your own key or the server's model, and it can be confined to a single frame.
-- **Many canvases, frames and comments.** Each canvas has its own address (`/c/<id>`); comments can be assigned to the agent and resolved by it.
+- **Many canvases, frames and comments.** Each canvas has its own address (`/c/<id>`); comments pin to elements, and the agent reads them and resolves them.
 - **Usable on a phone.** View, comment and chat; editing stays locked until you choose Edit.
-- **Local and self-hostable.** Restart-safe state, headless rendering, MCP over stdio or HTTP, Docker.
+- **Local and self-hostable.** Opt-in durable state, headless rendering, MCP over stdio or HTTP, Docker.
 
 ## Demo
 
@@ -97,7 +97,7 @@ Excalidraw has an [official MCP](https://github.com/excalidraw/excalidraw-mcp) �
 
 ## History
 
-daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 and has since added the layout, checking, AI chat, canvas, frame, comment and phone features above. The release notes of the original project (v1.1 to v2.2: the CLI, headless rendering, MCP 2026-07-28, durable state) are on its [releases page](https://github.com/yctimlin/mcp_excalidraw/releases).
+daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 and has since added the features above. The release notes of the original project (v1.1 to v2.2: the CLI, headless rendering, MCP 2026-07-28, durable state) are on its [releases page](https://github.com/yctimlin/mcp_excalidraw/releases).
 
 ## Installation
 
@@ -279,7 +279,7 @@ The renderer bundle is built by `npm run build:server` (`dist/render/excalidraw-
 
 ## Configure MCP Clients
 
-The MCP server runs over stdio. The simplest config is `npx` — no clone, no absolute paths, and the canvas auto-starts. If your MCP client and canvas are on different machines, start with [Remote Canvas and HTTP-Only MCP Clients](#remote-canvas-and-http-only-mcp-clients).
+The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest config is `npx` — no clone, no absolute paths, and the canvas auto-starts. If your MCP client and canvas are on different machines, start with [Remote Canvas and HTTP-Only MCP Clients](#remote-canvas-and-http-only-mcp-clients).
 
 ### Environment Variables
 
@@ -744,7 +744,7 @@ Your app must load `#json=` links from that same backend (for the alswl fork: `V
 
 ### Does it need an API key or cloud service?
 
-No API key is required. Core drawing runs locally under MIT license. Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above). The CLI, MCP server and headless renderer make no other network calls.
+No API key is required. Core drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI chat, requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
 
 ### Can I use it without configuring MCP?
 
@@ -765,7 +765,7 @@ Yes, if the MCP process can reach the canvas server. Keep the MCP process on the
 ## Known Issues / TODO
 
 - [x] **Optional persistent storage**: set `EXCALIDRAW_DATA_DIR` for atomic local restart recovery; the default remains in-memory.
-- [ ] **Mermaid conversion requires a browser**: `mermaid` / `create_from_mermaid` lay out the diagram in the frontend. Image export and screenshots are headless since v2.1.
+- [ ] **Mermaid conversion requires a browser**: `mermaid` / `create_from_mermaid` lay out the diagram in the frontend. Image export and screenshots are headless.
 
 Contributions welcome!
 
