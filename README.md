@@ -744,7 +744,7 @@ Your app must load `#json=` links from that same backend (for the alswl fork: `V
 
 ### Does it need an API key or cloud service?
 
-No API key is required. Core drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI chat, requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
+No API key is required. Core drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI (chat or `ai ask`), requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
 
 ### Can I use it without configuring MCP?
 
