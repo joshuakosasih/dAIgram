@@ -93,7 +93,7 @@ Excalidraw has an [official MCP](https://github.com/excalidraw/excalidraw-mcp) �
 | **Works without MCP** | No | Yes — CLI + agent skill + REST API |
 | **Multi-agent** | Single chat | Multiple agents on the same canvas concurrently |
 
-**TL;DR** — The official MCP shows Excalidraw diagrams in your chat. This project gives your coding agent a full Excalidraw workbench: a canvas it can draw on, inspect, refine, and commit to your repo.
+**TL;DR** — The official MCP shows Excalidraw diagrams in your chat. This project gives you and your coding agent a full Excalidraw workbench: a shared canvas you can both draw on, inspect, refine, and commit to your repo.
 
 ## History
 
@@ -708,7 +708,7 @@ agent-browser screenshot /tmp/canvas.png
 
 ### How is this different from the official Excalidraw MCP?
 
-The [official Excalidraw MCP](https://github.com/excalidraw/excalidraw-mcp) is a chat widget: you prompt, it streams a diagram into the conversation (the model gets two tools). This project is a **workbench for coding agents**: a persistent local canvas with element-level create/read/update/delete, layout tools, screenshots the model can see, snapshots, and `.excalidraw` file I/O — driveable via CLI, MCP, or REST. See the [full comparison table](#how-we-differ-from-the-official-excalidraw-mcp).
+The [official Excalidraw MCP](https://github.com/excalidraw/excalidraw-mcp) is a chat widget: you prompt, it streams a diagram into the conversation (the model gets two tools). This project is a **workbench for you and your coding agents**: a persistent local canvas with element-level create/read/update/delete, layout tools, screenshots the model can see, snapshots, and `.excalidraw` file I/O — driveable via CLI, MCP, or REST. See the [full comparison table](#how-we-differ-from-the-official-excalidraw-mcp).
 
 ### Which AI tools does it work with?
 

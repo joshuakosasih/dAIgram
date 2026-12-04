@@ -7,7 +7,7 @@ import { callExcalidrawTool } from './mcp-dispatch.js';
 
 const SERVER_NAME = 'daigram';
 const SERVER_DESCRIPTION =
-  'Programmatic canvas toolkit for Excalidraw with file I/O, image export, and real-time sync';
+  'Live Excalidraw canvas shared with the user, with file I/O, image export, and real-time sync';
 const SERVER_VERSION = packageVersion();
 
 // `tools/list` and `server/discover` are cacheable results on 2026-07-28
