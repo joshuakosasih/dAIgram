@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from 'react'
+import { fetchAiStatus, startRun, stopRun, streamRun } from '../utils/aiClient'
+import type { AiEvent, AiStatus, Turn } from '../utils/aiClient'
+import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
+import type { OwnModel, Source } from '../utils/aiSettings'
+import { AiConnect } from './AiConnect'
+import { canvasBaseOf } from '../utils/canvasPath'
+
+interface Item {
+  id: number
+  kind: 'user' | 'assistant' | 'tool' | 'note' | 'error'
+  text: string
+}
+
+interface Props {
+  canvasId: string
+  open: boolean
+  activeFrame: { id: string; name: string } | null
+  onClose: () => void
+}
+
+// These match the limits the server validates (src/ai/routes.ts); over them every message would be refused.
+const MAX_TURN_CHARS = 4000
+const MAX_HISTORY_TURNS = 40
+const MAX_HISTORY_CHARS = 40000
+
+// A reload would otherwise drop the chat. It is a per-viewer convenience, so storage may be unavailable and is only ever best-effort.
+const chatKey = (canvasId: string): string => `jdraw-ai-chat:${canvasId}`
+const CHAT_TTL_MS = 12 * 60 * 60 * 1000
+const MAX_STORED_ITEMS = 200
+
+function loadChat(canvasId: string): Item[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(chatKey(canvasId)) || 'null')
+    if (!saved || !Array.isArray(saved.items) || Date.now() - saved.savedAt > CHAT_TTL_MS) return []
+    return saved.items.filter((item: Item) => Number.isInteger(item?.id) && typeof item.text === 'string')
+  } catch { return [] }
+}
+
+function saveChat(canvasId: string, items: readonly Item[]): void {
+  try {
+    if (items.length === 0) window.localStorage.removeItem(chatKey(canvasId))
+    else window.localStorage.setItem(chatKey(canvasId), JSON.stringify({ savedAt: Date.now(), items: items.slice(-MAX_STORED_ITEMS) }))
+  } catch { /* quota or private mode: the chat just does not survive a reload */ }
+}
+
+// The model reads the canvas again each time, so only what was said is carried over, not the tool steps.
+// Only answered messages count, in user/assistant pairs, so a failed or stopped message never leaves two
+// user turns in a row, and the oldest pairs go first when the chat outgrows the limits.
+function toTurns(items: readonly Item[]): Turn[] {
+  const pairs: Array<[Turn, Turn]> = []
+  let asked: string | null = null
+  for (const item of items) {
+    if (item.kind === 'user') asked = item.text
+    else if (item.kind === 'assistant') {
+      // The server refuses a blank turn, so a reply that is only whitespace is left out with its question.
+      if (asked !== null) {
+        if (asked.trim() && item.text.trim()) pairs.push([{ role: 'user', text: asked.slice(0, MAX_TURN_CHARS) }, { role: 'assistant', text: item.text.slice(0, MAX_TURN_CHARS) }])
+        asked = null
+      } else if (pairs.length > 0 && item.text.trim()) {
+        const reply = pairs[pairs.length - 1][1]
+        reply.text = `${reply.text}\n${item.text}`.slice(0, MAX_TURN_CHARS)
+      }
+    }
+  }
+  const size = (): number => pairs.reduce((sum, [question, answer]) => sum + question.text.length + answer.text.length, 0)
+  while (pairs.length * 2 > MAX_HISTORY_TURNS || size() > MAX_HISTORY_CHARS) pairs.shift()
+  return pairs.flat()
+}
+
+export function AiDrawer({ canvasId, open, activeFrame, onClose }: Props): JSX.Element {
+  const base = canvasBaseOf(canvasId)
+  const [status, setStatus] = useState<AiStatus | null>(null)
+  const [items, setItems] = useState<Item[]>(() => loadChat(canvasId))
+  const [own, setOwn] = useState<OwnModel | null>(loadOwn)
+  const [source, setSource] = useState<Source>(loadSource)
+  const [connecting, setConnecting] = useState(false)
+  const [input, setInput] = useState('')
+  const [running, setRunning] = useState(false)
+  const [onlyFrame, setOnlyFrame] = useState(true)
+  const runIdRef = useRef<string | null>(null)
+  const stopRequested = useRef(false)
+  const nextId = useRef(items.reduce((max, item) => Math.max(max, item.id), 0) + 1)
+  const log = useRef<HTMLDivElement>(null)
+
+  const add = (kind: Item['kind'], text: string): void => setItems((all) => [...all, { id: nextId.current++, kind, text }])
+
+  const refreshStatus = (): void => { fetchAiStatus(base).then(setStatus).catch(() => setStatus({ enabled: false, unreachable: true, reason: 'The server could not be reached.', busy: false })) }
+
+  // Closing only hides the drawer, so a run and the chat survive it; it just stops asking the server how it is.
+  useEffect(() => {
+    if (!open) return
+    refreshStatus()
+    const poll = window.setInterval(refreshStatus, 4000)
+    return () => window.clearInterval(poll)
+  }, [open])
+
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items])
+  // Saved between runs, not per streamed token; a reload mid-run stops the run and drops that unfinished turn.
+  useEffect(() => { if (!running) saveChat(canvasId, items) }, [items, running])
+
+  // A closed tab, or a switch to another canvas, must not leave a run spending tokens.
+  useEffect(() => {
+    const stopOnLeave = (): void => requestStop(true)
+    window.addEventListener('pagehide', stopOnLeave)
+    return () => {
+      window.removeEventListener('pagehide', stopOnLeave)
+      if (runIdRef.current) void stopRun(base, runIdRef.current, true)
+    }
+  }, [])
+
+  const onEvent = (event: AiEvent): void => {
+    if (event.type === 'text') {
+      setItems((all) => {
+        const last = all[all.length - 1]
+        return last?.kind === 'assistant'
+          ? [...all.slice(0, -1), { ...last, text: last.text + event.text }]
+          : [...all, { id: nextId.current++, kind: 'assistant', text: event.text }]
+      })
+    } else if (event.type === 'tool') add('tool', `${event.isError ? 'failed' : 'ran'} ${event.name}`)
+    else if (event.type === 'error') add('error', event.message)
+    else if (event.stopped) add('note', 'Stopped.')
+  }
+
+  const send = async (): Promise<void> => {
+    const message = input.trim()
+    if (!message || running) return
+    const history = toTurns(items)
+    setInput('')
+    add('user', message)
+    setRunning(true)
+    stopRequested.current = false
+    try {
+      const runId = await startRun(base, useOwn ? own : null, message, onlyFrame && activeFrame ? activeFrame.id : undefined, history)
+      runIdRef.current = runId
+      if (stopRequested.current) void stopRun(base, runId)
+      let finished = false
+      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; onEvent(event) })
+      if (!finished) add('error', 'The connection to the run was lost.')
+    } catch (error) {
+      add('error', (error as Error).message)
+    } finally {
+      runIdRef.current = null
+      setRunning(false)
+      refreshStatus()
+    }
+  }
+
+  // A stop asked for before the server has answered with the run id is carried out as soon as it does.
+  const requestStop = (keepalive = false): void => {
+    if (runIdRef.current) void stopRun(base, runIdRef.current, keepalive)
+    else stopRequested.current = true
+  }
+
+  const stop = (): void => requestStop()
+
+  // Your own key also answers when the server says it has no model, so a saved key is never idle. A failed status request
+  // says nothing, and must not start spending your key.
+  const useOwn = own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
+  const ready = useOwn || status?.enabled === true
+  const busyElsewhere = status?.busy === true && !running
+  const changeOwn = (next: OwnModel | null): void => { saveOwn(next); setOwn(next) }
+  const changeSource = (next: Source): void => { saveSource(next); setSource(next) }
+  // With nothing to answer the chat, the way to connect something is the whole panel.
+  const showConnect = connecting || (status !== null && !ready)
+
+  return (
+    <aside className="ai-drawer" aria-label="AI chat" hidden={!open}>
+      <div className="ai-head">
+        <strong>AI chat</strong>
+        <span className="ai-model">{useOwn ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
+        <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready}>Connect</button>
+        <button className="btn-secondary" onClick={() => setItems([])} disabled={running || items.length === 0}>New chat</button>
+        <button className="btn-secondary" onClick={onClose} aria-label="Close AI chat">×</button>
+      </div>
+
+      {showConnect && (
+        <AiConnect status={status} source={useOwn ? 'mine' : 'server'} own={own} mcpUrl={`${window.location.origin}${base}/mcp`} onSource={changeSource} onOwn={changeOwn} />
+      )}
+
+      <div className="ai-log" ref={log} role="log" aria-live="polite">
+        {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
+        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.text}</div>)}
+      </div>
+
+      {busyElsewhere && <p className="ai-note">Another run is in progress; wait for it to finish.</p>}
+
+      <div className="ai-composer">
+        {activeFrame && (
+          <label className="ai-scope">
+            <input type="checkbox" checked={onlyFrame} onChange={(event) => setOnlyFrame(event.target.checked)} /> Only change “{activeFrame.name}”
+          </label>
+        )}
+        <textarea
+          aria-label="Message"
+          value={input}
+          maxLength={MAX_TURN_CHARS}
+          placeholder="Draw, change or tidy something"
+          disabled={!ready}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }}
+        />
+        {running
+          ? <button className="btn-secondary" onClick={stop}>Stop</button>
+          : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || !input.trim()}>Send</button>}
+      </div>
+    </aside>
+  )
+}

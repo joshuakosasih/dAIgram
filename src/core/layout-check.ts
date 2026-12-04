@@ -1,0 +1,200 @@
+import type { ServerElement } from '../types.js';
+
+export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow';
+
+export interface LayoutIssue {
+  kind: IssueKind;
+  ids: string[];
+  message: string;
+}
+
+export interface LayoutReport {
+  ok: boolean;
+  checked: number;
+  issues: LayoutIssue[];
+  /** Issues beyond the first `MAX_ISSUES`, by kind. */
+  omitted?: Partial<Record<IssueKind, number>>;
+}
+
+const MAX_ISSUES = 25;
+// The worst first: a label that does not fit or a shape under another is wrong, a tight gap is only untidy.
+const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'outside-frame', 'unattached-arrow', 'oversized', 'cramped'];
+
+const SHAPES = new Set(['rectangle', 'diamond', 'ellipse', 'image', 'embeddable', 'iframe']);
+const FRAMES = new Set(['frame', 'magicframe']);
+// The guide says to leave 40 px between shapes; only under MIN_GAP is it worth reporting.
+const MIN_GAP = 16;
+const PADDING = 8;
+// A box is oversized when it is this many times the area of its label's box and also wastes this much room.
+const OVERSIZE_AREA = 5;
+const OVERSIZE_WIDTH = 140;
+const OVERSIZE_HEIGHT = 90;
+// Overlaps smaller than this share of the smaller shape, or thinner than OVERLAP_MIN px, are edge contact.
+const OVERLAP_SHARE = 0.02;
+const OVERLAP_MIN = 4;
+// An arrow end this close to a shape counts as touching it.
+const TOUCH = 12;
+
+interface Box { x: number; y: number; w: number; h: number }
+type Pt = [number, number];
+
+const boxOf = (e: ServerElement): Box => ({ x: e.x, y: e.y, w: e.width ?? 0, h: e.height ?? 0 });
+const area = (b: Box): number => b.w * b.h;
+const overlapOf = (a: Box, b: Box): Box | null => {
+  const [x0, y0] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  const [x1, y1] = [Math.min(a.x + a.w, b.x + b.w), Math.min(a.y + a.h, b.y + b.h)];
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+};
+const contains = (outer: Box, inner: Box, slack = 1): boolean =>
+  outer.x - slack <= inner.x && outer.y - slack <= inner.y && outer.x + outer.w + slack >= inner.x + inner.w && outer.y + outer.h + slack >= inner.y + inner.h;
+
+type Joined = ServerElement & { start?: { id: string }; end?: { id: string }; startBinding?: { elementId: string } | null; endBinding?: { elementId: string } | null };
+
+/** The ids of the shapes an arrow starts and ends on: by `start`/`end` as drawn through the tools, or by the bindings the browser saves. */
+export const arrowEnds = (arrow: ServerElement): [string | undefined, string | undefined] => {
+  const a = arrow as Joined;
+  return [a.start?.id ?? a.startBinding?.elementId, a.end?.id ?? a.endBinding?.elementId];
+};
+
+const label = (e: ServerElement): string => (e.type === 'text' ? `text "${String(e.text ?? '').slice(0, 24)}"` : `${e.type} ${e.id}`);
+
+// A text's size when the browser has not measured it: about 0.6 em wide per character, 1.25 em per line.
+export const CHAR_EM = 0.6;
+const LINE_EM = 1.25;
+function textNeeds(text: string, fontSize: number, width: number): { w: number; h: number } {
+  const perLine = Math.max(1, Math.floor(width / (fontSize * CHAR_EM)));
+  const lines = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
+  const widest = Math.min(width, Math.max(...text.split('\n').map(l => l.length)) * fontSize * CHAR_EM);
+  return { w: widest, h: lines * fontSize * LINE_EM };
+}
+
+function pathOf(arrow: ServerElement): Pt[] {
+  const points = ((arrow as { points?: Array<Pt | { x: number; y: number }> }).points ?? []).map((p): Pt => (Array.isArray(p) ? p : [p.x, p.y]));
+  return points.length >= 2 ? points.map(([px, py]): Pt => [arrow.x + px, arrow.y + py]) : [[arrow.x, arrow.y], [arrow.x + (arrow.width ?? 0), arrow.y + (arrow.height ?? 0)]];
+}
+
+const crossesInterior = (a: Pt, b: Pt, r: Box): boolean =>
+  Math.max(a[0], b[0]) > r.x && Math.min(a[0], b[0]) < r.x + r.w && Math.max(a[1], b[1]) > r.y && Math.min(a[1], b[1]) < r.y + r.h;
+
+// Right-angled paths are checked exactly; a slanted segment is sampled along its length.
+function segmentCrosses(a: Pt, b: Pt, r: Box): boolean {
+  // Most shapes are nowhere near a segment; one comparison of boxes settles those before any sampling.
+  if (!crossesInterior(a, b, r)) return false;
+  if (a[0] === b[0] || a[1] === b[1]) return true;
+  const steps = Math.min(400, Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6)));
+  for (let i = 1; i < steps; i++) {
+    const [x, y] = [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps];
+    if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) return true;
+  }
+  return false;
+}
+
+/** The size a shape's label needs, without padding; null when it has no label. */
+export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: number; h: number } | null {
+  // A label is a bound text element once the browser has saved it, and `label: { text }` (or `text`) on the shape before.
+  const text = String(bound?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').trim();
+  if (!text || shape.type === 'image') return null;
+  const fontSize = Number(bound?.fontSize ?? shape.fontSize ?? 20);
+  if (bound?.width && bound.height) return { w: bound.width, h: bound.height };
+  return textNeeds(text, fontSize, Math.max(10, (shape.width ?? 0) - 2 * PADDING));
+}
+
+/** The size a shape must grow to so its label fits, or null when it already does (shapes only grow). */
+export function fittedSize(shape: ServerElement, bound?: ServerElement): { width: number; height: number } | null {
+  const needs = labelNeeds(shape, bound);
+  if (!needs) return null;
+  const width = Math.max(shape.width ?? 0, Math.ceil(needs.w + 2 * PADDING));
+  const height = Math.max(shape.height ?? 0, Math.ceil(needs.h + 2 * PADDING));
+  return width > (shape.width ?? 0) + 2 || height > (shape.height ?? 0) + 2 ? { width, height } : null;
+}
+
+/** Looks for what makes a diagram hard to read, without drawing it: a pure function of the elements. */
+export function checkLayout(all: readonly ServerElement[]): LayoutReport {
+  const elements = all.filter(e => !e.isDeleted);
+  const byId = new Map(elements.map(e => [e.id, e]));
+  const issues: LayoutIssue[] = [];
+  const add = (kind: IssueKind, ids: string[], message: string): void => { issues.push({ kind, ids, message }); };
+
+  const shapes = elements.filter(e => SHAPES.has(e.type));
+  const texts = elements.filter(e => e.type === 'text');
+  const arrows = elements.filter(e => e.type === 'arrow' || e.type === 'line');
+  const boundText = new Map<string, ServerElement>();
+  for (const t of texts) if (t.containerId && byId.has(t.containerId)) boundText.set(t.containerId, t);
+
+  // 1. A label that does not fit its shape.
+  for (const s of shapes) {
+    const box = boxOf(s);
+    const needs = labelNeeds(s, boundText.get(s.id));
+    if (!needs) continue;
+    const inner = Math.max(10, box.w - 2 * PADDING);
+    const roomH = box.h - 2 * PADDING;
+    const roomW = inner;
+    if (needs.h > roomH + 2 || needs.w > roomW + 2) {
+      add('text-overflow', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} but its label needs about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: widen or heighten it, or shorten the text`);
+    } else if (area(box) > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (box.w - needs.w > OVERSIZE_WIDTH || box.h - needs.h > OVERSIZE_HEIGHT)) {
+      add('oversized', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} for a label of about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: shrink it`);
+    }
+  }
+
+  // 2. Shapes and free text on top of each other. One that holds the other (a zone, a backdrop, a label inside) is fine.
+  const placed = [...shapes, ...texts.filter(t => !t.containerId)];
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const [a, b] = [placed[i]!, placed[j]!];
+      const [ba, bb] = [boxOf(a), boxOf(b)];
+      const both = overlapOf(ba, bb);
+      if (!both || contains(ba, bb) || contains(bb, ba)) continue;
+      if (area(both) < OVERLAP_SHARE * Math.min(area(ba), area(bb)) || both.w < OVERLAP_MIN || both.h < OVERLAP_MIN) continue;
+      add('overlap', [a.id, b.id], `${label(a)} and ${label(b)} overlap by ${Math.round(both.w)}x${Math.round(both.h)}: move one, or send the background behind with reorder_elements`);
+    }
+  }
+
+  // 3. Arrows through shapes they do not join, and arrows joined to nothing.
+  for (const arrow of arrows) {
+    const path = pathOf(arrow);
+    const [start, end] = arrowEnds(arrow);
+    const joined = new Set([start, end].filter((id): id is string => !!id));
+    const backdrops = [...joined].map(id => byId.get(id)).filter((e): e is ServerElement => !!e).map(boxOf);
+    // The title of a zone behind the arrow's ends is annotation, not something the arrow must avoid.
+    const zones = shapes.filter(z => !joined.has(z.id) && backdrops.some(b => contains(boxOf(z), b))).map(boxOf);
+    for (const s of [...shapes, ...texts.filter(t => !t.containerId && t.width && t.height && !zones.some(z => contains(z, boxOf(t))))]) {
+      if (joined.has(s.id) || s.type === 'image') continue;
+      const box = boxOf(s);
+      if (backdrops.some(b => contains(box, b))) continue;
+      if (contains(box, { x: path[0]![0], y: path[0]![1], w: 0, h: 0 })) continue;
+      if (path.slice(1).some((p, i) => segmentCrosses(path[i]!, p, box))) {
+        add('arrow-crosses-shape', [arrow.id, s.id], `arrow ${arrow.id} passes through ${label(s)}: re-route it with route_arrows, or move the shape`);
+      }
+    }
+    if (!start && !end && arrow.type === 'arrow') {
+      const touches = (p: Pt): boolean => shapes.some(s => { const b = boxOf(s); return p[0] >= b.x - TOUCH && p[0] <= b.x + b.w + TOUCH && p[1] >= b.y - TOUCH && p[1] <= b.y + b.h + TOUCH; });
+      if (!touches(path[0]!) && !touches(path.at(-1)!)) add('unattached-arrow', [arrow.id], `arrow ${arrow.id} is joined to nothing: give it startElementId and endElementId`);
+    }
+  }
+
+  // 4. Neighbours too close, and anything outside the frame it belongs to.
+  for (let i = 0; i < shapes.length; i++) {
+    for (let j = i + 1; j < shapes.length; j++) {
+      const [a, b] = [boxOf(shapes[i]!), boxOf(shapes[j]!)];
+      if (overlapOf(a, b) || shapes[i]!.frameId !== shapes[j]!.frameId) continue;
+      const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+      const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+      const sideBySide = gapX >= 0 && gapY < 0;
+      const stacked = gapY >= 0 && gapX < 0;
+      const gap = sideBySide ? gapX : stacked ? gapY : Infinity;
+      if (gap < MIN_GAP) add('cramped', [shapes[i]!.id, shapes[j]!.id], `${label(shapes[i]!)} and ${label(shapes[j]!)} are ${Math.round(gap)} px apart: leave at least 40`);
+    }
+  }
+  for (const e of elements) {
+    if (!e.frameId || FRAMES.has(e.type)) continue;
+    const frame = byId.get(e.frameId);
+    if (!frame) continue;
+    if (!contains(boxOf(frame), boxOf(e), 2)) add('outside-frame', [e.id, frame.id], `${label(e)} reaches outside the frame "${(frame as { name?: string }).name ?? frame.id}", where it is clipped`);
+  }
+
+  const order = (kind: IssueKind): number => SEVERITY.indexOf(kind);
+  issues.sort((a, b) => order(a.kind) - order(b.kind));
+  const omitted: Partial<Record<IssueKind, number>> = {};
+  for (const extra of issues.slice(MAX_ISSUES)) omitted[extra.kind] = (omitted[extra.kind] ?? 0) + 1;
+  return { ok: issues.length === 0, checked: elements.length, issues: issues.slice(0, MAX_ISSUES), ...(Object.keys(omitted).length ? { omitted } : {}) };
+}

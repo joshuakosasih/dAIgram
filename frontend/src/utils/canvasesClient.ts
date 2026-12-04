@@ -1,0 +1,21 @@
+export interface CanvasInfo {
+  id: string
+  name: string
+}
+
+async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await fetch(`/api/canvases${path}`, {
+    method,
+    signal: AbortSignal.timeout(10000),
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data?.success) throw new Error(data?.error || `Request failed (${response.status})`)
+  return data as T
+}
+
+export const listCanvases = async (): Promise<CanvasInfo[]> => (await call<{ canvases: CanvasInfo[] }>('')).canvases
+export const createCanvas = async (name: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>('', 'POST', { name })).canvas
+export const renameCanvas = async (id: string, name: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>(`/${id}`, 'PUT', { name })).canvas
+export const duplicateCanvas = async (id: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>(`/${id}/duplicate`, 'POST', {})).canvas
+export const deleteCanvas = async (id: string): Promise<void> => { await call(`/${id}`, 'DELETE') }

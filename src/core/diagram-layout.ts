@@ -1,0 +1,278 @@
+import { createRequire } from 'node:module';
+import { CHAR_EM } from './layout-check.js';
+
+export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'note' | 'table' | 'step' | 'json';
+export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
+
+export interface DiagramRow { name: string; value?: string; marker?: string }
+export interface DiagramNode {
+  id: string;
+  label?: string;
+  kind?: NodeKind;
+  /** table: columns (name, type as value, key marker); step: sections (name = Reads, value = what). */
+  rows?: DiagramRow[];
+  json?: unknown;
+  color?: ColorName;
+  /** A step's number, shown before its title. */
+  number?: number | string;
+}
+export interface DiagramEdge { from: string; to: string; label?: string; style?: 'solid' | 'dashed' | 'dotted' }
+export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
+export interface DiagramSpec {
+  nodes: DiagramNode[];
+  edges?: DiagramEdge[];
+  groups?: DiagramGroup[];
+  direction?: 'right' | 'down';
+  /** Space between shapes (default 60). */
+  spacing?: number;
+  /** Put in front of every element id, so a second diagram can sit beside the first. */
+  idPrefix?: string;
+}
+
+export interface DiagramElement { [key: string]: unknown; id?: string; type: string; x: number; y: number }
+export interface LaidOutDiagram {
+  /** What was left out or changed to draw the rest (an edge to a node that does not exist, an id already taken). */
+  warnings: string[];
+  /** The prefix put in front of every id: the one asked for, or one chosen because the ids were taken. */
+  idPrefix: string;
+  elements: DiagramElement[];
+  /** Node id -> element id of the shape an arrow binds to. */
+  shapes: Record<string, string>;
+  width: number;
+  height: number;
+}
+
+// Strokes and the pastel fill that goes with each (the design guide's palette).
+const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
+  blue: { stroke: '#1971c2', fill: '#a5d8ff' },
+  green: { stroke: '#2f9e44', fill: '#b2f2bb' },
+  red: { stroke: '#e03131', fill: '#ffc9c9' },
+  purple: { stroke: '#9c36b5', fill: '#eebefa' },
+  orange: { stroke: '#e8590c', fill: '#ffd8a8' },
+  cyan: { stroke: '#0c8599', fill: '#99e9f2' },
+  gray: { stroke: '#868e96', fill: '#e9ecef' }
+};
+const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
+
+const FONT = 16;
+const SMALL = 14;
+const MONO = 3;
+const MAX_JSON_LINES = 40;
+const MONO_EM = 0.6;
+const LINE_EM = 1.25;
+const GROUP_PAD = { top: 44, side: 24, bottom: 24 };
+
+const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
+const linesOf = (text: string): string[] => text.split('\n');
+
+interface Sized { width: number; height: number; build(x: number, y: number): DiagramElement[] }
+
+interface Parts { header: string; body: string }
+
+function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
+  const id = `${prefix}${node.id}`;
+  const kind = node.kind ?? 'box';
+  const color = PALETTE[node.color ?? DEFAULT_COLOR[kind]];
+  const label = node.label ?? node.id;
+  const labelLines = linesOf(label);
+  const textW = widest(labelLines) * FONT * CHAR_EM;
+  const textH = labelLines.length * FONT * LINE_EM;
+  const base = { strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', fontSize: FONT };
+
+  if (kind === 'table' || kind === 'step' || kind === 'json') {
+    const title = kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
+    const body = kind === 'json' ? jsonLines(node.json) : (node.rows ?? []).map(row => rowLine(kind, row, node.rows ?? []));
+    const bodyW = widest(body) * SMALL * MONO_EM;
+    const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + 32));
+    const header = Math.ceil(linesOf(title).length * FONT * LINE_EM + 20);
+    const bodyH = body.length ? Math.ceil(body.length * SMALL * LINE_EM + 20) : 0;
+    return {
+      width, height: header + bodyH,
+      build: (x, y) => [
+        { id, type: 'rectangle', x, y, width, height: header + bodyH, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0 },
+        { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0 },
+        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e' }] : [])
+      ]
+    };
+  }
+
+  if (kind === 'decision') {
+    // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
+    const [width, height] = [Math.max(150, Math.ceil(textW * 2.2 + 40)), Math.max(100, Math.ceil(textH * 2.2 + 30))];
+    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: label, ...base }] };
+  }
+  if (kind === 'terminator') {
+    const [width, height] = [Math.max(120, Math.ceil(textW / 0.55 + 40)), Math.max(60, Math.ceil(textH / 0.7 + 20))];
+    return { width, height, build: (x, y) => [{ id, type: 'ellipse', x, y, width, height, text: label, ...base }] };
+  }
+  const [width, height] = [Math.max(120, Math.ceil(textW + 40)), Math.max(60, Math.ceil(textH + 36))];
+  const extra = kind === 'note' ? { strokeStyle: 'dashed', fontSize: SMALL } : {};
+  return { width, height, build: (x, y) => [{ id, type: 'rectangle', x, y, width, height, text: label, ...base, ...extra }] };
+}
+
+// One line per row, aligned in columns (the body is monospace): "PK id        uuid".
+function rowLine(kind: 'table' | 'step', row: DiagramRow, all: DiagramRow[]): string {
+  if (kind === 'step') return `${row.name}: ${row.value ?? ''}`.trimEnd();
+  const marker = Math.max(0, ...all.map(r => (r.marker ?? '').length));
+  const name = Math.max(...all.map(r => r.name.length));
+  return `${(row.marker ?? '').padEnd(marker)}${marker ? ' ' : ''}${row.name.padEnd(name)}${row.value ? `  ${row.value}` : ''}`.trimEnd();
+}
+
+const MAX_JSON_DEPTH = 6;
+const MAX_JSON_ITEMS = 20;
+const MAX_JSON_LINE = 100;
+
+// An example value to read, not a data dump: it is cut to a few levels, a few items and short strings, so any value can be shown.
+function trimJson(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.length > 80 ? `${value.slice(0, 80)}…` : value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= MAX_JSON_DEPTH) return Array.isArray(value) ? ['…'] : '{…}';
+  if (Array.isArray(value)) {
+    const items = value.slice(0, MAX_JSON_ITEMS).map(item => trimJson(item, depth + 1));
+    return value.length > MAX_JSON_ITEMS ? [...items, '…'] : items;
+  }
+  const entries = Object.entries(value).slice(0, MAX_JSON_ITEMS).map(([key, item]) => [key, trimJson(item, depth + 1)] as const);
+  return Object.fromEntries(Object.keys(value).length > MAX_JSON_ITEMS ? [...entries, ['…', '…']] : entries);
+}
+
+function jsonLines(value: unknown): string[] {
+  const lines = (JSON.stringify(trimJson(value), null, 2) ?? '').split('\n').map(line => (line.length > MAX_JSON_LINE ? `${line.slice(0, MAX_JSON_LINE)}…` : line));
+  return lines.length > MAX_JSON_LINES ? [...lines.slice(0, MAX_JSON_LINES), '…'] : lines;
+}
+
+interface ElkNode { id: string; x?: number; y?: number; width?: number; height?: number; children?: ElkNode[]; edges?: unknown[]; layoutOptions?: Record<string, string> }
+interface Elk { layout(graph: unknown): Promise<ElkNode> }
+
+const require = createRequire(import.meta.url);
+let elk: Elk | undefined;
+const engine = (): Elk => (elk ??= new (require('elkjs/lib/elk.bundled.js') as new () => Elk)());
+
+interface Plan {
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+  groups: Array<DiagramGroup & { zone: string; zoneLabel: string }>;
+  parts: Map<string, Parts>;
+  warnings: string[];
+  /** Every element id the diagram will make, before any prefix. */
+  ids: string[];
+}
+
+// Takes the description as it is and drops what cannot be drawn (reporting it), so a small mistake costs one edge and not the diagram.
+function plan(spec: DiagramSpec): Plan {
+  const warnings: string[] = [];
+  const nodes: DiagramNode[] = [];
+  const known = new Set<string>();
+  for (const node of spec.nodes) {
+    if (known.has(node.id)) { warnings.push(`Node "${node.id}" is listed twice; the first one is used`); continue; }
+    known.add(node.id);
+    nodes.push(node);
+  }
+  const drawnEdges = new Set<string>();
+  const edges = (spec.edges ?? []).filter(edge => {
+    const missing = [edge.from, edge.to].find(end => !known.has(end));
+    if (missing) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: "${missing}" is not a node`); return false; }
+    if (edge.from === edge.to) { warnings.push(`An edge from "${edge.from}" to itself was left out`); return false; }
+    const key = JSON.stringify([edge.from, edge.to, edge.label ?? '']);
+    if (drawnEdges.has(key)) { warnings.push(`The edge from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return false; }
+    drawnEdges.add(key);
+    return true;
+  });
+  // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
+  // already in use: they get a number added.
+  const taken = new Set(known);
+  const unique = (id: string): string => {
+    let out = id;
+    for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;
+    taken.add(out);
+    return out;
+  };
+  const parts = new Map<string, Parts>();
+  for (const node of nodes) if (node.kind === 'table' || node.kind === 'step' || node.kind === 'json') parts.set(node.id, { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) });
+  const inGroup = new Set<string>();
+  const groups: Plan['groups'] = [];
+  (spec.groups ?? []).forEach((group, i) => {
+    const members = group.nodes.filter(member => {
+      if (!known.has(member)) { warnings.push(`Group "${group.label}" left out "${member}": it is not a node`); return false; }
+      if (inGroup.has(member)) { warnings.push(`"${member}" is in two groups; it stays in the first`); return false; }
+      return true;
+    });
+    if (members.length === 0) { warnings.push(`Group "${group.label}" has no nodes and was left out`); return; }
+    members.forEach(member => inGroup.add(member));
+    const zone = unique(group.id ?? `group-${i + 1}`);
+    groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
+  });
+  const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...groups.flatMap(g => [g.zone, g.zoneLabel])];
+  return { nodes, edges, groups, parts, warnings, ids };
+}
+
+/**
+ * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
+ * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
+ */
+export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set()): Promise<LaidOutDiagram> {
+  const drawn = plan(spec);
+  const warnings = [...drawn.warnings];
+  let prefix = spec.idPrefix ?? '';
+  if (drawn.ids.some(id => taken.has(prefix + id))) {
+    const base = prefix;
+    for (let n = 2; drawn.ids.some(id => taken.has(prefix + id)); n++) prefix = `${base}d${n}-`;
+    warnings.push(`Some ids were already on the canvas, so "${prefix}" was put in front of every id`);
+  }
+  const grouped = new Map<string, string>();
+  for (const group of drawn.groups) for (const member of group.nodes) grouped.set(member, group.zone);
+  const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id))]));
+  const spacing = spec.spacing ?? 60;
+  // An arrow's label sits on it, so side-by-side layers need room for the longest one.
+  const labelRoom = spec.direction === 'right' ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
+  const spacingOptions = { 'elk.spacing.nodeNode': String(spacing), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.ceil(spacing + 30 + labelRoom)) };
+  const toElk = (id: string): ElkNode => ({ id: `${prefix}${id}`, width: sized.get(id)!.width, height: sized.get(id)!.height });
+  const groupIds = drawn.groups.map(g => `${prefix}${g.zone}`);
+  const children: ElkNode[] = [
+    ...drawn.groups.map((g, i): ElkNode => ({
+      id: groupIds[i]!, children: g.nodes.map(toElk),
+      layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
+    })),
+    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
+  ];
+  const graph = await engine().layout({
+    id: 'root',
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': spec.direction === 'right' ? 'RIGHT' : 'DOWN',
+      'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+      ...spacingOptions,
+      'elk.edgeRouting': 'ORTHOGONAL'
+    },
+    children,
+    edges: drawn.edges.map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
+  });
+
+  const elements: DiagramElement[] = [];
+  const shapes: Record<string, string> = {};
+  const zones: DiagramElement[] = [];
+  const place = (node: ElkNode, ox: number, oy: number): void => {
+    const [x, y] = [ox + (node.x ?? 0), oy + (node.y ?? 0)];
+    const groupAt = groupIds.indexOf(node.id);
+    if (groupAt >= 0) {
+      const group = drawn.groups[groupAt]!;
+      const color = PALETTE[group.color ?? 'gray'];
+      zones.push({ id: node.id, type: 'rectangle', x, y, width: node.width ?? 0, height: node.height ?? 0, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0 });
+      // The size is given: the server does not measure text, and the router needs it to keep arrows off the title.
+      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: y + 10, width: Math.ceil(group.label.length * 18 * CHAR_EM), height: Math.ceil(18 * LINE_EM), text: group.label, fontSize: 18, strokeColor: color.stroke });
+      for (const child of node.children ?? []) place(child, x, y);
+      return;
+    }
+    const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
+    elements.push(...parts);
+    shapes[node.id.slice(prefix.length)] = node.id;
+  };
+  for (const child of graph.children ?? []) place(child, 0, 0);
+
+  const arrows = drawn.edges.map((edge): DiagramElement => ({
+    type: 'arrow', x: 0, y: 0, startElementId: `${prefix}${edge.from}`, endElementId: `${prefix}${edge.to}`, elbowed: true, endArrowhead: 'arrow',
+    ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
+    ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
+  }));
+
+  return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
+}

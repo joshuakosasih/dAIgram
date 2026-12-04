@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react'
+import App from './App'
+import { canvasBaseOf, canvasIdOf } from './utils/canvasPath'
+import { takeElementLink } from './utils/elementLink'
+import { fetchNavLinks } from './utils/navLinks'
+import { TOUCH_QUERY } from './utils/useMediaQuery'
+import type { NavLink } from './utils/navLinks'
+
+// The link opened with the page belongs to that page's canvas, so any switch drops it.
+let elementLink = takeElementLink()
+const takeLink = (): string | null => {
+  const link = elementLink
+  elementLink = null
+  return link
+}
+
+// Switching canvases swaps the page's address and gives App a new key. Everything of the old canvas (scene, socket, timers,
+// pending sync) is torn down with its instance, so nothing of it can be written to the new one.
+export default function Root(): JSX.Element {
+  const [canvasId, setCanvasId] = useState(() => canvasIdOf(window.location.pathname))
+  const [navLinks, setNavLinks] = useState<NavLink[]>([])
+  // Held in Root so it survives a switch of canvas. On a touch device the canvas starts locked, in either orientation:
+  // viewing, commenting and chatting are what a phone is for, and a stray touch must not move a shape.
+  const [locked, setLocked] = useState(() => window.matchMedia(TOUCH_QUERY).matches)
+
+  useEffect(() => { void fetchNavLinks().then(setNavLinks) }, [])
+
+  useEffect(() => {
+    const onPopState = (): void => {
+      elementLink = null
+      setCanvasId(canvasIdOf(window.location.pathname))
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  const onSwitch = (id: string): void => {
+    if (id === canvasId) return
+    elementLink = null
+    window.history.pushState(null, '', canvasBaseOf(id))
+    setCanvasId(id)
+  }
+
+  return <App key={canvasId} canvasId={canvasId} navLinks={navLinks} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
+}

@@ -1,0 +1,157 @@
+import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { loadAiConfig, envSecretResolver } from './config.js';
+import { settingsFromHeaders } from './request-settings.js';
+import type { RequestAiSettings } from './request-settings.js';
+import { runConversation } from './runner.js';
+import { createToolkit } from './tools.js';
+import { frameScope } from '../core/frame-ops.js';
+import { withCanvas } from '../core/canvas-client.js';
+import logger from '../utils/logger.js';
+import { systemPrompt } from './system.js';
+import type { Message, RunEvent, SecretResolver } from './types.js';
+
+const MAX_MESSAGE_CHARS = 4000;
+const MAX_HISTORY_TURNS = 40;
+const MAX_HISTORY_CHARS = 40000;
+const KEPT_RUNS = 5;
+const HEARTBEAT_MS = 15000;
+
+export interface AiRouteOptions {
+  resolver?: SecretResolver;
+}
+
+interface Run {
+  id: string;
+  canvasId: string;
+  events: RunEvent[];
+  finished: boolean;
+  abort: AbortController;
+  listeners: Set<(event: RunEvent | null) => void>;
+}
+
+// Earlier turns as {role, text}; a string is the reason it was refused.
+function parseHistory(history: unknown): Message[] | string {
+  if (history === undefined) return [];
+  if (!Array.isArray(history) || history.length > MAX_HISTORY_TURNS) return `history must be a list of at most ${MAX_HISTORY_TURNS} turns`;
+  let chars = 0;
+  const turns: Message[] = [];
+  for (const turn of history as Array<{ role?: unknown; text?: unknown }>) {
+    if ((turn?.role !== 'user' && turn?.role !== 'assistant') || typeof turn.text !== 'string' || !turn.text.trim()) return 'every history turn needs a role (user or assistant) and text';
+    chars += turn.text.length;
+    if (turn.text.length > MAX_MESSAGE_CHARS || chars > MAX_HISTORY_CHARS) return 'history is too long';
+    turns.push({ role: turn.role, content: [{ type: 'text', text: turn.text }] });
+  }
+  if (turns.some((turn, i) => turn.role !== (i % 2 === 0 ? 'user' : 'assistant')) || (turns.length > 0 && turns.at(-1)!.role !== 'assistant')) return 'history must alternate user and assistant turns, starting with a user turn and ending with an assistant turn';
+  return turns;
+}
+
+// One run at a time per canvas. Its events are kept, so a late subscriber replays them and then follows the live stream.
+export function createAiRouter(options: AiRouteOptions = {}): Router {
+  const router = Router();
+  const runs = new Map<string, Run>();
+  const active = new Map<string, Run>();
+
+  const push = (run: Run, event: RunEvent): void => {
+    // Consecutive text deltas are merged in the buffer, so a replay stays small however long the reply was.
+    const last = run.events.at(-1);
+    if (event.type === 'text' && last?.type === 'text') run.events[run.events.length - 1] = { type: 'text', text: last.text + event.text };
+    else run.events.push(event);
+    // Warnings reach the container's console; the rest goes to the log file with the other info lines.
+    if (event.type === 'error') logger.warn(`[ai ${run.id.slice(0, 8)}] run failed: ${event.message}`);
+    for (const listener of run.listeners) listener(event);
+  };
+
+  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], own?: RequestAiSettings): Run => {
+    const config = loadAiConfig(process.env, own);
+    const toolkit = createToolkit(frame);
+    const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), listeners: new Set() };
+    runs.set(run.id, run);
+    if (runs.size > KEPT_RUNS) runs.delete(runs.keys().next().value!);
+    active.set(canvasId, run);
+    const tag = `[ai ${run.id.slice(0, 8)}]`;
+    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} message=${message.length} chars history=${history.length} turns`);
+    // The tools reach the canvas through its HTTP address; the run's calls are scoped to this canvas.
+    void withCanvas(canvasId, async () => {
+      try {
+        for await (const event of runConversation(message, {
+          ...config,
+          system: systemPrompt(frame),
+          tools: toolkit.specs,
+          callTool: toolkit.call,
+          resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
+          history,
+          log: line => logger.info(`${tag} ${line}`),
+          signal: run.abort.signal
+        })) push(run, event);
+      } finally {
+        logger.info(`${tag} finished`);
+        run.finished = true;
+        if (active.get(canvasId) === run) active.delete(canvasId);
+        for (const listener of run.listeners) listener(null);
+      }
+    });
+    return run;
+  };
+
+  // The model for a request: the caller's own when it sent one, else the server's. A string is the reason it cannot be used.
+  const modelFor = (req: Request): { own?: RequestAiSettings } | string => {
+    try { return { own: settingsFromHeaders(req.headers) }; } catch (error) { return (error as Error).message; }
+  };
+
+  router.get('/status', (req: Request, res: Response) => {
+    const chosen = modelFor(req);
+    if (typeof chosen === 'string') { res.status(400).json({ error: chosen }); return; }
+    try {
+      const config = loadAiConfig(process.env, chosen.own);
+      res.json({ enabled: true, provider: config.provider.id, model: config.model, source: chosen.own ? 'request' : 'server', busy: active.has(req.canvas.id) });
+    } catch (error) {
+      res.json({ enabled: false, reason: (error as Error).message, busy: false });
+    }
+  });
+
+  router.post('/runs', async (req: Request, res: Response) => {
+    const { message, frame, history } = (req.body ?? {}) as { message?: unknown; frame?: unknown; history?: unknown };
+    if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
+    if (message.length > MAX_MESSAGE_CHARS) { res.status(400).json({ error: `message is longer than ${MAX_MESSAGE_CHARS} characters` }); return; }
+    if (frame !== undefined && typeof frame !== 'string') { res.status(400).json({ error: 'frame must be a string' }); return; }
+    const chosen = modelFor(req);
+    if (typeof chosen === 'string') { res.status(400).json({ error: chosen }); return; }
+    const turns = parseHistory(history);
+    if (typeof turns === 'string') { res.status(400).json({ error: turns }); return; }
+    if (typeof frame === 'string') {
+      try { await withCanvas(req.canvas.id, () => frameScope(frame)); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
+    }
+    const running = active.get(req.canvas.id);
+    if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
+    try {
+      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, chosen.own).id });
+    } catch (error) {
+      res.status(503).json({ error: (error as Error).message });
+    }
+  });
+
+  router.get('/runs/:id/events', (req: Request, res: Response) => {
+    const run = runs.get(String(req.params.id));
+    if (!run || run.canvasId !== req.canvas.id) { res.status(404).json({ error: 'Unknown run' }); return; }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const send = (event: RunEvent): void => { res.write(`data: ${JSON.stringify(event)}\n\n`); };
+    for (const event of run.events) send(event);
+    if (run.finished) { res.end(); return; }
+    const listener = (event: RunEvent | null): void => { if (event) send(event); else res.end(); };
+    run.listeners.add(listener);
+    const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), HEARTBEAT_MS);
+    // The response closing is the reliable signal that the subscriber is gone; the request may close as soon as it is read.
+    res.on('close', () => { clearInterval(heartbeat); run.listeners.delete(listener); });
+  });
+
+  router.post('/runs/:id/stop', (req: Request, res: Response) => {
+    const run = runs.get(String(req.params.id));
+    if (!run || run.canvasId !== req.canvas.id) { res.status(404).json({ error: 'Unknown run' }); return; }
+    run.abort.abort();
+    res.json({ stopped: true });
+  });
+
+  return router;
+}

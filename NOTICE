@@ -1,0 +1,11 @@
+daigram
+Copyright (c) 2026 joshuakosasih
+
+The changes and additions in this project are licensed under the GNU Affero General Public License, version 3 only
+(see LICENSE).
+
+It is based on mcp_excalidraw 2.2.0, Copyright (c) 2024 MCP Excalidraw Server, which is licensed under the MIT license
+(see LICENSE-MIT). That license is kept unchanged and applies to that work.
+
+It uses @excalidraw/excalidraw (MIT license, Copyright (c) 2020 Excalidraw) and fonts under the SIL Open Font License
+(see assets/fonts/LICENSES.md).
