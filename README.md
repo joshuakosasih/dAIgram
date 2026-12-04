@@ -3,7 +3,7 @@
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](LICENSE)
 
-**daigram** (/ˈdaɪ.ɡræm/, "diagram" without the middle syllable) gives AI agents a live [Excalidraw](https://excalidraw.com) canvas they can draw on, look at, check and refine, and save into your repo. Your agent creates architecture diagrams and flowcharts programmatically, **sees its own work via screenshots**, fixes layout problems, and exports `.excalidraw` files you can commit next to your code.
+**daigram** (/ˈdaɪ.ɡræm/, "diagram" without the middle syllable) is a whiteboard for humans and AI agents, drawing on the same live [Excalidraw](https://excalidraw.com) canvas: each sees, comments on and refines the other's work. Your agent creates architecture diagrams and flowcharts programmatically, **sees its own work via screenshots**, fixes layout problems, and exports `.excalidraw` files you can commit next to your code; you edit, comment and chat on the same canvas.
 
 One canvas, three ways to drive it:
 
@@ -93,7 +93,7 @@ Excalidraw has an [official MCP](https://github.com/excalidraw/excalidraw-mcp) �
 | **Works without MCP** | No | Yes — CLI + agent skill + REST API |
 | **Multi-agent** | Single chat | Multiple agents on the same canvas concurrently |
 
-**TL;DR** — The official MCP shows Excalidraw diagrams in your chat. This project gives your coding agent a full Excalidraw workbench: a canvas it can draw on, inspect, refine, and commit to your repo.
+**TL;DR** — The official MCP shows Excalidraw diagrams in your chat. This project gives you and your coding agent a full Excalidraw workbench: a shared canvas you can both draw on, inspect, refine, and commit to your repo.
 
 ## History
 
@@ -708,7 +708,7 @@ agent-browser screenshot /tmp/canvas.png
 
 ### How is this different from the official Excalidraw MCP?
 
-The [official Excalidraw MCP](https://github.com/excalidraw/excalidraw-mcp) is a chat widget: you prompt, it streams a diagram into the conversation (the model gets two tools). This project is a **workbench for coding agents**: a persistent local canvas with element-level create/read/update/delete, layout tools, screenshots the model can see, snapshots, and `.excalidraw` file I/O — driveable via CLI, MCP, or REST. See the [full comparison table](#how-we-differ-from-the-official-excalidraw-mcp).
+The [official Excalidraw MCP](https://github.com/excalidraw/excalidraw-mcp) is a chat widget: you prompt, it streams a diagram into the conversation (the model gets two tools). This project is a **workbench for you and your coding agents**: a persistent local canvas with element-level create/read/update/delete, layout tools, screenshots the model can see, snapshots, and `.excalidraw` file I/O — driveable via CLI, MCP, or REST. See the [full comparison table](#how-we-differ-from-the-official-excalidraw-mcp).
 
 ### Which AI tools does it work with?
 

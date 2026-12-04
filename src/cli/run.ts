@@ -53,7 +53,7 @@ const COMMANDS: Record<string, Command> = {
 
 function printHelp(): void {
   const lines = [
-    `daigram ${packageVersion()} — Excalidraw toolkit for AI coding agents`,
+    `daigram ${packageVersion()} — whiteboard for humans and AI agents`,
     '',
     'Usage:',
     '  daigram                  Run the MCP stdio server (for MCP clients)',
