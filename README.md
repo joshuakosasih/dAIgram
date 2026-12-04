@@ -3,7 +3,7 @@
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](LICENSE)
 
-**daigram** (/ˈdaɪ.ɡræm/, "diagram" without the middle syllable) gives AI agents a live [Excalidraw](https://excalidraw.com) canvas they can draw on, look at, check and refine, and save into your repo. Your agent creates architecture diagrams and flowcharts programmatically, **sees its own work via screenshots**, fixes layout problems, and exports `.excalidraw` files you can commit next to your code.
+**daigram** (/ˈdaɪ.ɡræm/, "diagram" without the middle syllable) is a whiteboard for humans and AI agents, drawing on the same live [Excalidraw](https://excalidraw.com) canvas: each sees, comments on and refines the other's work. Your agent creates architecture diagrams and flowcharts programmatically, **sees its own work via screenshots**, fixes layout problems, and exports `.excalidraw` files you can commit next to your code; you edit, comment and chat on the same canvas.
 
 One canvas, three ways to drive it:
 
