@@ -97,7 +97,7 @@ Excalidraw has an [official MCP](https://github.com/excalidraw/excalidraw-mcp) â
 
 ## History
 
-daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 and has since added the features above. The release notes of the original project (v1.1 to v2.2: the CLI, headless rendering, MCP 2026-07-28, durable state) are on its [releases page](https://github.com/yctimlin/mcp_excalidraw/releases).
+daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 and has since added the features above. Version 0.1.0 is the first release under the daigram name, so the numbering starts again here. The release notes of the original project (v1.1 to v2.2: the CLI, headless rendering, MCP 2026-07-28, durable state) are on its [releases page](https://github.com/yctimlin/mcp_excalidraw/releases).
 
 ## Installation
 
