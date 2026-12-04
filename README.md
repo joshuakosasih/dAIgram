@@ -3,7 +3,7 @@
 [![NPM Version](https://img.shields.io/npm/v/daigram)](https://www.npmjs.com/package/daigram)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only%20AND%20MIT-blue.svg)](LICENSE)
 
-**daigram** gives AI agents a live [Excalidraw](https://excalidraw.com) canvas they can draw on, look at, refine, and save into your repo. Your agent creates architecture diagrams and flowcharts programmatically, **sees its own work via screenshots**, fixes layout problems, and exports `.excalidraw` files you can commit next to your code.
+**daigram** (/ˈdaɪ.ɡræm/, "diagram" without the middle syllable) gives AI agents a live [Excalidraw](https://excalidraw.com) canvas they can draw on, look at, check and refine, and save into your repo. Your agent creates architecture diagrams and flowcharts programmatically, **sees its own work via screenshots**, fixes layout problems, and exports `.excalidraw` files you can commit next to your code.
 
 One canvas, three ways to drive it:
 
@@ -13,6 +13,15 @@ One canvas, three ways to drive it:
 
 Core drawing runs locally (Node ≥ 20, AGPL-3.0) — no API keys or accounts. Mermaid conversion runs in the local browser canvas; `share` is optional and uploads an encrypted scene to excalidraw.com by default (or your own instance).
 
+## What makes it different
+
+- **Describe a diagram, don't position it.** `layout_diagram` takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes).
+- **Agents check their own work.** `check_layout` reports labels that do not fit, overlaps, arrows through shapes and clipped frames; `fit_to_text`, `route_arrows` and the bulk tools fix them.
+- **An AI chat on the canvas.** Provider-agnostic, with your own key or the server's model, and it can be confined to a single frame.
+- **Many canvases, frames and comments.** Each canvas has its own address (`/c/<id>`); comments can be assigned to the agent and resolved by it.
+- **Usable on a phone.** View, comment and chat; editing stays locked until you choose Edit.
+- **Local and self-hostable.** Restart-safe state, headless rendering, MCP over stdio or HTTP, Docker.
+
 ## Demo
 
 ![AI agent drawing an architecture diagram on a live Excalidraw canvas via MCP](demo.gif)
@@ -21,14 +30,20 @@ Core drawing runs locally (Node ≥ 20, AGPL-3.0) — no API keys or accounts. M
 
 ## Table of Contents
 
+- [What makes it different](#what-makes-it-different)
 - [Demo](#demo)
 - [What It Is](#what-it-is)
 - [How We Differ from the Official Excalidraw MCP](#how-we-differ-from-the-official-excalidraw-mcp)
-- [What's New](#whats-new)
+- [History](#history)
 - [Installation](#installation)
 - [Agent Skill](#agent-skill)
 - [CLI Reference](#cli-reference)
 - [Headless Rendering](#headless-rendering)
+- [Frames](#frames)
+- [Comments](#comments)
+- [On a phone](#on-a-phone)
+- [Multiple canvases](#multiple-canvases)
+- [Built-in AI](#built-in-ai)
 - [Configure MCP Clients](#configure-mcp-clients)
   - [Remote Canvas and HTTP-Only MCP Clients](#remote-canvas-and-http-only-mcp-clients)
   - [Claude Desktop](#claude-desktop)
@@ -55,7 +70,7 @@ Under the hood there are two processes, one product:
 - **Canvas server**: Excalidraw web UI + REST API + WebSocket real-time sync (default `http://127.0.0.1:3000`)
 - **A thin front-end of your choice**: the CLI, the MCP stdio server, or raw HTTP — all drive the same canvas
 
-Since v1.1 the canvas server starts itself: canvas-driving CLI commands (and the MCP server on launch) auto-spawn it if nothing is listening. `status` only inspects the current server state. Set `EXCALIDRAW_NO_AUTOSTART=1` to opt out.
+The canvas server starts itself: canvas-driving CLI commands (and the MCP server on launch) auto-spawn it if nothing is listening. `status` only inspects the current server state. Set `EXCALIDRAW_NO_AUTOSTART=1` to opt out.
 
 ## How We Differ from the Official Excalidraw MCP
 
@@ -80,65 +95,9 @@ Excalidraw has an [official MCP](https://github.com/excalidraw/excalidraw-mcp) �
 
 **TL;DR** — The official MCP shows Excalidraw diagrams in your chat. This project gives your coding agent a full Excalidraw workbench: a canvas it can draw on, inspect, refine, and commit to your repo.
 
-## What's New
+## History
 
-Current package version: **2.2.0**. The current release line is **v2.2 — Editable PNGs & Durable Canvas**.
-
-### v2.2.0 — Editable PNGs & Durable Canvas
-
-- **Editable PNGs:** `--embed-scene` / `embedScene: true` embeds the scene in a PNG (PNG only, off by default). Import or `render` it later — one `.excalidraw.png` is both the README preview and editable source. (#132, thanks @FortniteGamer747)
-- **Durable canvas (opt-in):** set `EXCALIDRAW_DATA_DIR` to keep elements, image files and named snapshots across restarts. Each change is saved before it is acknowledged; one process owns the directory at a time. Unset, the canvas stays in-memory. Native `embeddable`, `iframe` and `magicframe` elements sync in durable mode too. (#130, thanks @IndelibleVivi; #133)
-- **Self-hosted share links:** point `share` / `export_to_excalidraw_url` at your own instance with `EXCALIDRAW_SHARE_UPLOAD_URL` and `EXCALIDRAW_SHARE_BASE_URL`. Defaults still go to excalidraw.com. (#138, thanks @j2ali)
-- **Selection-aware agents:** `get_selection` (MCP) and `selection` (CLI) return selected element IDs. With several tabs, the tab that last changed the selection wins; selection is in memory only. (#149, thanks @Totopo27; requested in #147 by @fgeierst)
-- **Safer MCP file tools:** paths stay inside `EXCALIDRAW_EXPORT_DIR` after resolving symlinks; broken symlinks and file types inappropriate for the tool are refused. The CLI is unaffected. (#148, fixes #146 reported by @niananto)
-- A crashing PNG renderer returns an error without taking down the canvas; large PNGs are delivered in full. (#127, #131, thanks @Red44)
-- `query_elements` preserves boolean and numeric filter types. (#126, thanks @sanjayy0612)
-- A click no longer triggers an idle sync loop that overwrites concurrent agent writes; `?element=` links scroll after the scene loads; copy link, copy as SVG and wrap in frame preserve dark mode. (#142, #141, #143, thanks @tomerSP)
-- Docker images are ~70–80% smaller in the author's local builds; the canvas runtime uses Alpine with Node 24. (#112, thanks @hermes-carpet)
-- Docs clarify MCP transport, SSH tunnels and snapshot persistence defaults. (#144, #140, thanks @IndelibleVivi) CI builds Docker images for fork PRs without pushing them. (#129)
-
-### v2.1.2 — Fixes
-
-- Snapshot restore no longer wipes the canvas; frames restore and import. (#101, thanks @sanjayy0612; #120)
-- One label per shape, even across updates and renames. (#121, thanks @sdrshn-nmbr)
-- Dropped images survive reload and show up in exports. (#122, thanks @appdesigngeeks)
-- Text is no longer clipped when the font loads late. (#123, #124)
-
-### v2.1.1 — Fixes
-
-- Large exports no longer fail with `invalid order key`. (#115, thanks @fernandovmacedo)
-- Text and arrows no longer drift on each canvas sync. (#116, thanks @hidinginabunker)
-- Library installs work and persist; labels re-wrap on resize. (#113, thanks @lukemariano)
-
-### v2.1 — Headless Rendering
-
-- **Screenshots and image exports no longer need a browser tab.** `screenshot`, `export_to_image` and `get_canvas_screenshot` render inside the canvas server: Excalidraw's own SVG exporter runs under Node (jsdom) and resvg rasterizes to PNG with bundled Excalifont/Virgil/Cascadia/Liberation fonts. Same output as the tab, deterministic (byte-identical for an unchanged scene), a few milliseconds per render, works in CI and Docker. See [Headless Rendering](#headless-rendering).
-- **New render options** on the CLI, REST and MCP: `dark`, `scale` (1–4), `padding`, `elementIds` (render a subset), `frameId` (render one frame), `embedFonts`. `--renderer browser` keeps the old tab path.
-- **New `render` command**: `npx -y daigram render docs/arch.excalidraw --out docs/arch.png` renders a committed file offline — no canvas server at all.
-- Shapes created without `width`/`height` now default to 100×100 in exports and renders (matching the canvas) instead of collapsing to 0×0.
-- Text stored with `width: 0, height: 0` (scenes from pre-2.0 servers) is re-measured on export instead of exporting invisible. (#107)
-
-### v2.0 — Interchange-Grade Exports & MCP 2026-07-28
-
-- **Breaking: Node >= 20 required** (was 18) — the MCP TypeScript SDK v2 sets the floor. Everything else is backward compatible, including existing MCP client configs.
-- **MCP protocol revision 2026-07-28**: modern clients can call tools statelessly without an initialization handshake (`server/discover`, per-request `_meta` envelopes); legacy initialization-based clients keep working unchanged. (#98, thanks @anxkhn)
-- **Exports render everywhere now**: `.excalidraw` / `.excalidraw.md` files contain real Excalidraw elements — shape and arrow labels as bound text, live arrow bindings — so they open correctly on excalidraw.com and in the Obsidian Excalidraw plugin instead of losing labels (or being re-saved empty by the plugin). (#93, #95)
-- **Byte-stable exports**: deterministic ids, seeds, and key order — re-exporting an unchanged scene is byte-identical, so committed diagrams and vault files never produce phantom git diffs, and Obsidian block references survive re-exports.
-- **Obsidian vault fixes**: Windows/CRLF `.excalidraw.md` files import correctly (#94, thanks @cason-miles); `## Text Elements` block references now cover shape labels too.
-- **Element fields are never silently dropped**: unknown Excalidraw properties (`containerId`, `textAlign`, `originalText`, ...) pass through the server intact — fixes browser-edited text vanishing after sync. (#92, thanks @junuxyz)
-- **Mermaid conversion merges** into the existing canvas instead of replacing it, and each browser tab holds exactly one WebSocket connection (no more doubled labels). (#91)
-- **Viewport control**: `set_viewport` gains `scrollToElementIds` (multi-element zoom-to-fit) and `viewportZoomFactor`, with strict single-mode validation and real error reporting. (#86, thanks @acercyc)
-- **Dark mode**: the canvas page chrome follows the editor theme and persists it across reloads. (#89, thanks @danielsvane)
-
-### v1.1 — CLI-First
-
-- **First-class CLI**: every capability is now a composable command — `npx -y daigram add|query|describe|screenshot|export|import|mermaid|snapshot|arrange|share|...` — JSON on stdout, meaningful exit codes.
-- **Zero-setup**: canvas-driving CLI commands and the MCP server **auto-start the canvas server** if it isn't running (closes #66). Opt out with `EXCALIDRAW_NO_AUTOSTART=1`.
-- **`apply`**: multi-op patches (`{"create":[...],"update":[{"id":"a","set":{...}}],"delete":[...]}`) in a single invocation.
-- **`install-skill`**: `npx -y daigram install-skill --dir <skills-root>` copies the portable agent skill into the directory your agent chooses (project or global), cleanly replacing older versions.
-- **Skill is now CLI-first** and no longer needs a cloned repo or configured MCP server to work.
-- **Typed queries**: `query --filter locked=true --filter label.text=API` — booleans, numbers, and nested keys work.
-- **Internals**: shared core library (`src/core/`) behind both the CLI and MCP server; canvas `groupIds` are the source of truth for grouping (ungroup now works across restarts); `node-fetch` dropped; MCP version metadata derived from `package.json`; canvas server writes a pidfile and shuts down cleanly.
+daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) 2.2.0 and has since added the layout, checking, AI chat, canvas, frame, comment and phone features above. The release notes of the original project (v1.1 to v2.2: the CLI, headless rendering, MCP 2026-07-28, durable state) are on its [releases page](https://github.com/yctimlin/mcp_excalidraw/releases).
 
 ## Installation
 
@@ -308,7 +267,7 @@ Labels and arrow bindings use the agent-friendly format everywhere in the CLI: `
 
 ## Headless Rendering
 
-Since v2.1, `screenshot`, `export_to_image` and `get_canvas_screenshot` render without a browser. Inside the canvas server, the scene is prepared with the canvas tab's own code (label sizing, wrapping and centering, defaults) and Excalidraw's own `exportToSvg` draws it under Node (a small jsdom shim supplies the DOM it expects, and text is measured with the bundled fonts' real glyph widths); [resvg](https://github.com/thx/resvg-js) rasterizes the SVG to PNG. The output is what the Excalidraw canvas draws — same SVG structure as a browser export, text within half a pixel — and it is deterministic: an unchanged scene renders to byte-identical SVG and PNG, so committed images stay diff-clean.
+`screenshot`, `export_to_image` and `get_canvas_screenshot` render without a browser. Inside the canvas server, the scene is prepared with the canvas tab's own code (label sizing, wrapping and centering, defaults) and Excalidraw's own `exportToSvg` draws it under Node (a small jsdom shim supplies the DOM it expects, and text is measured with the bundled fonts' real glyph widths); [resvg](https://github.com/thx/resvg-js) rasterizes the SVG to PNG. The output is what the Excalidraw canvas draws — same SVG structure as a browser export, text within half a pixel — and it is deterministic: an unchanged scene renders to byte-identical SVG and PNG, so committed images stay diff-clean.
 
 - **Fonts**: Excalifont, Virgil, Cascadia Code and Liberation Sans ship as TTFs in `assets/fonts` (all SIL OFL 1.1; see `assets/fonts/LICENSES.md`). SVGs embed the faces they use, so they look right in browsers, GitHub and editors. Nunito, Lilita One and Comic Shanns render with the closest bundled face for now. Text in other scripts (CJK, emoji) falls back to the machine's fonts, with a warning.
 - **Options** (CLI flags / REST body / MCP params): `background`, `dark`, `scale` 1–4 (PNG), `padding`, `elementIds` or `frameId` to render a subset, `embedFonts` (CLI/REST only), `embedScene` (PNG only, default false). `EXCALIDRAW_RENDER_MAX_DIM` (default 8192) caps the PNG's largest side.
@@ -320,7 +279,7 @@ The renderer bundle is built by `npm run build:server` (`dist/render/excalidraw-
 
 ## Configure MCP Clients
 
-The MCP server runs over stdio. Since v1.1 the simplest config is `npx` — no clone, no absolute paths, and the canvas auto-starts. If your MCP client and canvas are on different machines, start with [Remote Canvas and HTTP-Only MCP Clients](#remote-canvas-and-http-only-mcp-clients).
+The MCP server runs over stdio. The simplest config is `npx` — no clone, no absolute paths, and the canvas auto-starts. If your MCP client and canvas are on different machines, start with [Remote Canvas and HTTP-Only MCP Clients](#remote-canvas-and-http-only-mcp-clients).
 
 ### Environment Variables
 
