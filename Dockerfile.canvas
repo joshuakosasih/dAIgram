@@ -190,5 +190,5 @@ CMD ["node", "dist/server.js"]
 
 # Labels for metadata
 LABEL org.opencontainers.image.source="https://github.com/joshuakosasih/dAIgram"
-LABEL org.opencontainers.image.description="MCP Excalidraw Canvas Server - Web UI and REST API"
-LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.description="daigram canvas server - Web UI and REST API"
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND MIT"
