@@ -408,6 +408,8 @@ test('Ask AI while another run is in progress says so and does not start a secon
   await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
   await expect(page.getByRole('log')).toContainText('A run is in progress');
   expect(ai.runs).toHaveLength(0);
+});
+
 test('the connect panel closes once a choice is made, and the Connect button brings it back with the way to connect your own agent', async ({ page, request }) => {
   await mockAi(page);
   await open(page, request);
