@@ -152,22 +152,29 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     }
   }
 
-  // A request is decided on a status asked for now: the one held may be old, as polling stops while the drawer is closed.
-  // With no model or a run under way it is not kept for later, or it would start unasked after the user had moved on.
-  // Only a new request id should run this, so the effect depends on it alone; `send` reads the current render's state.
-  // A comment may be anywhere on the canvas, so a request is not limited to the current frame.
+  // A request is decided on a status asked for now (polling stops while the drawer is closed), and run from the next
+  // render so it sees the state that status produced. With no model or a run under way it is dropped, not kept for later.
+  // The effect depends on the request id alone. A comment may be anywhere on the canvas, so its run is not frame-scoped.
   const handled = useRef(0)
+  const [queued, setQueued] = useState<string | null>(null)
+  const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
   useEffect(() => {
     if (!request || request.id === handled.current) return
     handled.current = request.id
-    if (running) { add('note', 'A run is in progress; ask again when it finishes.'); return }
+    if (running) { add('note', BUSY_NOTE); return }
     fetchAiStatus(base).then((fresh) => {
       setStatus(fresh)
       if (!usesOwn(own, source, fresh) && fresh.enabled !== true) add('note', 'Connect a model first, then ask again.')
-      else if (fresh.busy) add('note', 'A run is in progress; ask again when it finishes.')
-      else void send(request.text)
+      else if (fresh.busy) add('note', BUSY_NOTE)
+      else setQueued(request.text)
     }).catch(() => add('error', 'The server could not be reached.'))
   }, [request])
+  useEffect(() => {
+    if (queued === null) return
+    setQueued(null)
+    if (running) add('note', BUSY_NOTE)
+    else void send(queued)
+  }, [queued])
 
   // A stop asked for before the server has answered with the run id is carried out as soon as it does.
   const requestStop = (keepalive = false): void => {
