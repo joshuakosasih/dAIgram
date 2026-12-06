@@ -70,6 +70,8 @@ function toTurns(items: readonly Item[]): Turn[] {
   return pairs.flat()
 }
 
+const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
+
 // Your own key answers when chosen, and also when the server says it has no model; a failed status request says nothing.
 const usesOwn = (own: OwnModel | null, source: Source, status: AiStatus | null): boolean =>
   own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
@@ -157,7 +159,6 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   // The effect depends on the request id alone. A comment may be anywhere on the canvas, so its run is not frame-scoped.
   const handled = useRef(0)
   const [queued, setQueued] = useState<string | null>(null)
-  const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
   useEffect(() => {
     if (!request || request.id === handled.current) return
     handled.current = request.id
