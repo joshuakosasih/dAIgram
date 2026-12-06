@@ -70,6 +70,10 @@ function toTurns(items: readonly Item[]): Turn[] {
   return pairs.flat()
 }
 
+// Your own key answers when chosen, and also when the server says it has no model; a failed status request says nothing.
+const usesOwn = (own: OwnModel | null, source: Source, status: AiStatus | null): boolean =>
+  own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
+
 export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
   const [status, setStatus] = useState<AiStatus | null>(null)
@@ -133,7 +137,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     setRunning(true)
     stopRequested.current = false
     try {
-      const runId = await startRun(base, useOwn ? own : null, message, onlyFrame && activeFrame ? activeFrame.id : undefined, history)
+      const runId = await startRun(base, useOwn ? own : null, message, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history)
       runIdRef.current = runId
       if (stopRequested.current) void stopRun(base, runId)
       let finished = false
@@ -148,16 +152,22 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     }
   }
 
-  // A request is run once the status is known. With no model or a run under way it is not kept for later: it would start
-  // unasked, after the user had moved on.
+  // A request is decided on a status asked for now: the one held may be old, as polling stops while the drawer is closed.
+  // With no model or a run under way it is not kept for later, or it would start unasked after the user had moved on.
+  // Only a new request id should run this, so the effect depends on it alone; `send` reads the current render's state.
+  // A comment may be anywhere on the canvas, so a request is not limited to the current frame.
   const handled = useRef(0)
   useEffect(() => {
-    if (!request || request.id === handled.current || status === null) return
+    if (!request || request.id === handled.current) return
     handled.current = request.id
-    if (!ready) add('note', 'Connect a model first, then ask again.')
-    else if (running || busyElsewhere) add('note', 'A run is in progress; ask again when it finishes.')
-    else void send(request.text)
-  }, [request, status])
+    if (running) { add('note', 'A run is in progress; ask again when it finishes.'); return }
+    fetchAiStatus(base).then((fresh) => {
+      setStatus(fresh)
+      if (!usesOwn(own, source, fresh) && fresh.enabled !== true) add('note', 'Connect a model first, then ask again.')
+      else if (fresh.busy) add('note', 'A run is in progress; ask again when it finishes.')
+      else void send(request.text)
+    }).catch(() => add('error', 'The server could not be reached.'))
+  }, [request])
 
   // A stop asked for before the server has answered with the run id is carried out as soon as it does.
   const requestStop = (keepalive = false): void => {
@@ -169,12 +179,11 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
 
   // Your own key also answers when the server says it has no model, so a saved key is never idle. A failed status request
   // says nothing, and must not start spending your key.
-  const useOwn = own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
+  const useOwn = usesOwn(own, source, status)
   const ready = useOwn || status?.enabled === true
   const busyElsewhere = status?.busy === true && !running
   const changeOwn = (next: OwnModel | null): void => { saveOwn(next); setOwn(next) }
-  // Choosing is the end of connecting: the panel closes, and the Connect button brings it back to change the choice.
-  const changeSource = (next: Source): void => { saveSource(next); setSource(next); setConnecting(false) }
+  const changeSource = (next: Source): void => { saveSource(next); setSource(next) }
   // With nothing to answer the chat, the way to connect something is the whole panel.
   const showConnect = connecting || (status !== null && !ready)
 
@@ -182,14 +191,14 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     <aside className="ai-drawer" aria-label="AI chat" hidden={!open}>
       <div className="ai-head">
         <strong>AI chat</strong>
-        <span className="ai-model">{useOwn ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
+        <span className="ai-model">{useOwn && own ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
         <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
         <button className="btn-secondary" onClick={() => setItems([])} disabled={running || items.length === 0}>New chat</button>
         <button className="btn-secondary" onClick={onClose} aria-label="Close AI chat">×</button>
       </div>
 
       {showConnect && (
-        <AiConnect status={status} source={useOwn ? 'mine' : 'server'} own={own} mcpUrl={`${window.location.origin}${base}/mcp`} onSource={changeSource} onOwn={changeOwn} />
+        <AiConnect status={status} source={useOwn ? 'mine' : 'server'} own={own} mcpUrl={`${window.location.origin}${base}/mcp`} onSource={changeSource} onOwn={changeOwn} onDone={() => setConnecting(false)} />
       )}
 
       <div className="ai-log" ref={log} role="log" aria-live="polite">
