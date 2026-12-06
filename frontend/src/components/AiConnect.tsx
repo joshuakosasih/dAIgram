@@ -10,6 +10,8 @@ interface Props {
   mcpUrl: string
   onSource: (source: Source) => void
   onOwn: (own: OwnModel | null) => void
+  /** A model was chosen: the caller can close the panel; the Connect button brings it back. */
+  onDone: () => void
 }
 
 const presetOf = (own: OwnModel | null): string =>
@@ -17,7 +19,7 @@ const presetOf = (own: OwnModel | null): string =>
 
 // How the chat is answered, and how another agent can draw on this canvas. The chat uses one model at a time; an agent
 // connected over MCP works alongside it.
-export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn }: Props): JSX.Element {
+export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   // "My own key" chosen before there is a key to use: the radio is selected so its form can be filled in.
   const [wantMine, setWantMine] = useState(false)
@@ -38,6 +40,7 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn }: Prop
     onSource('mine')
     setEditing(false)
     setWantMine(false)
+    onDone()
   }
 
   const serverReady = status?.enabled === true
@@ -53,14 +56,14 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn }: Prop
     <section className="ai-connect" aria-label="Connect an AI">
       <h3>Who answers this chat</h3>
       <label className={`ai-source${serverReady ? '' : ' ai-source-off'}`}>
-        <input type="radio" name="ai-source" checked={!mineSelected && serverReady} disabled={!serverReady} onChange={() => { setWantMine(false); setEditing(false); onSource('server') }} />
+        <input type="radio" name="ai-source" checked={!mineSelected && serverReady} disabled={!serverReady} onChange={() => { setWantMine(false); setEditing(false); onSource('server'); onDone() }} />
         <span>
           The server&apos;s model{serverReady ? ` (${status?.model})` : ''}
           {!serverReady && <small>{status?.reason ?? 'Not available.'}</small>}
         </span>
       </label>
       <label className="ai-source">
-        <input type="radio" name="ai-source" checked={mineSelected} onChange={() => { setWantMine(true); if (own) onSource('mine') }} />
+        <input type="radio" name="ai-source" checked={mineSelected} onChange={() => { setWantMine(true); if (own) { onSource('mine'); onDone() } }} />
         <span>
           My own key{own ? ` (${own.model})` : ''}
           <small>{own ? 'Saved in this browser only; sent with each message, never stored by the server.' : 'Your provider, model and key; kept in this browser only.'}</small>

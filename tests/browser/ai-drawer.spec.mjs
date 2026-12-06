@@ -289,7 +289,8 @@ test('with a server model and your own key, you pick which answers; the server\'
   await expect(connect(page).getByRole('radio', { name: /The server's model/ })).toBeChecked();
   await saveOwnKey(page);
   await expect(page.locator('.ai-model')).toHaveText('my-model (your key)');
-  await connect(page).getByRole('radio', { name: /The server's model/ }).check();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).click();
   await expect(page.locator('.ai-model')).toHaveText('test-model');
   await message(page).fill('hello');
   await send(page).click();
@@ -351,6 +352,112 @@ test('choosing the server\'s model shows no key form; choosing My own key does',
   await expect(connect(page).getByLabel('API key', { exact: true })).toHaveCount(0);
   await connect(page).getByRole('radio', { name: /My own key/ }).check();
   await expect(connect(page).getByRole('textbox', { name: 'Model' })).toBeVisible();
-  await connect(page).getByRole('radio', { name: /The server's model/ }).check();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).click();
   await expect(connect(page).getByRole('textbox', { name: 'Model' })).toHaveCount(0);
+});
+
+const commentsButton = page => page.getByRole('button', { name: /^Comments \(/ });
+const commentsPanel = page => page.getByRole('complementary', { name: 'Comments' });
+
+async function openWithComment(page, request, text = 'Rename this box') {
+  for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
+  const made = await (await request.post('/api/comments', { data: { text, x: 600, y: 300 } })).json();
+  await open(page, request);
+  return (made.comment ?? made).id;
+}
+
+test('Ask AI on a comment opens the chat and runs it on that comment, with the chosen model', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: 'Done.' }, { type: 'done', steps: 1, stopped: false }] });
+  const id = await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: /Rename this box/ }).click();
+  await page.getByRole('dialog', { name: 'Comment 1' }).getByRole('button', { name: 'Ask AI' }).click();
+  await expect(page.getByRole('complementary', { name: 'AI chat' })).toBeVisible();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].message).toContain(id);
+  expect(ai.runs[0].message).toContain('list_comments');
+  await expect(page.getByRole('log')).toContainText('Done.');
+});
+
+test('Ask AI to process runs one request for all the open comments', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].message).toContain('open comments');
+  await expect(commentsPanel(page)).toHaveCount(0);
+});
+
+test('Ask AI with no model to answer says so and shows how to connect, and does not run later', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect(page.getByRole('log')).toContainText('Connect a model first');
+  await expect(connect(page)).toBeVisible();
+  await saveOwnKey(page);
+  await page.waitForResponse(response => response.url().includes('/api/ai/status'));
+  expect(ai.runs).toHaveLength(0);
+});
+
+test('Ask AI while another run is in progress says so and does not start a second', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { ...ENABLED, busy: true } });
+  await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect(page.getByRole('log')).toContainText('A run is in progress');
+  expect(ai.runs).toHaveLength(0);
+});
+
+test('the connect panel closes once a choice is made, and the Connect button brings it back with the way to connect your own agent', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await expect(connect(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(connect(page).getByText('claude mcp add --transport http excalidraw')).toBeVisible();
+  await saveOwnKey(page);
+  await expect(connect(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).click();
+  await expect(connect(page)).toHaveCount(0);
+  await expect(page.locator('.ai-model')).toHaveText('test-model');
+});
+
+test('Ask AI decides on the status now, not on the one from before the chat was closed', async ({ page, request }) => {
+  const status = { ...ENABLED, busy: true };
+  const ai = await mockAi(page, { status });
+  await openWithComment(page, request);
+  await chat(page).click();
+  await expect(page.getByText('Another run is in progress')).toBeVisible();
+  await chat(page).click();
+  status.busy = false;
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+});
+
+test('Ask AI is not limited to the current frame, because the comment may be anywhere', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
+  await request.post('/api/comments', { data: { text: 'Elsewhere', x: 2000, y: 300 } });
+  await open(page, request, [frame('fa', 'Alpha', 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
+  await page.getByRole('tab', { name: /^Alpha/ }).click();
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].frame).toBeUndefined();
+});
+
+test('Remove key leaves the connect panel open', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await saveOwnKey(page);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await connect(page).getByRole('button', { name: 'Remove key' }).click();
+  await expect(connect(page)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('jdraw-ai-own'))).toBeNull();
 });

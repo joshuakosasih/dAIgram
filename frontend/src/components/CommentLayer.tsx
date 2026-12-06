@@ -24,6 +24,7 @@ interface Props {
   onDelete: (id: string) => void
   onShowResolved: (show: boolean) => void
   onCopyPrompt: () => void
+  onAskAi: (id: string | null) => void
 }
 
 function Composer({ label, submit, onCancel, autoFocus }: {
@@ -169,6 +170,7 @@ export function CommentLayer(props: Props): JSX.Element {
             {open.status === 'open'
               ? <button className="btn-secondary" onClick={() => props.onResolve(open.id)}>Resolve</button>
               : <button className="btn-secondary" onClick={() => props.onReopen(open.id)}>Reopen</button>}
+            {open.status === 'open' && <button className="btn-primary" onClick={() => props.onAskAi(open.id)}>Ask AI</button>}
             <button className="btn-secondary" onClick={() => props.onDelete(open.id)}>Delete</button>
           </div>
         </Bubble>
@@ -182,8 +184,11 @@ export function CommentLayer(props: Props): JSX.Element {
               <input type="checkbox" checked={showResolved} onChange={(event) => props.onShowResolved(event.target.checked)} /> Resolved
             </label>
           </div>
-          <button className="btn-primary" onClick={props.onCopyPrompt} disabled={!comments.some((c) => c.status === 'open')}>
-            Copy for agent
+          <button className="btn-primary" onClick={() => props.onAskAi(null)} disabled={!comments.some((c) => c.status === 'open')}>
+            Ask AI to process
+          </button>
+          <button className="btn-secondary" onClick={props.onCopyPrompt} disabled={!comments.some((c) => c.status === 'open')}>
+            Copy for your agent
           </button>
           <ul>
             {numbered.filter((c) => c.status === 'open' || showResolved).map((c) => (
