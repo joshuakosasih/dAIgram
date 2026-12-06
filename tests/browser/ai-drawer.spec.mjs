@@ -289,7 +289,8 @@ test('with a server model and your own key, you pick which answers; the server\'
   await expect(connect(page).getByRole('radio', { name: /The server's model/ })).toBeChecked();
   await saveOwnKey(page);
   await expect(page.locator('.ai-model')).toHaveText('my-model (your key)');
-  await connect(page).getByRole('radio', { name: /The server's model/ }).check();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).click();
   await expect(page.locator('.ai-model')).toHaveText('test-model');
   await message(page).fill('hello');
   await send(page).click();
@@ -351,6 +352,21 @@ test('choosing the server\'s model shows no key form; choosing My own key does',
   await expect(connect(page).getByLabel('API key', { exact: true })).toHaveCount(0);
   await connect(page).getByRole('radio', { name: /My own key/ }).check();
   await expect(connect(page).getByRole('textbox', { name: 'Model' })).toBeVisible();
-  await connect(page).getByRole('radio', { name: /The server's model/ }).check();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).click();
   await expect(connect(page).getByRole('textbox', { name: 'Model' })).toHaveCount(0);
+});
+
+test('the connect panel closes once a choice is made, and the Connect button brings it back with the way to connect your own agent', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await expect(connect(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(connect(page).getByText('claude mcp add --transport http excalidraw')).toBeVisible();
+  await saveOwnKey(page);
+  await expect(connect(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await connect(page).getByRole('radio', { name: /The server's model/ }).click();
+  await expect(connect(page)).toHaveCount(0);
+  await expect(page.locator('.ai-model')).toHaveText('test-model');
 });

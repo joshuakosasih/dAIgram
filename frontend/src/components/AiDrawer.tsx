@@ -160,7 +160,8 @@ export function AiDrawer({ canvasId, open, activeFrame, onClose }: Props): JSX.E
   const ready = useOwn || status?.enabled === true
   const busyElsewhere = status?.busy === true && !running
   const changeOwn = (next: OwnModel | null): void => { saveOwn(next); setOwn(next) }
-  const changeSource = (next: Source): void => { saveSource(next); setSource(next) }
+  // Choosing is the end of connecting: the panel closes, and the Connect button brings it back to change the choice.
+  const changeSource = (next: Source): void => { saveSource(next); setSource(next); setConnecting(false) }
   // With nothing to answer the chat, the way to connect something is the whole panel.
   const showConnect = connecting || (status !== null && !ready)
 
@@ -169,7 +170,7 @@ export function AiDrawer({ canvasId, open, activeFrame, onClose }: Props): JSX.E
       <div className="ai-head">
         <strong>AI chat</strong>
         <span className="ai-model">{useOwn ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
-        <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready}>Connect</button>
+        <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
         <button className="btn-secondary" onClick={() => setItems([])} disabled={running || items.length === 0}>New chat</button>
         <button className="btn-secondary" onClick={onClose} aria-label="Close AI chat">×</button>
       </div>
