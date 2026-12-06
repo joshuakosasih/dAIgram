@@ -186,7 +186,7 @@ test('the panel lists comments, copies the agent prompt and brings an off-screen
   await page.getByRole('button', { name: /^Comments \(/ }).click();
   const panel = page.getByRole('complementary', { name: 'Comments' });
   await expect(panel.getByText('first')).toBeVisible();
-  await panel.getByRole('button', { name: 'Copy for agent' }).click();
+  await panel.getByRole('button', { name: 'Copy for your agent' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('comment list --open');
 
   await request.post('/api/comments', { data: { text: 'far away', x: 5000, y: 4000, from: 'agent' } });

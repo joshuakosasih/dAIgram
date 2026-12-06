@@ -209,6 +209,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null)
   const [commentsPanelOpen, setCommentsPanelOpen] = useState<boolean>(false)
   const [aiOpen, setAiOpen] = useState<boolean>(false)
+  const [aiRequest, setAiRequest] = useState<{ id: number; text: string } | null>(null)
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {
     if (window.matchMedia(COMPACT_QUERY).matches) return false
@@ -713,6 +714,15 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const openComments = comments.filter((c) => c.status === 'open').length
   const toggleComments = (): void => { setCommentsPanelOpen((open) => !open); setAiOpen(false) }
   const toggleAi = (): void => { setAiOpen((open) => !open); setCommentsPanelOpen(false) }
+  // The chat does the work, so the comment buttons only open it with the request; it uses the model chosen there.
+  const askAi = (commentId: string | null): void => {
+    const text = commentId
+      ? `Deal with comment ${commentId}: read it with list_comments, then make the change it asks for or answer it with reply_to_comment, and resolve it with resolve_comments and a note of what you did.`
+      : 'Deal with the open comments on this canvas: read them with list_comments, make each change a comment asks for or answer it with reply_to_comment, and resolve each one you have dealt with, with a note of what you did.'
+    setAiRequest((last) => ({ id: (last?.id ?? 0) + 1, text }))
+    setCommentsPanelOpen(false)
+    setAiOpen(true)
+  }
 
   const toggleCanvasPanel = (): void => {
     setCanvasPanelOpen((open) => {
@@ -1543,6 +1553,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           canvasId={canvasId}
           open={aiOpen}
           activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
+          request={aiRequest}
           onClose={() => setAiOpen(false)}
         />
         <CommentLayer
@@ -1562,6 +1573,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onDelete={deleteComment}
           onShowResolved={setShowResolvedComments}
           onCopyPrompt={() => void copyAgentPrompt()}
+          onAskAi={askAi}
         />
         {commentNotice && <div className="comment-notice" role="status">{commentNotice}</div>}
         </div>

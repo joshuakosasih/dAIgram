@@ -354,3 +354,57 @@ test('choosing the server\'s model shows no key form; choosing My own key does',
   await connect(page).getByRole('radio', { name: /The server's model/ }).check();
   await expect(connect(page).getByRole('textbox', { name: 'Model' })).toHaveCount(0);
 });
+
+const commentsButton = page => page.getByRole('button', { name: /^Comments \(/ });
+const commentsPanel = page => page.getByRole('complementary', { name: 'Comments' });
+
+async function openWithComment(page, request, text = 'Rename this box') {
+  for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
+  const made = await (await request.post('/api/comments', { data: { text, x: 600, y: 300 } })).json();
+  await open(page, request);
+  return (made.comment ?? made).id;
+}
+
+test('Ask AI on a comment opens the chat and runs it on that comment, with the chosen model', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: 'Done.' }, { type: 'done', steps: 1, stopped: false }] });
+  const id = await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: /Rename this box/ }).click();
+  await page.getByRole('dialog', { name: 'Comment 1' }).getByRole('button', { name: 'Ask AI' }).click();
+  await expect(page.getByRole('complementary', { name: 'AI chat' })).toBeVisible();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].message).toContain(id);
+  expect(ai.runs[0].message).toContain('list_comments');
+  await expect(page.getByRole('log')).toContainText('Done.');
+});
+
+test('Ask AI to process runs one request for all the open comments', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0].message).toContain('open comments');
+  await expect(commentsPanel(page)).toHaveCount(0);
+});
+
+test('Ask AI with no model to answer says so and shows how to connect, and does not run later', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect(page.getByRole('log')).toContainText('Connect a model first');
+  await expect(connect(page)).toBeVisible();
+  await saveOwnKey(page);
+  await page.waitForTimeout(500);
+  expect(ai.runs).toHaveLength(0);
+});
+
+test('Ask AI while another run is in progress says so and does not start a second', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { ...ENABLED, busy: true } });
+  await openWithComment(page, request);
+  await commentsButton(page).click();
+  await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
+  await expect(page.getByRole('log')).toContainText('A run is in progress');
+  expect(ai.runs).toHaveLength(0);
+});

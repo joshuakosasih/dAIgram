@@ -16,6 +16,8 @@ interface Props {
   canvasId: string
   open: boolean
   activeFrame: { id: string; name: string } | null
+  /** Something to run in the chat as soon as it can: a comment's "Ask AI". Each request has a new id. */
+  request: { id: number; text: string } | null
   onClose: () => void
 }
 
@@ -68,7 +70,7 @@ function toTurns(items: readonly Item[]): Turn[] {
   return pairs.flat()
 }
 
-export function AiDrawer({ canvasId, open, activeFrame, onClose }: Props): JSX.Element {
+export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [items, setItems] = useState<Item[]>(() => loadChat(canvasId))
@@ -122,11 +124,11 @@ export function AiDrawer({ canvasId, open, activeFrame, onClose }: Props): JSX.E
     else if (event.stopped) add('note', 'Stopped.')
   }
 
-  const send = async (): Promise<void> => {
-    const message = input.trim()
+  const send = async (override?: string): Promise<void> => {
+    const message = (override ?? input).trim()
     if (!message || running) return
     const history = toTurns(items)
-    setInput('')
+    if (override === undefined) setInput('')
     add('user', message)
     setRunning(true)
     stopRequested.current = false
@@ -145,6 +147,17 @@ export function AiDrawer({ canvasId, open, activeFrame, onClose }: Props): JSX.E
       refreshStatus()
     }
   }
+
+  // A request is run once the status is known. With no model or a run under way it is not kept for later: it would start
+  // unasked, after the user had moved on.
+  const handled = useRef(0)
+  useEffect(() => {
+    if (!request || request.id === handled.current || status === null) return
+    handled.current = request.id
+    if (!ready) add('note', 'Connect a model first, then ask again.')
+    else if (running || busyElsewhere) add('note', 'A run is in progress; ask again when it finishes.')
+    else void send(request.text)
+  }, [request, status])
 
   // A stop asked for before the server has answered with the run id is carried out as soon as it does.
   const requestStop = (keepalive = false): void => {
