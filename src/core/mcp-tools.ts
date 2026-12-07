@@ -40,6 +40,13 @@ const IMAGE_RENDER_PROPERTIES = {
   }
 };
 
+// Kept as the element has it, so an agent can mark what an element means (see the Intent record) and read it back.
+const CUSTOM_DATA = {
+  type: 'object',
+  additionalProperties: true,
+  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object.'
+};
+
 // Tool definitions
 export const tools: Tool[] = [
   {
@@ -67,6 +74,7 @@ export const tools: Tool[] = [
         fontSize: { type: 'number' },
         fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
         elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
+        customData: CUSTOM_DATA,
         startElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow start to. Arrow auto-routes to element edge.' },
         endElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow end to. Arrow auto-routes to element edge.' },
         endArrowhead: { type: 'string', description: 'Arrowhead style at end: arrow, bar, dot, triangle, or null' },
@@ -82,6 +90,7 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         id: { type: 'string' },
+        customData: CUSTOM_DATA,
         frame: { type: 'string', description: 'Frame name or id (see list_frames): positions become frame-relative.' },
         type: {
           type: 'string',
@@ -420,6 +429,7 @@ export const tools: Tool[] = [
               fontSize: { type: 'number' },
               fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
               elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
+              customData: CUSTOM_DATA,
               startElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow start to' },
               endElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow end to' },
               endArrowhead: { type: 'string', description: 'Arrowhead style at end: arrow, bar, dot, triangle, or null' },
