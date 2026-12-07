@@ -4,6 +4,7 @@ Issues and pull requests are welcome. For anything larger than a fix, open an is
 
 - Run `npm run type-check` and the checks that touch your change (`npm run test:*`) before opening a pull request.
 - Keep changes small and focused; explain the why in the pull request, not in code comments.
+- Every change is reviewed twice: for correctness, then separately for bloat and elegance (unnecessary fallbacks, over-defensive code, compatibility shims). Keep changes lean.
 
 ## License of contributions
 
