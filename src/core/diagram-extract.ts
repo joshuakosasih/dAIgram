@@ -1,9 +1,8 @@
 import type { ServerElement } from '../types.js';
 import { arrowEnds } from './layout-check.js';
 
-// The Intent of a canvas: what its shapes and arrows mean, read back from the elements. The elements stay the one
-// document. A record in customData.intent adds meaning (a kind, a card's parts, a zone); what an arrow joins is always
-// read from its binding, and an element with no record is inferred from its shape.
+// The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
+// always comes from its binding, and an element with no record is inferred from its shape.
 
 const SHAPES = new Set(['rectangle', 'diamond', 'ellipse']);
 const CARD_KINDS = new Set(['table', 'step', 'json']);
@@ -57,14 +56,16 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const textOf = (element: Loose): string => String(boundText.get(element.id)?.text ?? element.label?.text ?? element.text ?? '').trim();
   const frameNames = new Map(elements.filter(e => e.type === 'frame').map(e => [e.id, String(e.name ?? '')]));
 
-  // Card parts and zone titles are drawn as elements of their own; they belong to the node or group they name.
-  const parts = new Map<string, { header?: Loose; body?: Loose }>();
-  const zoneTitles = new Map<string, Loose>();
-  for (const element of elements) {
-    const { id, part, group } = intentOf(element);
-    if (part === 'header' || part === 'body') parts.set(id ?? '', { ...parts.get(id ?? ''), [part]: element });
-    if (part === 'label' && group) zoneTitles.set(group, element);
-  }
+  // A card's header and body, and a zone's title, are elements of their own. They belong to the card or zone that holds them,
+  // not to whoever shares their id: a copy or a second drawing repeats the ids.
+  const partElements = elements.filter(e => intentOf(e).part);
+  const holds = (holder: ServerElement, inner: ServerElement): boolean => {
+    const { x0, y0, x1, y1 } = box(holder);
+    const [cx, cy] = [inner.x + (inner.width ?? 0) / 2, inner.y + (inner.height ?? 0) / 2];
+    return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+  };
+  const partOf = (holder: Loose, part: string, key: 'id' | 'group'): Loose | undefined =>
+    partElements.find(p => intentOf(p).part === part && intentOf(p)[key] === intentOf(holder)[key] && holds(holder, p));
 
   const taken = new Set<string>();
   const unique = (wanted: string): string => {
@@ -90,7 +91,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (!SHAPES.has(element.type)) continue;
 
     const kind = intent.kind ?? inferKind(element);
-    const card = CARD_KINDS.has(kind) ? parts.get(intent.id ?? '') : undefined;
+    const card = CARD_KINDS.has(kind) ? { header: partOf(element, 'header', 'id'), body: partOf(element, 'body', 'id') } : undefined;
     let label = card?.header ? textOf(card.header) : textOf(element);
     let number: number | undefined;
     if (kind === 'step') {
@@ -143,7 +144,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       const [cx, cy] = centre(byElement.get(node.element)!);
       return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
     }).map(node => node.id);
-    return { id, label: String(zoneTitles.get(id)?.text ?? '').trim() || id, nodes: members, element: zone.id };
+    return { id, label: String(partOf(zone, 'label', 'group')?.text ?? '').trim() || id, nodes: members, element: zone.id };
   });
 
   const spread = (pick: (e: ServerElement) => number): number => {
@@ -195,6 +196,8 @@ export interface Definition {
   nodes: Array<{ id: string; label?: string; kind?: string }>;
   edges?: Array<{ from: string; to: string; label?: string; style?: string }>;
   groups?: Array<{ id?: string; label: string; nodes: string[] }>;
+  /** True when the definition came from Mermaid: dashed and dotted are then the same line. */
+  looseStyle?: boolean;
 }
 
 export interface DiagramDiff {
@@ -216,6 +219,8 @@ export interface DiagramDiff {
 // A step's number is part of its title in Mermaid text, so it is not part of what is compared.
 const norm = (text: string | undefined): string => (text ?? '').toLowerCase().replace(/^\d+\.\s+/, '').replace(/\s+/g, ' ').trim();
 const styleOf = (style: string | undefined): string => (style === 'dashed' || style === 'dotted' ? style : 'solid');
+// Mermaid has one broken line, so a definition read from it cannot tell dashed from dotted.
+const sameStyle = (wanted: string | undefined, canvas: string | undefined, loose: boolean): boolean => styleOf(wanted) === styleOf(canvas) || (loose && styleOf(wanted) !== 'solid' && styleOf(canvas) !== 'solid');
 
 /** What differs between a definition (what the diagram should say) and the canvas as extracted. Matching is by id, then by label. */
 export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): DiagramDiff {
@@ -256,8 +261,8 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
     const [from, to] = [canvasOf.get(wanted.from), canvasOf.get(wanted.to)];
     const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
     if (edge) {
-      if (norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label ?? '', canvas: edge.label ?? '' });
-      if (styleOf(wanted.style) !== styleOf(edge.style)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
+      if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label ?? '', canvas: edge.label ?? '' });
+      if (!sameStyle(wanted.style, edge.style, !!definition.looseStyle)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
       continue;
     }
     const back = from && to ? take(to.id, from.id, wanted.label) : undefined;

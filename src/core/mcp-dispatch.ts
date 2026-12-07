@@ -100,7 +100,7 @@ const ElementSchema = z.object({
   endElementId: z.string().optional(),
   endArrowhead: z.string().optional(),
   startArrowhead: z.string().optional(),
-  // Frames already keep their tab order here; the cap stops a stray payload from bloating every element.
+  // The cap stops a stray payload from bloating every element.
   customData: z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 4096, 'customData is limited to 4096 characters').optional(),
 });
 

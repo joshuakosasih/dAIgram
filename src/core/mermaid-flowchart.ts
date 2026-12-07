@@ -28,12 +28,12 @@ const unquote = (text: string): string => {
 };
 
 const ARROWS: Array<{ pattern: RegExp; style?: 'dashed'; label: number }> = [
-  { pattern: /^\s*<?--\s+(.+?)\s+-->/, label: 1 },
-  { pattern: /^\s*<?--\s+(.+?)\s+---/, label: 1 },
-  { pattern: /^\s*<?-\.\s+(.+?)\s+\.->/, style: 'dashed', label: 1 },
-  { pattern: /^\s*<?==\s+(.+?)\s+==>/, label: 1 },
-  { pattern: /^\s*<?(?:-->|---|==>|===|--[xo])(?:\|("[^"]*"|[^|]*)\|)?/, label: 1 },
-  { pattern: /^\s*<?(?:-\.->|-\.-)(?:\|("[^"]*"|[^|]*)\|)?/, style: 'dashed', label: 1 }
+  { pattern: /^\s*<?--\s+(.{1,200}?)\s+-->/, label: 1 },
+  { pattern: /^\s*<?--\s+(.{1,200}?)\s+---/, label: 1 },
+  { pattern: /^\s*<?-\.\s+(.{1,200}?)\s+\.->/, style: 'dashed', label: 1 },
+  { pattern: /^\s*<?==\s+(.{1,200}?)\s+==>/, label: 1 },
+  { pattern: /^\s*<?(?:-->|---|==>|===|--[xo])(?:\s*\|("[^"]*"|[^|]*)\|)?/, label: 1 },
+  { pattern: /^\s*<?(?:-\.->|-\.-)(?:\s*\|("[^"]*"|[^|]*)\|)?/, style: 'dashed', label: 1 }
 ];
 
 interface NodeRef { id: string; label?: string; kind?: string }
@@ -51,7 +51,7 @@ function readNode(text: string): { node: NodeRef; rest: string } | null {
     if (end < open.length || (quoted && !rest.slice(end).trimStart().startsWith(close))) return null;
     const label = quoted ? quoted[1]! : rest.slice(open.length, end);
     const after = quoted ? rest.slice(end).trimStart() : rest.slice(end);
-    return { node: { id, label: unquote(label), kind }, rest: after.slice(close.length) };
+    return { node: { id, label: unquote(label), kind }, rest: after.slice(close.length).replace(/^:::\w+/, '') };
   }
   rest = rest.replace(/^:::\w+/, '');
   return { node: { id }, rest };
@@ -69,6 +69,8 @@ function statements(source: string): string[] {
   return [...out, current];
 }
 
+const MAX_LINE = 5000;
+
 export function parseFlowchart(source: string): ParsedFlowchart {
   const nodes = new Map<string, NodeRef>();
   const edges: NonNullable<Definition['edges']> = [];
@@ -81,8 +83,9 @@ export function parseFlowchart(source: string): ParsedFlowchart {
     for (const group of open) if (!group.nodes.includes(ref.id)) group.nodes.push(ref.id);
   };
 
-  for (const raw of statements(source)) {
-    const line = raw.replace(/%%.*$/, '').trim();
+  for (const raw of statements(source.replace(/%%[^\n]*/g, ''))) {
+    const line = raw.trim();
+    if (line.length > MAX_LINE) { warnings.push(`A line of ${line.length} characters is too long to read, so it is not compared`); continue; }
     if (!line || /^(flowchart|graph)\b/i.test(line) || /^(style|classDef|class|click|linkStyle|direction)\b/.test(line)) continue;
     const sub = /^subgraph\s+(.+)$/.exec(line);
     if (sub) {
@@ -135,7 +138,7 @@ export function parseFlowchart(source: string): ParsedFlowchart {
   for (const group of open.splice(0)) { warnings.push(`The subgraph "${group.label}" is not closed with end`); groups.push(group); }
 
   return {
-    nodes: [...nodes.values()].map(node => ({ id: node.id, label: node.label ?? node.id, ...(node.kind ? { kind: node.kind } : {}) })),
+    nodes: [...nodes.values()].map(node => ({ id: node.id, ...(node.label === undefined ? {} : { label: node.label }), ...(node.kind ? { kind: node.kind } : {}) })),
     edges,
     groups: groups.map(group => ({ ...(group.id ? { id: group.id } : {}), label: group.label, nodes: group.nodes })),
     warnings

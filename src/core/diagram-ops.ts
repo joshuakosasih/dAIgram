@@ -49,12 +49,17 @@ export async function drawDiagram(args: unknown) {
   return { success: true, count: created.length, ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}) };
 }
 
+// The whole canvas, or one frame and what is on it.
+async function canvasElements(frameRef: string | undefined) {
+  const all = await getElements();
+  const scope = frameRef === undefined ? undefined : (await frameScope(frameRef)).frame;
+  return scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all;
+}
+
 /** What the canvas (or one frame) says: its nodes, edges and groups as the diagram's Intent, read from the elements. */
 export async function extractFromCanvas(args: unknown) {
   const { frame: frameRef, format } = z.object({ frame: z.string().optional(), format: z.enum(['json', 'mermaid']).optional() }).parse(args ?? {});
-  const all = await getElements();
-  const scope = frameRef === undefined ? undefined : (await frameScope(frameRef)).frame;
-  const diagram = extractDiagram(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all);
+  const diagram = extractDiagram(await canvasElements(frameRef));
   return format === 'mermaid'
     ? { mermaid: toMermaid(diagram), warnings: diagram.warnings }
     : diagram;
@@ -72,10 +77,8 @@ const DefinitionArgs = z.object({
 export async function diffAgainstCanvas(args: unknown) {
   const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
   const parsed = mermaid === undefined ? undefined : parseFlowchart(mermaid);
-  const definition = parsed ?? { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
-  const all = await getElements();
-  const scope = frameRef === undefined ? undefined : (await frameScope(frameRef)).frame;
-  const canvas = extractDiagram(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all);
+  const definition = parsed ? { ...parsed, looseStyle: true } : { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
+  const canvas = extractDiagram(await canvasElements(frameRef));
   const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];
   return { ...diffDiagram(canvas, definition), ...(warnings.length ? { warnings } : {}) };
 }

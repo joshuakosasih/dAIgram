@@ -65,6 +65,19 @@ await check('what toMermaid writes is read back as the same nodes and edges', ()
   assert.equal(read.groups[0].label, 'Checks');
 });
 
+await check('the reader leaves a missing label unset, accepts a space before |label| and a class after a node, and stays fast on hostile input', () => {
+  const read = parseFlowchart('flowchart TD\n  api --> |x y| db\n  svc[Service]:::hot --> db');
+  assert.equal(read.nodes.find(n => n.id === 'api').label, undefined);
+  assert.equal(read.edges.find(e => e.from === 'api').label, 'x y');
+  assert.deepEqual(read.warnings, []);
+  assert.equal(parseFlowchart('flowchart TD\n  A [x] %% a \" quote\n  B --> C').edges.length, 1);
+  const started = Date.now();
+  parseFlowchart(`A -- ${' '.repeat(100000)}`);
+  parseFlowchart(`A -. ${' '.repeat(100000)}`);
+  parseFlowchart(`A --> B${' '.repeat(20)}${'x'.repeat(100000)}`);
+  assert.ok(Date.now() - started < 1500, `${Date.now() - started} ms`);
+});
+
 // ---- through the server ----
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = 36000 + Math.floor(Math.random() * 3000);
@@ -171,6 +184,29 @@ try {
     assert.ok(got.warnings.some(w => w.includes('loose') && /not attached/.test(w)));
     assert.deepEqual(got.notes.map(n => n.text), ['Remember the retry']);
     assert.deepEqual(await tool('diff_diagram', { nodes: [{ id: 'x', label: 'producer' }, { id: 'y', label: 'QUEUE' }] }).then(d => d.missingNodes), []);
+  });
+
+  await check('a second drawing with the same node ids, and its cards, are read as separate nodes with their own text', async () => {
+    await clear();
+    const erd = { nodes: [{ id: 'users', kind: 'table', label: 'users', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }] }, { id: 'orders', kind: 'table', label: 'orders', rows: [{ name: 'total', value: 'numeric' }] }], edges: [{ from: 'orders', to: 'users' }] };
+    await tool('layout_diagram', erd);
+    await tool('layout_diagram', { ...erd, idPrefix: 'copy-' });
+    const got = await tool('extract_diagram', {});
+    assert.equal(got.nodes.length, 4);
+    assert.deepEqual(got.nodes.map(n => n.label).sort(), ['orders', 'orders', 'users', 'users']);
+    for (const node of got.nodes) assert.ok(node.body.join('\n').includes(node.label === 'users' ? 'uuid' : 'numeric'), JSON.stringify(node));
+    assert.equal(got.edges.length, 2);
+    for (const edge of got.edges) assert.deepEqual([got.nodes.find(n => n.id === edge.from).label, got.nodes.find(n => n.id === edge.to).label], ['orders', 'users']);
+    assert.equal(new Set(got.nodes.map(n => n.id)).size, 4);
+  });
+
+  await check('a Mermaid definition without labels, edge labels or dotted lines does not report changes that were never asked', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 'api', label: 'API Gateway' }, { id: 'db', kind: 'database', label: 'Store' }], edges: [{ from: 'api', to: 'db', label: 'writes', style: 'dotted' }] });
+    const diff = await tool('diff_diagram', { mermaid: 'flowchart TD\n  api -.-> db' });
+    assert.equal(diff.same, true, JSON.stringify(diff.summary));
+    const strict = await tool('diff_diagram', { nodes: [{ id: 'api' }, { id: 'db' }], edges: [{ from: 'api', to: 'db', style: 'dashed' }] });
+    assert.equal(strict.changedEdges.length, 1, 'a JSON definition still tells dashed from dotted');
   });
 
   await check('a frame limits both tools to what is on it', async () => {
