@@ -53,7 +53,7 @@ await check('a line that cannot be read is reported and skipped, and an unclosed
 await check('what toMermaid writes is read back as the same nodes and edges', () => {
   const diagram = {
     direction: 'right', notes: [], warnings: [],
-    nodes: [{ id: 'a', label: 'Start "here"', kind: 'terminator' }, { id: 'b', label: 'Ok?', kind: 'decision' }, { id: 'end', label: 'Stop', kind: 'box' }, { id: 'db', label: 'Store', kind: 'database' }].map(n => ({ ...n, element: n.id, inferred: false })),
+    nodes: [{ id: 'a', label: 'Start "here"', kind: 'terminator' }, { id: 'b', label: 'Ok?', kind: 'decision' }, { id: 'end', label: 'Stop', kind: 'box' }, { id: 'db', label: 'Store', kind: 'database' }].map(n => ({ ...n, element: n.id })),
     edges: [{ from: 'a', to: 'b', element: 'e1' }, { from: 'b', to: 'end', label: 'no', style: 'dashed', element: 'e2' }, { from: 'b', to: 'db', element: 'e3' }],
     groups: [{ id: 'g', label: 'Checks', nodes: ['b', 'end'], element: 'z' }],
   };
@@ -127,14 +127,13 @@ try {
     assert.equal(got.nodes.find(n => n.id === 'steps').number, 2);
     assert.equal(got.nodes.find(n => n.id === 'steps').label, 'Reads');
     assert.ok(got.nodes.find(n => n.id === 'steps').body[0].includes('orders'));
-    assert.ok(got.nodes.every(n => n.inferred === false));
     assert.equal(got.edges.length, 6);
     assert.equal(got.edges.find(e => e.from === 'a' && e.to === 'both').label, 'pass');
     assert.equal(got.edges.find(e => e.from === 'both' && e.to === 'ok').style, 'dashed');
     assert.deepEqual(got.groups.map(g => [g.label, g.nodes.sort()]), [['Independent checks', ['a', 'b']]]);
     assert.deepEqual(got.warnings, []);
     const diff = await tool('diff_diagram', flow);
-    assert.equal(diff.same, true, JSON.stringify(diff.summary));
+    assert.equal(diff.same, true, JSON.stringify(diff));
   });
 
   await check('the Mermaid form says the same, and a definition written as Mermaid matches the canvas', async () => {
@@ -143,7 +142,7 @@ try {
     assert.match(mermaid, /subgraph/);
     assert.match(mermaid, /-\.->/);
     const diff = await tool('diff_diagram', { mermaid });
-    assert.equal(diff.same, true, JSON.stringify(diff.summary));
+    assert.equal(diff.same, true, JSON.stringify(diff));
   });
 
   await check('a missing arrow, a changed label, an extra node and a reversed arrow are each reported', async () => {
@@ -159,8 +158,7 @@ try {
     assert.deepEqual(diff.missingEdges.map(e => `${e.from}>${e.to}`).sort(), ['a>both', 'both>start']);
     assert.deepEqual(diff.changedNodes.map(n => [n.id, n.what, n.canvas]), [['a', 'label', 'Check A (renamed)']]);
     assert.deepEqual(diff.extraNodes.map(n => n.label), ['Stray box']);
-    assert.ok(diff.summary.some(line => /Not in the definition: Stray box/.test(line)));
-    void arrow;
+        void arrow;
   });
 
   await check('a hand-drawn canvas with no records is read from its shapes and bindings, and what is loose is reported', async () => {
@@ -178,7 +176,7 @@ try {
       { id: 'note', type: 'text', x: 0, y: 300, width: 200, height: 20, text: 'Remember the retry', originalText: 'Remember the retry' },
     ]);
     const got = await tool('extract_diagram', {});
-    assert.deepEqual(got.nodes.map(n => [n.label, n.kind, n.inferred]).sort(), [['Check?', 'decision', true], ['Producer', 'box', true], ['Queue', 'box', true]]);
+    assert.deepEqual(got.nodes.map(n => [n.label, n.kind]).sort(), [['Check?', 'decision'], ['Producer', 'box'], ['Queue', 'box']]);
     const byLabel = Object.fromEntries(got.nodes.map(n => [n.label, n.id]));
     assert.deepEqual(got.edges.map(e => [e.from, e.to, e.style ?? 'solid']).sort(), [[byLabel.Check, byLabel.Queue, 'solid'], [byLabel.Producer, byLabel.Queue, 'dashed']].map(([a, b, c]) => [a ?? byLabel['Check?'], b, c]).sort());
     assert.ok(got.warnings.some(w => w.includes('loose') && /not attached/.test(w)));
@@ -204,7 +202,7 @@ try {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'api', label: 'API Gateway' }, { id: 'db', kind: 'database', label: 'Store' }], edges: [{ from: 'api', to: 'db', label: 'writes', style: 'dotted' }] });
     const diff = await tool('diff_diagram', { mermaid: 'flowchart TD\n  api -.-> db' });
-    assert.equal(diff.same, true, JSON.stringify(diff.summary));
+    assert.equal(diff.same, true, JSON.stringify(diff));
     const strict = await tool('diff_diagram', { nodes: [{ id: 'api' }, { id: 'db' }], edges: [{ from: 'api', to: 'db', style: 'dashed' }] });
     assert.equal(strict.changedEdges.length, 1, 'a JSON definition still tells dashed from dotted');
   });
@@ -217,7 +215,7 @@ try {
     assert.deepEqual((await tool('extract_diagram', { frame: 'Alpha' })).nodes.map(n => n.id).sort(), ['one', 'two']);
     assert.equal((await tool('extract_diagram', {})).nodes.length, 3);
     const diff = await tool('diff_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }], frame: 'Alpha' });
-    assert.equal(diff.same, true, JSON.stringify(diff.summary));
+    assert.equal(diff.same, true, JSON.stringify(diff));
   });
 
   await check('bad input is refused, and a malformed Mermaid line is a warning', async () => {

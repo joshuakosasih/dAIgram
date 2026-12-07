@@ -201,7 +201,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'diff_diagram',
-    description: 'Compare a definition of what the diagram should say with what the canvas shows, and report what is missing, extra, changed (a label, a kind, solid or dashed), pointing the other way, or in the wrong group. The definition is nodes {id, label?, kind?}, edges {from, to, label?, style?} and groups {label, nodes}, or Mermaid flowchart text. Nodes are matched by id, then by label. It changes nothing.',
+    description: 'Compare a definition of what the diagram should say with what the canvas shows, and report what is missing, extra, changed (a label, a kind, solid or dashed), pointing the other way, or in the wrong group. The definition is nodes {id, label?, kind?}, edges {from, to, label?, style?} and groups {label, nodes}, or Mermaid flowchart text. Nodes are matched by id, then by label. It changes nothing; "same" is true when there is no difference.',
     inputSchema: {
       type: 'object',
       properties: {

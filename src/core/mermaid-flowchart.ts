@@ -27,13 +27,13 @@ const unquote = (text: string): string => {
   return inner.replace(/<br\s*\/?>/gi, '\n').replace(/#quot;/g, '"');
 };
 
-const ARROWS: Array<{ pattern: RegExp; style?: 'dashed'; label: number }> = [
-  { pattern: /^\s*<?--\s+(.{1,200}?)\s+-->/, label: 1 },
-  { pattern: /^\s*<?--\s+(.{1,200}?)\s+---/, label: 1 },
-  { pattern: /^\s*<?-\.\s+(.{1,200}?)\s+\.->/, style: 'dashed', label: 1 },
-  { pattern: /^\s*<?==\s+(.{1,200}?)\s+==>/, label: 1 },
-  { pattern: /^\s*<?(?:-->|---|==>|===|--[xo])(?:\s*\|("[^"]*"|[^|]*)\|)?/, label: 1 },
-  { pattern: /^\s*<?(?:-\.->|-\.-)(?:\s*\|("[^"]*"|[^|]*)\|)?/, style: 'dashed', label: 1 }
+const ARROWS: Array<{ pattern: RegExp; style?: 'dashed' }> = [
+  { pattern: /^\s*<?--\s+(.{1,200}?)\s+-->/ },
+  { pattern: /^\s*<?--\s+(.{1,200}?)\s+---/ },
+  { pattern: /^\s*<?-\.\s+(.{1,200}?)\s+\.->/, style: 'dashed' },
+  { pattern: /^\s*<?==\s+(.{1,200}?)\s+==>/ },
+  { pattern: /^\s*<?(?:-->|---|==>|===|--[xo])(?:\s*\|("[^"]*"|[^|]*)\|)?/ },
+  { pattern: /^\s*<?(?:-\.->|-\.-)(?:\s*\|("[^"]*"|[^|]*)\|)?/, style: 'dashed' }
 ];
 
 interface NodeRef { id: string; label?: string; kind?: string }
@@ -125,7 +125,7 @@ export function parseFlowchart(source: string): ParsedFlowchart {
       for (const arrow of ARROWS) {
         const match = arrow.pattern.exec(rest);
         if (!match) continue;
-        const label = match[arrow.label];
+        const label = match[1];
         pendingArrow = { ...(label?.trim() ? { label: unquote(label) } : {}), ...(arrow.style ? { style: arrow.style } : {}) };
         rest = rest.slice(match[0].length);
         found = true;

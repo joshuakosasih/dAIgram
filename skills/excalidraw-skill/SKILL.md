@@ -305,7 +305,7 @@ Kinds: `box` (default), `decision`, `terminator`, `database`, `note`, and cards 
 
 ## Workflow: Read the structure back
 
-`extract` (MCP: `extract_diagram`) gives the diagram on the canvas as nodes, edges (from the arrows' real bindings) and groups, or as Mermaid with `--mermaid`. `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with the canvas and lists what is missing, extra, changed, pointing the other way or in the wrong group. Use them after a rearrangement to confirm nothing came unbound, and to find what a hand-drawn canvas is missing. An arrow that is not attached at both ends is reported, not counted as an edge.
+`extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge.
 
 ## Workflow: Check your work
 

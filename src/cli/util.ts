@@ -25,12 +25,16 @@ export async function requireBrowserClient(what: string): Promise<void> {
   }
 }
 
+// Read text input from a positional file argument or stdin ("-" = stdin).
+export async function readTextInput(file: string | undefined, what: string): Promise<string> {
+  const raw = file !== undefined && file !== '-' ? fs.readFileSync(file, 'utf-8') : await readStdin();
+  if (!raw.trim()) throw new CliUsageError(`No ${what} provided (pass a file argument or pipe it to stdin)`);
+  return raw;
+}
+
 // Read JSON input from a positional file argument or stdin ("-" = stdin).
 export async function readJsonInput(file: string | undefined, what: string): Promise<any> {
-  const raw = file !== undefined && file !== '-' ? fs.readFileSync(file, 'utf-8') : await readStdin();
-  if (!raw.trim()) {
-    throw new CliUsageError(`No ${what} provided (pass a file argument or pipe JSON to stdin)`);
-  }
+  const raw = await readTextInput(file, what);
   try {
     return JSON.parse(raw);
   } catch (error) {

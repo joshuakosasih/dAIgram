@@ -25,8 +25,6 @@ export interface ExtractedNode {
   /** The canvas element an arrow binds to. */
   element: string;
   frame?: string;
-  /** True when no record said what this is: it is read from the shape. */
-  inferred: boolean;
 }
 export interface ExtractedEdge { from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string }
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
@@ -106,8 +104,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ...(number === undefined ? {} : { number }),
       ...(body ? { body } : {}),
       element: element.id,
-      ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {}),
-      inferred: intent.kind === undefined
+      ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {})
     };
     nodes.push(node);
     nodeOfElement.set(element.id, node.id);
@@ -135,15 +132,10 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     });
   }
 
-  const centre = (element: ServerElement): [number, number] => [element.x + (element.width ?? 0) / 2, element.y + (element.height ?? 0) / 2];
   const byElement = new Map(elements.map(e => [e.id, e]));
   const groups: ExtractedGroup[] = zones.map(zone => {
-    const { x0, y0, x1, y1 } = box(zone);
     const id = intentOf(zone).group!;
-    const members = nodes.filter(node => {
-      const [cx, cy] = centre(byElement.get(node.element)!);
-      return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
-    }).map(node => node.id);
+    const members = nodes.filter(node => holds(zone, byElement.get(node.element)!)).map(node => node.id);
     return { id, label: String(partOf(zone, 'label', 'group')?.text ?? '').trim() || id, nodes: members, element: zone.id };
   });
 
@@ -213,7 +205,6 @@ export interface DiagramDiff {
   changedGroups: Array<{ label: string; missing: string[]; extra: string[] }>;
   missingGroups: string[];
   extraGroups: string[];
-  summary: string[];
 }
 
 // A step's number is part of its title in Mermaid text, so it is not part of what is compared.
@@ -261,7 +252,7 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
     const [from, to] = [canvasOf.get(wanted.from), canvasOf.get(wanted.to)];
     const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
     if (edge) {
-      if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label ?? '', canvas: edge.label ?? '' });
+      if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label, canvas: edge.label ?? '' });
       if (!sameStyle(wanted.style, edge.style, !!definition.looseStyle)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
       continue;
     }
@@ -286,17 +277,6 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
   }
   const extraGroups = canvas.groups.filter(group => !matched.has(group.id)).map(group => group.label);
 
-  const summary = [
-    ...missingNodes.map(node => `Missing on the canvas: ${node.label ?? node.id}`),
-    ...extraNodes.map(node => `Not in the definition: ${node.label || node.id}`),
-    ...changedNodes.map(node => `${node.id}: the ${node.what} is "${node.canvas}" on the canvas, "${node.defined}" in the definition`),
-    ...missingEdges.map(edge => `No arrow ${edge.from} → ${edge.to}${edge.label ? ` (${edge.label})` : ''}`),
-    ...reversedEdges.map(edge => `The arrow ${edge.from} → ${edge.to} points the other way`),
-    ...changedEdges.map(edge => `${edge.from} → ${edge.to}: the ${edge.what} is "${edge.canvas}" on the canvas, "${edge.defined}" in the definition`),
-    ...extraEdges.map(edge => `Not in the definition: the arrow ${nameOf(edge.from)} → ${nameOf(edge.to)}`),
-    ...missingGroups.map(label => `Missing group: ${label}`),
-    ...extraGroups.map(label => `Not in the definition: the group ${label}`),
-    ...changedGroups.map(group => `Group ${group.label}: ${[group.missing.length ? `missing ${group.missing.join(', ')}` : '', group.extra.length ? `extra ${group.extra.join(', ')}` : ''].filter(Boolean).join('; ')}`)
-  ];
-  return { same: summary.length === 0, missingNodes, extraNodes, changedNodes, missingEdges, extraEdges, reversedEdges, changedEdges, changedGroups, missingGroups, extraGroups, summary };
+  const same = [missingNodes, extraNodes, changedNodes, missingEdges, extraEdges, reversedEdges, changedEdges, changedGroups, missingGroups, extraGroups].every(list => list.length === 0);
+  return { same, missingNodes, extraNodes, changedNodes, missingEdges, extraEdges, reversedEdges, changedEdges, changedGroups, missingGroups, extraGroups };
 }

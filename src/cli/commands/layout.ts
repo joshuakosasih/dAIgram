@@ -1,5 +1,5 @@
 import { parseArgs, CliUsageError } from '../args.js';
-import { printJson, readJsonInput } from '../util.js';
+import { printJson, readJsonInput, readTextInput } from '../util.js';
 import { ensureCanvasRunning } from '../../core/spawn.js';
 import { diffAgainstCanvas, drawDiagram, extractFromCanvas } from '../../core/diagram-ops.js';
 
@@ -26,10 +26,7 @@ export async function diff(argv: string[]): Promise<void> {
   await ensureCanvasRunning();
   const frame = flags.frame ? { frame: flags.frame } : {};
   if (flags.mermaid) {
-    const { readFileSync } = await import('node:fs');
-    const path = positionals[0];
-    if (!path) throw new CliUsageError('Usage: diff --mermaid <file.mmd|->');
-    printJson(await diffAgainstCanvas({ mermaid: readFileSync(path === '-' ? 0 : path, 'utf8'), ...frame }));
+    printJson(await diffAgainstCanvas({ mermaid: await readTextInput(positionals[0], 'Mermaid text'), ...frame }));
     return;
   }
   const definition = await readJsonInput(positionals[0], 'definition');
