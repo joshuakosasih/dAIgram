@@ -223,6 +223,21 @@ try {
     assert.ok(result.frameGrew);
   });
 
+  await check('customData is kept by the MCP create, batch and update tools, and by the CLI', async () => {
+    const intent = (id, kind) => ({ intent: { id, kind } });
+    await tool('create_element', { id: 'cd-one', type: 'rectangle', x: 9000, y: 0, width: 80, height: 40, customData: intent('cd-one', 'database') });
+    assert.deepEqual((await find('cd-one')).customData, intent('cd-one', 'database'));
+    await tool('batch_create_elements', { elements: [{ id: 'cd-two', type: 'rectangle', x: 9200, y: 0, width: 80, height: 40, customData: intent('cd-two', 'queue') }] });
+    assert.deepEqual((await find('cd-two')).customData, intent('cd-two', 'queue'));
+    await tool('update_element', { id: 'cd-one', customData: intent('cd-one', 'external') });
+    assert.deepEqual((await find('cd-one')).customData, intent('cd-one', 'external'));
+    await tool('update_element', { id: 'cd-one', x: 9100 });
+    assert.deepEqual((await find('cd-one')).customData, intent('cd-one', 'external'), 'an update that does not name it leaves it alone');
+    cli('add', '--one', JSON.stringify({ id: 'cd-cli', type: 'rectangle', x: 9400, y: 0, width: 80, height: 40, customData: intent('cd-cli', 'box') }));
+    assert.deepEqual((await find('cd-cli')).customData, intent('cd-cli', 'box'));
+    await assert.rejects(tool('create_element', { type: 'rectangle', x: 0, y: 0, customData: { note: 'x'.repeat(5000) } }), /4096/);
+  });
+
   await check('the CLI has the same operations', async () => {
     const wrapped = cli('frame', 'add', 'CliWrap', '--around', 'far', '--padding', '10');
     assert.equal(wrapped.adopted, 1);

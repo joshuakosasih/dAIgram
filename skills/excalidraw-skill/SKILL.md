@@ -303,6 +303,10 @@ For a new flowchart, architecture, ER diagram, process flow or decision tree, wr
 ```
 Kinds: `box` (default), `decision`, `terminator`, `database`, `note`, and cards `table` (rows: name, value = type, marker = PK/FK), `step` (title, `number`, rows like Reads / Produces) and `json` (a value shown as text). Edges can be `solid`, `dashed` or `dotted`; `groups` draw labelled zones. It sizes shapes to their labels, lays them out in layers (`direction` `right` or `down`) and routes right-angled arrows round the others. A second diagram on the same canvas needs an `idPrefix`. Read the reply: it names each node's shape and lists any layout problem.
 
+## Workflow: Read the structure back
+
+`extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge.
+
 ## Workflow: Check your work
 
 After drawing or changing anything, run `check` (MCP: `check_layout`) and fix what it lists before you call the diagram done: widen or shorten a label that does not fit, move shapes that overlap, grow a box with `fit_to_text` (MCP) when its label overflows, `arrange order --to back` a background that covers text, `arrange route` a connector that crosses a shape. `apply` treats an id that is both in `create` and in `delete` as a replacement and reports `replaced`; its `scene` count is read back from the canvas, so check it. One idea per diagram, labels of a few words, solid arrows for data relationships and dashed for what the code decides at run time, and real example values beside the structure: the design guide (`read_diagram_guide`) says why.

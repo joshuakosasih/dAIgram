@@ -40,6 +40,13 @@ const IMAGE_RENDER_PROPERTIES = {
   }
 };
 
+// Kept as the element has it, so an agent can mark what an element means (see the Intent record) and read it back.
+const CUSTOM_DATA = {
+  type: 'object',
+  additionalProperties: true,
+  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object.'
+};
+
 // Tool definitions
 export const tools: Tool[] = [
   {
@@ -67,6 +74,7 @@ export const tools: Tool[] = [
         fontSize: { type: 'number' },
         fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
         elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
+        customData: CUSTOM_DATA,
         startElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow start to. Arrow auto-routes to element edge.' },
         endElementId: { type: 'string', description: 'For arrows: ID of the element to bind the arrow end to. Arrow auto-routes to element edge.' },
         endArrowhead: { type: 'string', description: 'Arrowhead style at end: arrow, bar, dot, triangle, or null' },
@@ -82,6 +90,7 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         id: { type: 'string' },
+        customData: CUSTOM_DATA,
         frame: { type: 'string', description: 'Frame name or id (see list_frames): positions become frame-relative.' },
         type: {
           type: 'string',
@@ -177,6 +186,31 @@ export const tools: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: { frame: { type: 'string', description: 'Check only this frame (name or id); default the whole canvas' } }
+    }
+  },
+  {
+    name: 'extract_diagram',
+    description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        frame: { type: 'string', description: 'Frame name or id: only this frame' },
+        format: { type: 'string', enum: ['json', 'mermaid'], description: '"json" (default) or "mermaid" flowchart text' }
+      }
+    }
+  },
+  {
+    name: 'diff_diagram',
+    description: 'Compare a definition of what the diagram should say with what the canvas shows, and report what is missing, extra, changed (a label, a kind, solid or dashed), pointing the other way, or in the wrong group. The definition is nodes {id, label?, kind?}, edges {from, to, label?, style?} and groups {label, nodes}, or Mermaid flowchart text. Nodes are matched by id, then by label. It changes nothing; "same" is true when there is no difference.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string' } }, required: ['id'] } },
+        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } },
+        groups: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['label', 'nodes'] } },
+        mermaid: { type: 'string', description: 'A Mermaid flowchart instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
+        frame: { type: 'string', description: 'Frame name or id: compare against this frame only' }
+      }
     }
   },
   {
@@ -420,6 +454,7 @@ export const tools: Tool[] = [
               fontSize: { type: 'number' },
               fontFamily: { type: ['string', 'number'], description: 'Font family: virgil/hand/handwritten (1), helvetica/sans/sans-serif (2), cascadia/mono/monospace (3), excalifont (5), nunito (6), lilita/lilita one (7), comic shanns/comic (8), or numeric ID' },
               elbowed: { type: 'boolean', description: 'For arrows between two shapes (startElementId and endElementId): run at right angles round the other shapes instead of a straight line. Re-route later with route_arrows.' },
+              customData: CUSTOM_DATA,
               startElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow start to' },
               endElementId: { type: 'string', description: 'For arrows: ID of element to bind arrow end to' },
               endArrowhead: { type: 'string', description: 'Arrowhead style at end: arrow, bar, dot, triangle, or null' },

@@ -62,6 +62,9 @@ const MONO_EM = 0.6;
 const LINE_EM = 1.25;
 const GROUP_PAD = { top: 44, side: 24, bottom: 24 };
 
+// What a shape means, kept on it so it can be read back (see diagram-extract.ts); the position and look stay the layout's.
+const intent = (record: Record<string, string>): { customData: { intent: Record<string, string> } } => ({ customData: { intent: record } });
+
 const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
 const linesOf = (text: string): string[] => text.split('\n');
 
@@ -89,9 +92,9 @@ function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
     return {
       width, height: header + bodyH,
       build: (x, y) => [
-        { id, type: 'rectangle', x, y, width, height: header + bodyH, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0 },
-        { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0 },
-        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e' }] : [])
+        { id, type: 'rectangle', x, y, width, height: header + bodyH, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, ...intent({ id: node.id, kind }) },
+        { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, ...intent({ id: node.id, part: 'header' }) },
+        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', ...intent({ id: node.id, part: 'body' }) }] : [])
       ]
     };
   }
@@ -99,15 +102,15 @@ function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
   if (kind === 'decision') {
     // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
     const [width, height] = [Math.max(150, Math.ceil(textW * 2.2 + 40)), Math.max(100, Math.ceil(textH * 2.2 + 30))];
-    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: label, ...base }] };
+    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: label, ...base, ...intent({ id: node.id, kind }) }] };
   }
   if (kind === 'terminator') {
     const [width, height] = [Math.max(120, Math.ceil(textW / 0.55 + 40)), Math.max(60, Math.ceil(textH / 0.7 + 20))];
-    return { width, height, build: (x, y) => [{ id, type: 'ellipse', x, y, width, height, text: label, ...base }] };
+    return { width, height, build: (x, y) => [{ id, type: 'ellipse', x, y, width, height, text: label, ...base, ...intent({ id: node.id, kind }) }] };
   }
   const [width, height] = [Math.max(120, Math.ceil(textW + 40)), Math.max(60, Math.ceil(textH + 36))];
   const extra = kind === 'note' ? { strokeStyle: 'dashed', fontSize: SMALL } : {};
-  return { width, height, build: (x, y) => [{ id, type: 'rectangle', x, y, width, height, text: label, ...base, ...extra }] };
+  return { width, height, build: (x, y) => [{ id, type: 'rectangle', x, y, width, height, text: label, ...base, ...extra, ...intent({ id: node.id, kind }) }] };
 }
 
 // One line per row, aligned in columns (the body is monospace): "PK id        uuid".
@@ -256,9 +259,9 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     if (groupAt >= 0) {
       const group = drawn.groups[groupAt]!;
       const color = PALETTE[group.color ?? 'gray'];
-      zones.push({ id: node.id, type: 'rectangle', x, y, width: node.width ?? 0, height: node.height ?? 0, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0 });
+      zones.push({ id: node.id, type: 'rectangle', x, y, width: node.width ?? 0, height: node.height ?? 0, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0, ...intent({ group: group.zone }) });
       // The size is given: the server does not measure text, and the router needs it to keep arrows off the title.
-      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: y + 10, width: Math.ceil(group.label.length * 18 * CHAR_EM), height: Math.ceil(18 * LINE_EM), text: group.label, fontSize: 18, strokeColor: color.stroke });
+      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: y + 10, width: Math.ceil(group.label.length * 18 * CHAR_EM), height: Math.ceil(18 * LINE_EM), text: group.label, fontSize: 18, strokeColor: color.stroke, ...intent({ part: 'label', group: group.zone }) });
       for (const child of node.children ?? []) place(child, x, y);
       return;
     }
