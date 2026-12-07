@@ -189,6 +189,31 @@ export const tools: Tool[] = [
     }
   },
   {
+    name: 'extract_diagram',
+    description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        frame: { type: 'string', description: 'Frame name or id: only this frame' },
+        format: { type: 'string', enum: ['json', 'mermaid'], description: '"json" (default) or "mermaid" flowchart text' }
+      }
+    }
+  },
+  {
+    name: 'diff_diagram',
+    description: 'Compare a definition of what the diagram should say with what the canvas shows, and report what is missing, extra, changed (a label, a kind, solid or dashed), pointing the other way, or in the wrong group. The definition is nodes {id, label?, kind?}, edges {from, to, label?, style?} and groups {label, nodes}, or Mermaid flowchart text. Nodes are matched by id, then by label. It changes nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string' } }, required: ['id'] } },
+        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } },
+        groups: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['label', 'nodes'] } },
+        mermaid: { type: 'string', description: 'A Mermaid flowchart instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
+        frame: { type: 'string', description: 'Frame name or id: compare against this frame only' }
+      }
+    }
+  },
+  {
     name: 'route_arrows',
     description: 'Route arrows at right angles round the other shapes, and mark them elbowed so they stay routed when a shape they join is moved. Use it after a layout has changed, or to tidy curved or tangled connectors. With no ids it re-routes every elbowed arrow. An arrow needs a shape at each end; the reply lists any that were skipped and why.',
     inputSchema: {

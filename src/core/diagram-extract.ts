@@ -1,0 +1,297 @@
+import type { ServerElement } from '../types.js';
+import { arrowEnds } from './layout-check.js';
+
+// The Intent of a canvas: what its shapes and arrows mean, read back from the elements. The elements stay the one
+// document. A record in customData.intent adds meaning (a kind, a card's parts, a zone); what an arrow joins is always
+// read from its binding, and an element with no record is inferred from its shape.
+
+const SHAPES = new Set(['rectangle', 'diamond', 'ellipse']);
+const CARD_KINDS = new Set(['table', 'step', 'json']);
+
+interface Intent { id?: string; kind?: string; part?: string; group?: string }
+type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
+
+const intentOf = (element: ServerElement): Intent => {
+  const value = element.customData?.intent;
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Intent) : {};
+};
+
+export interface ExtractedNode {
+  id: string;
+  label: string;
+  kind: string;
+  number?: number;
+  /** A card's lines (a table's rows, a step's sections, a json example), as drawn. */
+  body?: string[];
+  /** The canvas element an arrow binds to. */
+  element: string;
+  frame?: string;
+  /** True when no record said what this is: it is read from the shape. */
+  inferred: boolean;
+}
+export interface ExtractedEdge { from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string }
+export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
+export interface ExtractedDiagram {
+  nodes: ExtractedNode[];
+  edges: ExtractedEdge[];
+  groups: ExtractedGroup[];
+  /** Text on the canvas that is not a label: notes, titles, annotations. */
+  notes: Array<{ id: string; text: string }>;
+  /** Things that were left out of the diagram, and why. */
+  warnings: string[];
+  direction: 'down' | 'right';
+}
+
+const slug = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '-').replace(/^-+|-+$/g, '') || 'node';
+
+const inferKind = (shape: ServerElement): string => (shape.type === 'diamond' ? 'decision' : shape.type === 'ellipse' ? 'terminator' : 'box');
+
+const box = (element: ServerElement): { x0: number; y0: number; x1: number; y1: number } =>
+  ({ x0: element.x, y0: element.y, x1: element.x + (element.width ?? 0), y1: element.y + (element.height ?? 0) });
+
+export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram {
+  const elements = all.filter(e => !e.isDeleted) as Loose[];
+  const warnings: string[] = [];
+  const boundText = new Map<string, Loose>();
+  for (const element of elements) if (element.type === 'text' && element.containerId) boundText.set(element.containerId, element);
+  const textOf = (element: Loose): string => String(boundText.get(element.id)?.text ?? element.label?.text ?? element.text ?? '').trim();
+  const frameNames = new Map(elements.filter(e => e.type === 'frame').map(e => [e.id, String(e.name ?? '')]));
+
+  // Card parts and zone titles are drawn as elements of their own; they belong to the node or group they name.
+  const parts = new Map<string, { header?: Loose; body?: Loose }>();
+  const zoneTitles = new Map<string, Loose>();
+  for (const element of elements) {
+    const { id, part, group } = intentOf(element);
+    if (part === 'header' || part === 'body') parts.set(id ?? '', { ...parts.get(id ?? ''), [part]: element });
+    if (part === 'label' && group) zoneTitles.set(group, element);
+  }
+
+  const taken = new Set<string>();
+  const unique = (wanted: string): string => {
+    let id = wanted;
+    for (let n = 2; taken.has(id); n++) id = `${wanted}-${n}`;
+    taken.add(id);
+    return id;
+  };
+
+  const nodes: ExtractedNode[] = [];
+  const nodeOfElement = new Map<string, string>();
+  const zones: Loose[] = [];
+  const notes: ExtractedDiagram['notes'] = [];
+
+  for (const element of elements) {
+    const intent = intentOf(element);
+    if (intent.part) continue;
+    if (SHAPES.has(element.type) && intent.group) { zones.push(element); continue; }
+    if (element.type === 'text') {
+      if (!element.containerId && String(element.text ?? '').trim()) notes.push({ id: element.id, text: String(element.text).trim() });
+      continue;
+    }
+    if (!SHAPES.has(element.type)) continue;
+
+    const kind = intent.kind ?? inferKind(element);
+    const card = CARD_KINDS.has(kind) ? parts.get(intent.id ?? '') : undefined;
+    let label = card?.header ? textOf(card.header) : textOf(element);
+    let number: number | undefined;
+    if (kind === 'step') {
+      const numbered = /^(\d+)\.\s+(.*)$/s.exec(label);
+      if (numbered) { number = Number(numbered[1]); label = numbered[2]!; }
+    }
+    const body = card?.body?.text ? String(card.body.text).split('\n') : undefined;
+    if (!label && !body) warnings.push(`The ${element.type} ${element.id} has no text, so it is a node with an empty label`);
+    const node: ExtractedNode = {
+      id: unique(slug(intent.id ?? element.id)),
+      label, kind,
+      ...(number === undefined ? {} : { number }),
+      ...(body ? { body } : {}),
+      element: element.id,
+      ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {}),
+      inferred: intent.kind === undefined
+    };
+    nodes.push(node);
+    nodeOfElement.set(element.id, node.id);
+    if (card?.header) nodeOfElement.set(card.header.id, node.id);
+  }
+
+  const edges: ExtractedEdge[] = [];
+  for (const arrow of elements) {
+    if (arrow.type !== 'arrow') continue;
+    const [start, end] = arrowEnds(arrow);
+    const [from, to] = [start && nodeOfElement.get(start), end && nodeOfElement.get(end)];
+    if (!from || !to) {
+      const missing = !start || !end ? `is not attached at its ${!start && !end ? 'start or end' : !start ? 'start' : 'end'}` : 'joins something that is not a node';
+      warnings.push(`The arrow ${arrow.id} ${missing}, so it is not an edge`);
+      continue;
+    }
+    const heads = { start: !!arrow.startArrowhead, end: !!arrow.endArrowhead };
+    const label = textOf(arrow);
+    edges.push({
+      ...(heads.start && !heads.end ? { from: to, to: from } : { from, to }),
+      ...(label ? { label } : {}),
+      ...(arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? { style: arrow.strokeStyle } : {}),
+      ...(heads.start && heads.end ? { both: true } : {}),
+      element: arrow.id
+    });
+  }
+
+  const centre = (element: ServerElement): [number, number] => [element.x + (element.width ?? 0) / 2, element.y + (element.height ?? 0) / 2];
+  const byElement = new Map(elements.map(e => [e.id, e]));
+  const groups: ExtractedGroup[] = zones.map(zone => {
+    const { x0, y0, x1, y1 } = box(zone);
+    const id = intentOf(zone).group!;
+    const members = nodes.filter(node => {
+      const [cx, cy] = centre(byElement.get(node.element)!);
+      return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+    }).map(node => node.id);
+    return { id, label: String(zoneTitles.get(id)?.text ?? '').trim() || id, nodes: members, element: zone.id };
+  });
+
+  const spread = (pick: (e: ServerElement) => number): number => {
+    const values = nodes.map(node => pick(byElement.get(node.element)!));
+    return values.length ? Math.max(...values) - Math.min(...values) : 0;
+  };
+  return { nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
+}
+
+const quote = (text: string): string => `"${text.replace(/"/g, '#quot;').replace(/\n/g, '<br/>')}"`;
+
+/** The Intent as a Mermaid flowchart, to read or to keep next to the code. Kinds with no Mermaid shape are drawn as boxes. */
+export function toMermaid(diagram: ExtractedDiagram): string {
+  const ids = new Map<string, string>();
+  const used = new Set<string>();
+  for (const node of diagram.nodes) {
+    let id = node.id.replace(/[^A-Za-z0-9_]/g, '_');
+    for (let n = 2; used.has(id) || id === 'end'; n++) id = `${node.id.replace(/[^A-Za-z0-9_]/g, '_')}_${n}`;
+    used.add(id);
+    ids.set(node.id, id);
+  }
+  const shape = (node: ExtractedNode): string => {
+    const id = ids.get(node.id)!;
+    const text = quote(node.number === undefined ? node.label || node.id : `${node.number}. ${node.label}`);
+    switch (node.kind) {
+      case 'decision': return `${id}{${text}}`;
+      case 'terminator': return `${id}([${text}])`;
+      case 'database': return `${id}[(${text})]`;
+      case 'note': return `${id}>${text}]`;
+      default: return `${id}[${text}]`;
+    }
+  };
+  const lines = [`flowchart ${diagram.direction === 'right' ? 'LR' : 'TD'}`];
+  const grouped = new Set(diagram.groups.flatMap(group => group.nodes));
+  for (const node of diagram.nodes) if (!grouped.has(node.id)) lines.push(`  ${shape(node)}`);
+  diagram.groups.forEach((group, index) => {
+    lines.push(`  subgraph g${index + 1}[${quote(group.label)}]`);
+    for (const id of group.nodes) lines.push(`    ${shape(diagram.nodes.find(node => node.id === id)!)}`);
+    lines.push('  end');
+  });
+  for (const edge of diagram.edges) {
+    const arrow = edge.both ? '<-->' : edge.style ? '-.->' : '-->';
+    lines.push(`  ${ids.get(edge.from)} ${arrow}${edge.label ? `|${quote(edge.label)}|` : ''} ${ids.get(edge.to)}`);
+  }
+  return lines.join('\n');
+}
+
+export interface Definition {
+  nodes: Array<{ id: string; label?: string; kind?: string }>;
+  edges?: Array<{ from: string; to: string; label?: string; style?: string }>;
+  groups?: Array<{ id?: string; label: string; nodes: string[] }>;
+}
+
+export interface DiagramDiff {
+  /** True when the canvas shows what the definition says. */
+  same: boolean;
+  missingNodes: Array<{ id: string; label?: string }>;
+  extraNodes: Array<{ id: string; label: string; element: string }>;
+  changedNodes: Array<{ id: string; what: 'label' | 'kind'; defined: string; canvas: string }>;
+  missingEdges: Array<{ from: string; to: string; label?: string }>;
+  extraEdges: Array<{ from: string; to: string; label?: string; element: string }>;
+  reversedEdges: Array<{ from: string; to: string }>;
+  changedEdges: Array<{ from: string; to: string; what: 'label' | 'style'; defined: string; canvas: string }>;
+  changedGroups: Array<{ label: string; missing: string[]; extra: string[] }>;
+  missingGroups: string[];
+  extraGroups: string[];
+  summary: string[];
+}
+
+// A step's number is part of its title in Mermaid text, so it is not part of what is compared.
+const norm = (text: string | undefined): string => (text ?? '').toLowerCase().replace(/^\d+\.\s+/, '').replace(/\s+/g, ' ').trim();
+const styleOf = (style: string | undefined): string => (style === 'dashed' || style === 'dotted' ? style : 'solid');
+
+/** What differs between a definition (what the diagram should say) and the canvas as extracted. Matching is by id, then by label. */
+export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): DiagramDiff {
+  const used = new Set<string>();
+  const canvasOf = new Map<string, ExtractedNode>();
+  const missingNodes: DiagramDiff['missingNodes'] = [];
+  const changedNodes: DiagramDiff['changedNodes'] = [];
+  const byId = new Map(canvas.nodes.map(node => [node.id, node]));
+  const byLabel = new Map<string, ExtractedNode[]>();
+  for (const node of canvas.nodes) byLabel.set(norm(node.label), [...(byLabel.get(norm(node.label)) ?? []), node]);
+
+  for (const wanted of definition.nodes) {
+    let found = byId.get(wanted.id);
+    if (found && used.has(found.id)) found = undefined;
+    if (!found) {
+      const candidates = (byLabel.get(norm(wanted.label ?? wanted.id)) ?? []).filter(node => !used.has(node.id));
+      if (candidates.length === 1) found = candidates[0];
+    }
+    if (!found) { missingNodes.push({ id: wanted.id, ...(wanted.label ? { label: wanted.label } : {}) }); continue; }
+    used.add(found.id);
+    canvasOf.set(wanted.id, found);
+    if (wanted.label !== undefined && norm(wanted.label) !== norm(found.label)) changedNodes.push({ id: wanted.id, what: 'label', defined: wanted.label, canvas: found.label });
+    if (wanted.kind !== undefined && wanted.kind !== found.kind) changedNodes.push({ id: wanted.id, what: 'kind', defined: wanted.kind, canvas: found.kind });
+  }
+  const extraNodes = canvas.nodes.filter(node => !used.has(node.id)).map(node => ({ id: node.id, label: node.label, element: node.element }));
+
+  const free = [...canvas.edges];
+  const take = (from: string, to: string, label: string | undefined): ExtractedEdge | undefined => {
+    const same = free.filter(edge => edge.from === from && edge.to === to);
+    const pick = same.find(edge => norm(edge.label) === norm(label)) ?? same[0];
+    if (pick) free.splice(free.indexOf(pick), 1);
+    return pick;
+  };
+  const missingEdges: DiagramDiff['missingEdges'] = [];
+  const reversedEdges: DiagramDiff['reversedEdges'] = [];
+  const changedEdges: DiagramDiff['changedEdges'] = [];
+  for (const wanted of definition.edges ?? []) {
+    const [from, to] = [canvasOf.get(wanted.from), canvasOf.get(wanted.to)];
+    const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
+    if (edge) {
+      if (norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label ?? '', canvas: edge.label ?? '' });
+      if (styleOf(wanted.style) !== styleOf(edge.style)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
+      continue;
+    }
+    const back = from && to ? take(to.id, from.id, wanted.label) : undefined;
+    if (back) reversedEdges.push({ from: wanted.from, to: wanted.to });
+    else missingEdges.push({ from: wanted.from, to: wanted.to, ...(wanted.label ? { label: wanted.label } : {}) });
+  }
+  const nameOf = (id: string): string => canvas.nodes.find(node => node.id === id)?.label || id;
+  const extraEdges = free.map(edge => ({ from: edge.from, to: edge.to, ...(edge.label ? { label: edge.label } : {}), element: edge.element }));
+
+  const missingGroups: string[] = [];
+  const changedGroups: DiagramDiff['changedGroups'] = [];
+  const matched = new Set<string>();
+  for (const wanted of definition.groups ?? []) {
+    const found = canvas.groups.find(group => !matched.has(group.id) && norm(group.label) === norm(wanted.label));
+    if (!found) { missingGroups.push(wanted.label); continue; }
+    matched.add(found.id);
+    const wantedIds = new Set(wanted.nodes.map(id => canvasOf.get(id)?.id).filter((id): id is string => !!id));
+    const missing = wanted.nodes.filter(id => !canvasOf.has(id) || !found.nodes.includes(canvasOf.get(id)!.id));
+    const extra = found.nodes.filter(id => !wantedIds.has(id)).map(nameOf);
+    if (missing.length || extra.length) changedGroups.push({ label: wanted.label, missing, extra });
+  }
+  const extraGroups = canvas.groups.filter(group => !matched.has(group.id)).map(group => group.label);
+
+  const summary = [
+    ...missingNodes.map(node => `Missing on the canvas: ${node.label ?? node.id}`),
+    ...extraNodes.map(node => `Not in the definition: ${node.label || node.id}`),
+    ...changedNodes.map(node => `${node.id}: the ${node.what} is "${node.canvas}" on the canvas, "${node.defined}" in the definition`),
+    ...missingEdges.map(edge => `No arrow ${edge.from} → ${edge.to}${edge.label ? ` (${edge.label})` : ''}`),
+    ...reversedEdges.map(edge => `The arrow ${edge.from} → ${edge.to} points the other way`),
+    ...changedEdges.map(edge => `${edge.from} → ${edge.to}: the ${edge.what} is "${edge.canvas}" on the canvas, "${edge.defined}" in the definition`),
+    ...extraEdges.map(edge => `Not in the definition: the arrow ${nameOf(edge.from)} → ${nameOf(edge.to)}`),
+    ...missingGroups.map(label => `Missing group: ${label}`),
+    ...extraGroups.map(label => `Not in the definition: the group ${label}`),
+    ...changedGroups.map(group => `Group ${group.label}: ${[group.missing.length ? `missing ${group.missing.join(', ')}` : '', group.extra.length ? `extra ${group.extra.join(', ')}` : ''].filter(Boolean).join('; ')}`)
+  ];
+  return { same: summary.length === 0, missingNodes, extraNodes, changedNodes, missingEdges, extraEdges, reversedEdges, changedEdges, changedGroups, missingGroups, extraGroups, summary };
+}

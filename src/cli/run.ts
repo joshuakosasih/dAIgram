@@ -10,7 +10,7 @@ import { frame } from './commands/frame.js';
 import { ai } from './commands/ai.js';
 import { arrange } from './commands/arrange.js';
 import { check } from './commands/check.js';
-import { layout } from './commands/layout.js';
+import { diff, extract, layout } from './commands/layout.js';
 import { installSkill } from './commands/install-skill.js';
 import { render } from './commands/render.js';
 import { IMAGE_FLAG_USAGE } from './image-options.js';
@@ -45,6 +45,8 @@ const COMMANDS: Record<string, Command> = {
   ai: { handler: ai, summary: 'Ask a model to edit the canvas (needs AI_PROVIDER, AI_MODEL, AI_API_KEY)', usage: 'ai ask <message> [--frame <name|id>]' },
   arrange: { handler: arrange, summary: 'Align, distribute, group, lock, duplicate, move, reorder elements; route arrows at right angles', usage: 'arrange align|distribute|group|ungroup|lock|unlock|duplicate|move|order|route --ids a,b,c [--to left|horizontal|back|front|...] [--dx N --dy N] [--frame <name|id>]' },
   layout: { handler: layout, summary: 'Draw a diagram from nodes, edges and groups: placed, sized and joined for you', usage: 'layout [diagram.json|-] [--frame <name|id>] [--x N --y N]  ({nodes:[{id,label,kind?,rows?}],edges:[{from,to,label?,style?}],groups?,direction?: right|down})' },
+  extract: { handler: extract, summary: "Read the canvas's diagram (nodes, edges, groups) as JSON or Mermaid", usage: 'extract [--frame <name|id>] [--mermaid]' },
+  diff: { handler: diff, summary: 'Compare a definition of the diagram with the canvas: missing, extra, changed, reversed', usage: 'diff [definition.json|-] [--frame <name|id>] | diff --mermaid <file.mmd|->' },
   check: { handler: check, summary: 'Report what makes the diagram hard to read: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes', usage: 'check [--frame <name|id>]' },
   share: { handler: scene.share, summary: 'Export to a shareable excalidraw.com URL', usage: 'share' },
   clear: { handler: scene.clear, summary: 'Clear the whole canvas', usage: 'clear --yes' },

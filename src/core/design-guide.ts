@@ -91,6 +91,8 @@ For a new diagram, describe it with \`layout_diagram\` instead of choosing coord
 
 ## Checking your work
 
+To see the structure behind the picture, call \`extract_diagram\` (nodes, edges and groups, read from the arrows' real bindings). To compare it with what the diagram should say, give \`diff_diagram\` the definition as nodes and edges or as Mermaid text: it lists what is missing, extra, changed or pointing the other way. After moving things around, confirm that no connection came unbound.
+
 After drawing or changing anything, call \`check_layout\` and fix what it reports before you say you are done: labels that do not fit, shapes or text on top of each other, arrows through shapes, oversized or cramped boxes, anything clipped by its frame. A label that overflows its box is grown with \`fit_to_text\`. To change a label, update the shape's \`text\`. Batch and patch replies carry a \`scene\` element count read back from the canvas: if it is not what you expect, query before going on. A new background that covers text goes behind it with \`reorder_elements\`. For connectors that must avoid other shapes use \`elbowed: true\` and \`route_arrows\`, never hand-placed points.
 
 ## Anti-Patterns to Avoid

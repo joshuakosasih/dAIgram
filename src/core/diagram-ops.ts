@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { batchCreateElementsStrict, getElements } from './canvas-client.js';
 import { layoutDiagram } from './diagram-layout.js';
+import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
 import { checkLayout } from './layout-check.js';
+import { parseFlowchart } from './mermaid-flowchart.js';
 import { frameScope, growFrame, intoFrame } from './frame-ops.js';
 import { prepareElement } from './normalize.js';
 
@@ -45,4 +47,35 @@ export async function drawDiagram(args: unknown) {
   const made = new Set(created.map(e => e.id));
   const issues = checkLayout(await getElements()).issues.filter(i => i.ids.some(id => made.has(id))).slice(0, 10);
   return { success: true, count: created.length, ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}) };
+}
+
+/** What the canvas (or one frame) says: its nodes, edges and groups as the diagram's Intent, read from the elements. */
+export async function extractFromCanvas(args: unknown) {
+  const { frame: frameRef, format } = z.object({ frame: z.string().optional(), format: z.enum(['json', 'mermaid']).optional() }).parse(args ?? {});
+  const all = await getElements();
+  const scope = frameRef === undefined ? undefined : (await frameScope(frameRef)).frame;
+  const diagram = extractDiagram(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all);
+  return format === 'mermaid'
+    ? { mermaid: toMermaid(diagram), warnings: diagram.warnings }
+    : diagram;
+}
+
+const DefinitionArgs = z.object({
+  nodes: z.array(z.object({ id: z.string().max(80), label: z.string().max(200).optional(), kind: z.string().max(30).optional() })).max(300).optional(),
+  edges: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(100).optional(), style: z.string().max(10).optional() })).max(600).optional(),
+  groups: z.array(z.object({ id: z.string().max(80).optional(), label: z.string().max(100), nodes: z.array(z.string().max(80)).max(300) })).max(40).optional(),
+  mermaid: z.string().max(100000).optional(),
+  frame: z.string().optional()
+}).refine(args => args.nodes !== undefined || args.mermaid !== undefined, 'Give the definition as nodes (with edges and groups) or as mermaid text');
+
+/** What differs between a definition of the diagram and what the canvas shows: missing, extra, changed, reversed. */
+export async function diffAgainstCanvas(args: unknown) {
+  const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
+  const parsed = mermaid === undefined ? undefined : parseFlowchart(mermaid);
+  const definition = parsed ?? { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
+  const all = await getElements();
+  const scope = frameRef === undefined ? undefined : (await frameScope(frameRef)).frame;
+  const canvas = extractDiagram(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all);
+  const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];
+  return { ...diffDiagram(canvas, definition), ...(warnings.length ? { warnings } : {}) };
 }
