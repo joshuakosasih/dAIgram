@@ -324,7 +324,7 @@ await check('the model gets the bulk, routing and layout-check tools, and in a f
   mock.close();
   assert.equal(out.code, 0, out.stderr);
   const offered = mock.seen[0].body.tools.map(t => t.function.name);
-  for (const name of ['delete_elements', 'move_elements', 'reorder_elements', 'duplicate_elements', 'route_arrows', 'check_layout', 'extract_diagram', 'diff_diagram']) assert.ok(offered.includes(name), name);
+  for (const name of ['delete_elements', 'move_elements', 'reorder_elements', 'duplicate_elements', 'route_arrows', 'check_layout', 'extract_diagram', 'diff_diagram', 'update_diagram']) assert.ok(offered.includes(name), name);
   assert.ok(!offered.includes('move_elements_to_frame'), 'it could pull in elements from other frames');
   const results = mock.seen.at(-1).body.messages.filter(m => m.role === 'tool').map(m => m.content);
   for (const i of [0, 1, 2, 3, 5]) assert.match(results[i], /not on this frame/, `call ${i}`);

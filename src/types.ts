@@ -187,6 +187,7 @@ export type WebSocketMessageType =
   | 'export_image_request'
   | 'set_viewport'
   | 'selection_updated'
+  | 'select_elements'
   | 'files_added'
   | 'file_deleted'
   | 'comment_updated'

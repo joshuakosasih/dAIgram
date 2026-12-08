@@ -46,6 +46,7 @@ import { describeScene } from './describe.js';
 import { compactElement, pageOf } from './compact.js';
 import { checkLayout } from './layout-check.js';
 import { diffAgainstCanvas, drawDiagram, extractFromCanvas } from './diagram-ops.js';
+import { updateDiagram } from './diagram-update-ops.js';
 import { addFrameAround, cloneElements, fitToText, sceneSummary, deleteElements, moveElements, moveElementsToFrame, reorderElements } from './bulk-ops.js';
 import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame } from './frame-ops.js';
 import { describeComments, resolveComments } from './comment-ops.js';
@@ -646,6 +647,8 @@ export async function callExcalidrawTool(
       }
       case 'layout_diagram':
         return json(await drawDiagram(args));
+      case 'update_diagram':
+        return json(await updateDiagram(args));
       case 'extract_diagram':
         return json(await extractFromCanvas(args));
       case 'diff_diagram':

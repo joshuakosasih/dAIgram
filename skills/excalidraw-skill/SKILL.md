@@ -303,6 +303,10 @@ For a new flowchart, architecture, ER diagram, process flow or decision tree, wr
 ```
 Kinds: `box` (default), `decision`, `terminator`, `database`, `note`, and cards `table` (rows: name, value = type, marker = PK/FK), `step` (title, `number`, rows like Reads / Produces) and `json` (a value shown as text). Edges can be `solid`, `dashed` or `dotted`; `groups` draw labelled zones. It sizes shapes to their labels, lays them out in layers (`direction` `right` or `down`) and routes right-angled arrows round the others. A second diagram on the same canvas needs an `idPrefix`. Read the reply: it names each node's shape and lists any layout problem.
 
+## Workflow: Change a drawn diagram
+
+To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do.
+
 ## Workflow: Read the structure back
 
 `extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge.

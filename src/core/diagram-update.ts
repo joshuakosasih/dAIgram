@@ -1,0 +1,86 @@
+import { norm } from './diagram-extract.js';
+import type { ExtractedDiagram, ExtractedNode } from './diagram-extract.js';
+
+// Where a node added to a diagram that is already drawn should go. Nothing that is already there moves: the new node goes
+// beside the one it connects to, in the direction the diagram flows, in the nearest spot that is free.
+
+export interface Box { x: number; y: number; width: number; height: number }
+
+/** A node the new one connects to, and whether the new node comes after it (an arrow from the anchor to the new node). */
+export interface Anchor { box: Box; after: boolean }
+
+/** How far a group reaches past the nodes it holds. */
+export const GROUP_PAD = 24;
+// A group's title takes this much of its height.
+const ZONE_TITLE = 44;
+const GAP = 60;
+// Shapes are kept this far apart, so an arrow can run between them.
+const CLEARANCE = 30;
+const TRIES = 30;
+const SIDEWAYS = 8;
+
+const clear = (box: Box, obstacles: readonly Box[]): boolean =>
+  obstacles.every(o => box.x + box.width + CLEARANCE <= o.x || o.x + o.width + CLEARANCE <= box.x || box.y + box.height + CLEARANCE <= o.y || o.y + o.height + CLEARANCE <= box.y);
+
+export const inside = (box: Box, within: Box): boolean =>
+  box.x >= within.x && box.y >= within.y && box.x + box.width <= within.x + within.width && box.y + box.height <= within.y + within.height;
+
+// The first free spot inside a zone, row by row from its top left corner under the title.
+const insideZone = (size: { width: number; height: number }, obstacles: readonly Box[], within: Box): { x: number; y: number } | undefined => {
+  const [stepX, stepY] = [size.width + GAP / 2, size.height + GAP / 2];
+  for (let y = within.y + ZONE_TITLE; y + size.height <= within.y + within.height; y += stepY) {
+    for (let x = within.x + GROUP_PAD; x + size.width <= within.x + within.width; x += stepX) {
+      if (clear({ x, y, ...size }, obstacles)) return { x, y };
+    }
+  }
+  return undefined;
+};
+
+const rightOfAll = (size: { width: number; height: number }, obstacles: readonly Box[]): { x: number; y: number } =>
+  obstacles.length
+    ? { x: Math.max(...obstacles.map(o => o.x + o.width)) + GAP * 2, y: Math.min(...obstacles.map(o => o.y)) }
+    : { x: 0, y: 0 };
+
+export function placeNode(
+  size: { width: number; height: number },
+  options: { anchors: readonly Anchor[]; direction: 'down' | 'right'; obstacles: readonly Box[]; within?: Box }
+): { x: number; y: number } {
+  const { anchors, direction, obstacles, within } = options;
+  // The source of an arrow into the new node leads: the node goes after it.
+  const lead = anchors.find(a => a.after) ?? anchors[0];
+  if (!lead) return (within && insideZone(size, obstacles, within)) || rightOfAll(size, obstacles);
+
+  const down = direction === 'down';
+  const [alongSize, acrossSize] = down ? [size.height, size.width] : [size.width, size.height];
+  const [anchorAlong, anchorAcross] = down ? [lead.box.y, lead.box.x] : [lead.box.x, lead.box.y];
+  const [anchorAlongSize, anchorAcrossSize] = down ? [lead.box.height, lead.box.width] : [lead.box.width, lead.box.height];
+  const baseAlong = lead.after ? anchorAlong + anchorAlongSize + GAP : anchorAlong - alongSize - GAP;
+  const baseAcross = anchorAcross + anchorAcrossSize / 2 - acrossSize / 2;
+  const sign = lead.after ? 1 : -1;
+
+  const candidate = (row: number, side: number): Box => {
+    const [along, across] = [baseAlong + sign * row * (alongSize + GAP), baseAcross + side * (acrossSize + GAP)];
+    return down ? { x: across, y: along, ...size } : { x: along, y: across, ...size };
+  };
+  const sidesInOrder = [0, ...Array.from({ length: SIDEWAYS }, (_, i) => [i + 1, -(i + 1)]).flat()];
+  for (const limit of within ? [within, undefined] : [undefined]) {
+    for (let row = 0; row < TRIES; row++) {
+      for (const side of sidesInOrder) {
+        const box = candidate(row, side);
+        if (clear(box, obstacles) && (!limit || inside(box, limit))) return { x: box.x, y: box.y };
+      }
+    }
+  }
+  return rightOfAll(size, obstacles);
+}
+
+/** A node of the canvas by its id, or by its label when only one has it. A miss says what is there. */
+export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
+  const byId = canvas.nodes.find(node => node.id === ref);
+  if (byId) return byId;
+  const byLabel = canvas.nodes.filter(node => norm(node.label) === norm(ref));
+  if (byLabel.length === 1) return byLabel[0]!;
+  const list = (nodes: readonly ExtractedNode[]): string => nodes.slice(0, 12).map(node => `${node.id} ("${node.label}")`).join(', ');
+  if (byLabel.length > 1) throw new Error(`"${ref}" is more than one node: ${list(byLabel)}. Use the id.`);
+  throw new Error(`There is no node "${ref}" on the canvas. It has: ${list(canvas.nodes)}${canvas.nodes.length > 12 ? ', …' : ''}`);
+}

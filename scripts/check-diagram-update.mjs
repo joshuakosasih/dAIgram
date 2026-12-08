@@ -1,0 +1,275 @@
+#!/usr/bin/env node
+// update_diagram: a drawn diagram is changed by saying what to add, change and remove, and what is there does not move.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import { placeNode } from '../dist/core/diagram-update.js';
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+
+// ---- where a new node goes ----
+const box = (x, y, width = 100, height = 60) => ({ x, y, width, height });
+await check('a node after another goes below it when the diagram flows down, and to its right when it flows right', () => {
+  const anchor = { box: box(200, 100), after: true };
+  assert.deepEqual(placeNode({ width: 100, height: 60 }, { anchors: [anchor], direction: 'down', obstacles: [anchor.box] }), { x: 200, y: 220 });
+  assert.deepEqual(placeNode({ width: 100, height: 60 }, { anchors: [anchor], direction: 'right', obstacles: [anchor.box] }), { x: 360, y: 100 });
+  assert.deepEqual(placeNode({ width: 100, height: 60 }, { anchors: [{ ...anchor, after: false }], direction: 'down', obstacles: [anchor.box] }), { x: 200, y: -20 });
+});
+await check('a taken spot moves the node sideways, never onto something else', () => {
+  const anchor = { box: box(200, 100), after: true };
+  const taken = box(200, 220);
+  const at = placeNode({ width: 100, height: 60 }, { anchors: [anchor], direction: 'down', obstacles: [anchor.box, taken] });
+  assert.notDeepEqual(at, { x: 200, y: 220 });
+  const placed = { ...at, width: 100, height: 60 };
+  assert.ok(placed.x + 100 + 30 <= taken.x || taken.x + 100 + 30 <= placed.x || placed.y + 60 + 30 <= taken.y || taken.y + 60 + 30 <= placed.y);
+});
+await check('with nothing to connect to the node goes to the right of everything, and a zone keeps it inside when there is room', () => {
+  assert.deepEqual(placeNode({ width: 100, height: 60 }, { anchors: [], direction: 'down', obstacles: [box(0, 0), box(300, 50)] }), { x: 520, y: 0 });
+  assert.deepEqual(placeNode({ width: 100, height: 60 }, { anchors: [], direction: 'down', obstacles: [] }), { x: 0, y: 0 });
+  const zone = box(0, 0, 600, 600);
+  const at = placeNode({ width: 100, height: 60 }, { anchors: [{ box: box(200, 100), after: true }], direction: 'down', obstacles: [box(200, 100)], within: zone });
+  assert.ok(at.x >= 0 && at.y >= 0 && at.x + 100 <= 600 && at.y + 60 <= 600);
+});
+
+// ---- through the server ----
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const port = 36000 + Math.floor(Math.random() * 3000);
+const base = `http://127.0.0.1:${port}`;
+const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' };
+const child = spawn('node', [join(root, 'dist', 'server.js')], { env, stdio: 'ignore' });
+const tool = async (name, args) => {
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+  if (result.isError) throw new Error(result.content[0].text);
+  const text = result.content[0].text;
+  const found = ['{', '['].map(c => text.indexOf(c)).filter(i => i >= 0);
+  if (!found.length) return text;
+  const start = Math.min(...found);
+  return JSON.parse(text.slice(start, Math.max(text.lastIndexOf('}'), text.lastIndexOf(']')) + 1));
+};
+const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
+const clear = () => fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+const cli = (...args) => {
+  const run = spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+};
+const positions = elements => Object.fromEntries(elements.filter(e => e.type !== 'arrow' && !e.customData?.intent?.group).map(e => [e.id, [e.x, e.y, e.width, e.height]]));
+const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+const flow = {
+  nodes: [{ id: 'start', kind: 'terminator', label: 'Request' }, { id: 'api', label: 'API' }, { id: 'db', kind: 'database', label: 'Database' },
+    { id: 'orders', kind: 'table', label: 'orders', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }] }],
+  groups: [{ label: 'Backend', nodes: ['api', 'db'] }],
+  edges: [{ from: 'start', to: 'api' }, { from: 'api', to: 'db', label: 'reads' }, { from: 'db', to: 'orders', style: 'dashed' }],
+};
+const fresh = async () => { await clear(); await tool('layout_diagram', flow); };
+
+try {
+  const deadline = Date.now() + 8000;
+  for (;;) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  await check('a node added after another appears beside it with its arrow, and nothing that was there moves', async () => {
+    await fresh();
+    const before = positions(await scene());
+    const result = await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }], edges: [{ from: 'API', to: 'cache', label: 'miss' }] } });
+    assert.deepEqual(result.summary, ['Added "Cache"', 'Connected "API" → "Cache" ("miss")']);
+    const after = await scene();
+    for (const [id, at] of Object.entries(before)) assert.deepEqual(positions(after)[id], at, `${id} moved`);
+    const zone = after.find(e => e.customData?.intent?.group);
+    assert.ok(after.find(e => e.id === 'cache').x >= zone.x && zone.x + zone.width >= after.find(e => e.id === 'cache').x + after.find(e => e.id === 'cache').width, 'the group holds the new node');
+    const extracted = await tool('extract_diagram', {});
+    assert.ok(extracted.nodes.some(n => n.id === 'cache' && n.label === 'Cache'));
+    assert.ok(extracted.edges.some(e => e.from === 'api' && e.to === 'cache' && e.label === 'miss'));
+    assert.deepEqual(extracted.warnings, []);
+    const cache = after.find(e => e.id === 'cache');
+    assert.equal(cache.customData.intent.kind, 'box');
+    const others = after.filter(e => e.type !== 'arrow' && e.type !== 'text' && e.id !== 'cache' && !e.customData?.intent?.group && !e.containerId);
+    for (const other of others) assert.ok(!overlap(cache, other), `overlaps ${other.id}`);
+  });
+
+  await check('a node added between two others joins both, and the old arrow stays unless it is removed', async () => {
+    await fresh();
+    const result = await tool('update_diagram', {
+      add: { nodes: [{ id: 'cache', label: 'Cache', kind: 'database' }], edges: [{ from: 'api', to: 'cache' }, { from: 'cache', to: 'db' }] },
+      remove: { edges: [{ from: 'api', to: 'db' }] },
+    });
+    assert.ok(result.snapshot, 'what is removed is saved first');
+    const got = await tool('extract_diagram', {});
+    assert.deepEqual(got.edges.map(e => `${e.from}>${e.to}`).sort(), ['api>cache', 'cache>db', 'db>orders', 'start>api']);
+    const kept = await tool('update_diagram', { add: { nodes: [{ id: 'q', label: 'Queue' }], edges: [{ from: 'api', to: 'q' }] } });
+    assert.ok(!kept.snapshot, 'adding alone makes no snapshot');
+  });
+
+  await check('a new node joins the group of the node it connects to, and the group grows to hold it', async () => {
+    await fresh();
+    const zoneOf = async () => (await scene()).find(e => e.customData?.intent?.group);
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }, { id: 'queue', label: 'Queue' }], edges: [{ from: 'api', to: 'cache' }, { from: 'cache', to: 'queue' }] } });
+    const zone = await zoneOf();
+    const got = await tool('extract_diagram', {});
+    const backend = got.groups.find(g => g.label === 'Backend');
+    assert.deepEqual([...backend.nodes].sort(), ['api', 'cache', 'db', 'queue']);
+    for (const id of ['cache', 'queue']) {
+      const node = (await scene()).find(e => e.id === id);
+      assert.ok(node.x >= zone.x && node.y >= zone.y && node.x + node.width <= zone.x + zone.width && node.y + node.height <= zone.y + zone.height, `${id} is inside the zone`);
+    }
+  });
+
+  await check('a node can be put in a named group, and an unknown group is a warning', async () => {
+    await fresh();
+    const out = await tool('update_diagram', { add: { nodes: [{ id: 'x', label: 'X', group: 'nowhere' }] } });
+    assert.ok(out.warnings.some(w => /no group "nowhere"/.test(w)));
+    const named = await tool('update_diagram', { add: { nodes: [{ id: 'y', label: 'Y', group: 'backend' }] } });
+    assert.ok(!named.warnings);
+    assert.ok((await tool('extract_diagram', {})).groups[0].nodes.includes('y'));
+  });
+
+  await check('a label and a colour are changed in place, for a box, a card and an arrow', async () => {
+    await fresh();
+    const before = positions(await scene());
+    await tool('update_diagram', {
+      change: { nodes: [{ node: 'Database', label: 'Primary database', color: 'green' }, { node: 'orders', label: 'orders (v2)', color: 'red' }], edges: [{ from: 'api', to: 'db', label: 'queries', style: 'dotted' }] },
+    });
+    const got = await tool('extract_diagram', {});
+    assert.equal(got.nodes.find(n => n.id === 'db').label, 'Primary database');
+    assert.equal(got.nodes.find(n => n.id === 'orders').label, 'orders (v2)');
+    assert.deepEqual([got.edges.find(e => e.from === 'api').label, got.edges.find(e => e.from === 'api').style], ['queries', 'dotted']);
+    const after = await scene();
+    assert.equal(after.find(e => e.id === 'db').strokeColor, '#2f9e44');
+    assert.equal(after.find(e => e.id === 'orders').strokeColor, '#e03131');
+    for (const id of ['start', 'api', 'orders']) assert.deepEqual(positions(after)[id].slice(0, 2), before[id].slice(0, 2), `${id} moved`);
+  });
+
+  await check('a label saved by the browser as its own text element is changed there, not copied beside it', async () => {
+    await clear();
+    const shape = (id, x, text) => [
+      { id, type: 'rectangle', x, y: 0, width: 140, height: 60, boundElements: [{ id: `t-${id}`, type: 'text' }] },
+      { id: `t-${id}`, type: 'text', x: x + 10, y: 20, width: 100, height: 20, text, originalText: text, containerId: id },
+    ];
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [...shape('p', 0, 'Producer'), ...shape('c', 300, 'Consumer')] }) });
+    const texts = async () => (await scene()).filter(e => e.type === 'text').map(e => e.text).sort();
+    await tool('update_diagram', { change: { nodes: [{ node: 'Producer', label: 'Writer' }] } });
+    assert.deepEqual(await texts(), ['Consumer', 'Writer']);
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'p').label, 'Writer');
+  });
+
+  await check('removing a node removes its arrows and its card parts, and the snapshot brings them back', async () => {
+    await fresh();
+    const count = (await scene()).length;
+    const out = await tool('update_diagram', { remove: { nodes: ['Database', 'orders'] } });
+    assert.match(out.summary[0], /Removed "Database" and its 2 arrows/);
+    const left = await tool('extract_diagram', {});
+    assert.deepEqual(left.nodes.map(n => n.id).sort(), ['api', 'start']);
+    assert.deepEqual(left.warnings, [], 'no arrow is left hanging');
+    assert.ok((await scene()).length < count);
+    await tool('restore_snapshot', { name: out.snapshot });
+    assert.equal((await tool('extract_diagram', {})).nodes.length, 4);
+  });
+
+  await check('a dry run says what would be done and changes nothing', async () => {
+    await fresh();
+    const before = JSON.stringify(await scene());
+    const out = await tool('update_diagram', { dryRun: true, add: { nodes: [{ id: 'z', label: 'Z' }], edges: [{ from: 'api', to: 'z' }] }, remove: { nodes: ['start'] }, change: { nodes: [{ node: 'api', label: 'Gateway' }] } });
+    assert.equal(out.dryRun, true);
+    assert.equal(out.summary.length, 4);
+    assert.equal(JSON.stringify(await scene()), before);
+    assert.deepEqual(cli('update-diagram', '--dry-run', (() => { const dir = mkdtempSync(join(tmpdir(), 'update-')); writeFileSync(join(dir, 'c.json'), JSON.stringify({ remove: { nodes: ['api'] } })); return join(dir, 'c.json'); })()).dryRun, true);
+  });
+
+  await check('a request that cannot be done is refused with what is there, and changes nothing', async () => {
+    await fresh();
+    const before = JSON.stringify(await scene());
+    const refused = async (args, pattern) => { await assert.rejects(tool('update_diagram', args), pattern); assert.equal(JSON.stringify(await scene()), before); };
+    await refused({ change: { nodes: [{ node: 'Cache', label: 'x' }] } }, /no node "Cache".*start \("Request"\)/);
+    await refused({ add: { nodes: [{ id: 'api', label: 'Another' }] } }, /already used on the canvas \("API"\)/);
+    await refused({ remove: { edges: [{ from: 'db', to: 'api' }] } }, /no arrow from "Database" to "API" \(there is one the other way/);
+    await refused({ remove: { nodes: ['api'] }, add: { edges: [{ from: 'api', to: 'start' }] } }, /being removed in the same request/);
+    await refused({}, /Nothing to do/);
+    await tool('update_diagram', { add: { nodes: [{ id: 'api2', label: 'API' }] } });
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'API', label: 'x' }] } }), /more than one node/);
+  });
+
+  await check('a change that clashes with itself is refused up front, and an arrow removed and added again is added', async () => {
+    await fresh();
+    const before = JSON.stringify(await scene());
+    const refused = async (args, pattern) => { await assert.rejects(tool('update_diagram', args), pattern); assert.equal(JSON.stringify(await scene()), before); };
+    await refused({ remove: { edges: [{ from: 'api', to: 'db' }] }, change: { edges: [{ from: 'api', to: 'db', label: 'x' }] } }, /being removed in the same request/);
+    await refused({ add: { nodes: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] } }, /given to two new nodes/);
+    await refused({ add: { nodes: [{ id: 'x', kind: 'table', label: 'x', rows: [] }, { id: 'x-header', label: 'clash' }] } }, /already used|two new nodes/);
+    const swapped = await tool('update_diagram', { remove: { edges: [{ from: 'api', to: 'db' }] }, add: { edges: [{ from: 'api', to: 'db', label: 'writes', style: 'dashed' }] } });
+    assert.ok(!swapped.warnings, JSON.stringify(swapped.warnings));
+    const edge = (await tool('extract_diagram', {})).edges.find(e => e.from === 'api' && e.to === 'db');
+    assert.deepEqual([edge.label, edge.style], ['writes', 'dashed']);
+  });
+
+  await check('a node put in a group with nothing to connect to goes inside the group, which keeps its size when there is room', async () => {
+    await fresh();
+    const zone = (await scene()).find(e => e.customData?.intent?.group);
+    await tool('update_diagram', { add: { nodes: [{ id: 'lone', label: 'Lone', group: 'Backend' }] } });
+    const lone = (await scene()).find(e => e.id === 'lone');
+    const after = (await scene()).find(e => e.id === zone.id);
+    assert.ok(lone.x >= after.x && lone.y >= after.y && lone.x + lone.width <= after.x + after.width && lone.y + lone.height <= after.y + after.height);
+    assert.ok(after.width < zone.width * 3, 'the group did not stretch across the canvas');
+  });
+
+  await check('a group around another group grows with it', async () => {
+    await clear();
+    const rect = (id, x, y, w, h, customData) => ({ id, type: 'rectangle', x, y, width: w, height: h, customData });
+    const label = (id, x, y, text) => ({ id: `t-${id}`, type: 'text', x: x + 8, y: y + 8, width: 60, height: 20, text, originalText: text, containerId: id });
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [
+      rect('outer', 0, 0, 500, 400, { intent: { group: 'outer' } }), { id: 'outer-title', type: 'text', x: 10, y: 8, width: 80, height: 20, text: 'Outer', originalText: 'Outer', customData: { intent: { part: 'label', group: 'outer' } } },
+      rect('inner', 40, 60, 300, 200, { intent: { group: 'inner' } }), { id: 'inner-title', type: 'text', x: 50, y: 68, width: 80, height: 20, text: 'Inner', originalText: 'Inner', customData: { intent: { part: 'label', group: 'inner' } } },
+      rect('n1', 80, 120, 120, 60, { intent: { id: 'n1', kind: 'box' } }), label('n1', 80, 120, 'One'),
+    ] }) });
+    await tool('update_diagram', { add: { nodes: [{ id: 'n2', label: 'Two' }, { id: 'n3', label: 'Three' }, { id: 'n4', label: 'Four' }], edges: [{ from: 'n1', to: 'n2' }, { from: 'n2', to: 'n3' }, { from: 'n3', to: 'n4' }] } });
+    const els = await scene();
+    const [outer, inner] = ['outer', 'inner'].map(id => els.find(e => e.id === id));
+    for (const e of els.filter(x => ['n2', 'n3', 'n4'].includes(x.id))) {
+      assert.ok(e.x >= inner.x && e.y >= inner.y && e.x + e.width <= inner.x + inner.width && e.y + e.height <= inner.y + inner.height, `${e.id} is in the inner group`);
+    }
+    assert.ok(outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height, 'the outer group still holds the inner one');
+  });
+
+  await check('on a frame it changes only what is on that frame, and the new shapes are on it', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Alpha', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }], frame: 'Alpha' });
+    await tool('layout_diagram', { nodes: [{ id: 'outside', label: 'Outside' }], idPrefix: 'o-' });
+    await tool('update_diagram', { frame: 'Alpha', add: { nodes: [{ id: 'three', label: 'Three' }], edges: [{ from: 'two', to: 'three' }] } });
+    const frame = (await scene()).find(e => e.type === 'frame');
+    assert.equal((await scene()).find(e => e.id === 'three').frameId, frame.id);
+    await assert.rejects(tool('update_diagram', { frame: 'Alpha', change: { nodes: [{ node: 'Outside', label: 'x' }] } }), /no node "Outside"/);
+    await tool('create_element', { id: 'from-outside', type: 'arrow', x: 0, y: 0, startElementId: 'o-outside', endElementId: 'two' });
+    await assert.rejects(tool('update_diagram', { frame: 'Alpha', remove: { nodes: ['Two'] } }), /not on this frame/);
+    assert.ok((await scene()).some(e => e.id === 'two'), 'nothing was removed');
+  });
+
+  await check('the open canvas is told to select what was added and changed', async () => {
+    await fresh();
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+    const selected = new Promise(resolve => socket.on('message', raw => { const m = JSON.parse(raw.toString()); if (m.type === 'select_elements') resolve(m.ids); }));
+    await new Promise(resolve => socket.on('open', resolve));
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] } });
+    const ids = await Promise.race([selected, new Promise((_, reject) => setTimeout(() => reject(new Error('no select message')), 3000))]);
+    assert.ok(ids.includes('cache'));
+    socket.close();
+  });
+} finally {
+  child.kill('SIGTERM');
+}
+process.exit(failed ? 1 : 0);

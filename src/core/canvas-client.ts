@@ -391,6 +391,14 @@ export async function replaceElementsStrict(elements: ServerElement[]): Promise<
   return data.elements || [];
 }
 
+export async function selectElements(ids: string[]): Promise<void> {
+  await requestJson<ApiResponse>('/api/elements/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids })
+  });
+}
+
 export async function orderElementsStrict(ids: string[], to: 'back' | 'front'): Promise<number> {
   const data = await requestJson<ApiResponse>('/api/elements/order', {
     method: 'POST',

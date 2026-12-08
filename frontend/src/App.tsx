@@ -102,6 +102,7 @@ interface WebSocketMessage {
   zoom?: number;
   offsetX?: number;
   offsetY?: number;
+  ids?: string[];
 }
 
 interface ApiResponse {
@@ -879,6 +880,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
         case 'sync_status':
           console.log(`Server sync status: ${data.count} elements`)
+          break
+
+        case 'select_elements':
+          if (data.ids) excalidrawAPIRef.current?.updateScene({ appState: { selectedElementIds: Object.fromEntries(data.ids.map((id) => [id, true as const])) } })
           break
 
         case 'canvas_cleared':
