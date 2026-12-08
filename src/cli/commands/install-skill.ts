@@ -93,9 +93,10 @@ export async function installSkill(argv: string[]): Promise<void> {
   // Stage into a sibling temp dir, then swap.
   const installs: Array<{ mode: string; root: string; target: string; files: number }> = [];
   for (const { root, mode, target, existed } of plan) {
-    fs.mkdirSync(root, { recursive: true });
-    const staging = fs.mkdtempSync(path.join(root, `.${SKILL_NAME}-staging-`));
+    let staging: string | undefined;
     try {
+      fs.mkdirSync(root, { recursive: true });
+      staging = fs.mkdtempSync(path.join(root, `.${SKILL_NAME}-staging-`));
       fs.cpSync(source, staging, { recursive: true });
       if (existed) {
         fs.rmSync(target, { recursive: true, force: true });
@@ -103,7 +104,7 @@ export async function installSkill(argv: string[]): Promise<void> {
       }
       fs.renameSync(staging, target);
     } catch (error) {
-      fs.rmSync(staging, { recursive: true, force: true });
+      if (staging) fs.rmSync(staging, { recursive: true, force: true });
       throw new Error(`${(error as Error).message} (stopped at ${target}; already installed: ${installs.map(i => i.target).join(', ') || 'none'})`);
     }
     installs.push({ mode, root, target, files: countFiles(target) });
