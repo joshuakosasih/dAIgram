@@ -189,6 +189,38 @@ export const tools: Tool[] = [
     }
   },
   {
+    name: 'update_diagram',
+    description: 'Change the diagram that is already on the canvas by saying what you want, without choosing any coordinates: add nodes and arrows, rename a node, recolour it, change an arrow\'s label or line, remove nodes or arrows. Nothing that is already there moves. A new node is placed beside the node it connects to, in the direction the diagram flows, in the nearest free spot, and inside the group of the node it connects to (or the group you name); its arrows are routed round the other shapes. Nodes are named by id or by their label. Removal needs an explicit "remove", and what is removed is saved in a snapshot first (restore_snapshot undoes it). The new shapes are selected on the open canvas. Use dryRun to see what it would do. To draw a whole new diagram use layout_diagram; to compare the canvas with a definition use diff_diagram.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        add: {
+          type: 'object',
+          properties: {
+            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {} }, required: ['id'] } },
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } }
+          }
+        },
+        change: {
+          type: 'object',
+          properties: {
+            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['node'] } },
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string', description: 'The arrow\'s current label, only to tell apart several arrows between the same two nodes' }, label: { type: 'string', description: 'The new label' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } }
+          }
+        },
+        remove: {
+          type: 'object',
+          properties: {
+            nodes: { type: 'array', items: { type: 'string' }, description: 'Node ids or labels; their arrows go with them' },
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string' } }, required: ['from', 'to'] } }
+          }
+        },
+        dryRun: { type: 'boolean', description: 'Only say what would be done' },
+        frame: { type: 'string', description: 'Frame name or id: only this frame' }
+      }
+    }
+  },
+  {
     name: 'extract_diagram',
     description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
     inputSchema: {

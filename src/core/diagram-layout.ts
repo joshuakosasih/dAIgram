@@ -43,7 +43,7 @@ export interface LaidOutDiagram {
 }
 
 // Strokes and the pastel fill that goes with each (the design guide's palette).
-const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
+export const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
   blue: { stroke: '#1971c2', fill: '#a5d8ff' },
   green: { stroke: '#2f9e44', fill: '#b2f2bb' },
   red: { stroke: '#e03131', fill: '#ffc9c9' },
@@ -52,7 +52,7 @@ const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
   cyan: { stroke: '#0c8599', fill: '#99e9f2' },
   gray: { stroke: '#868e96', fill: '#e9ecef' }
 };
-const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
+export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
 
 const FONT = 16;
 const SMALL = 14;
@@ -68,11 +68,22 @@ const intent = (record: Record<string, string>): { customData: { intent: Record<
 const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
 const linesOf = (text: string): string[] => text.split('\n');
 
-interface Sized { width: number; height: number; build(x: number, y: number): DiagramElement[] }
+export interface Sized { width: number; height: number; build(x: number, y: number): DiagramElement[] }
 
-interface Parts { header: string; body: string }
+export interface Parts { header: string; body: string }
 
-function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
+/** One node sized to its label, to add to a diagram that is already drawn. The ids of a card's parts avoid `taken`. */
+export function buildNode(node: DiagramNode, taken: ReadonlySet<string>): Sized {
+  const unique = (wanted: string): string => {
+    let id = wanted;
+    for (let n = 2; taken.has(id); n++) id = `${wanted}-${n}`;
+    return id;
+  };
+  const kind = node.kind ?? 'box';
+  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined);
+}
+
+export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
   const id = `${prefix}${node.id}`;
   const kind = node.kind ?? 'box';
   const color = PALETTE[node.color ?? DEFAULT_COLOR[kind]];

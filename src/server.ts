@@ -1022,6 +1022,18 @@ app.post('/api/elements/route', (req: Request, res: Response) => {
   res.json({ success: true, routed: routed.map(a => a.id), skipped });
 });
 
+// Tells the open canvas pages to select these elements, so a change made from outside shows where it landed.
+app.post('/api/elements/select', (req: Request, res: Response) => {
+  const canvas = req.canvas;
+  const { ids } = req.body ?? {};
+  if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
+    return res.status(400).json({ success: false, error: 'ids must be a list of element ids' });
+  }
+  const known = ids.filter(id => canvas.elements.has(id));
+  broadcast(canvas, { type: 'select_elements', ids: known });
+  res.json({ success: true, count: known.length });
+});
+
 // Stacking order is the order of the scene, so sending elements to the back or front rebuilds it. A text label goes with
 // its container, and the elements keep their order among themselves.
 app.post('/api/elements/order', (req: Request, res: Response) => {

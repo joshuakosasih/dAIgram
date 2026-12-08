@@ -12,14 +12,14 @@ import type { ToolSpec } from './types.js';
 const ALLOWED = [
   'describe_scene', 'list_frames', 'add_frame',
   'batch_create_elements', 'update_element', 'delete_element', 'delete_elements', 'get_element', 'query_elements',
-  'move_elements', 'duplicate_elements', 'reorder_elements', 'fit_to_text', 'move_elements_to_frame', 'route_arrows', 'check_layout', 'layout_diagram', 'extract_diagram', 'diff_diagram',
+  'move_elements', 'duplicate_elements', 'reorder_elements', 'fit_to_text', 'move_elements_to_frame', 'route_arrows', 'check_layout', 'layout_diagram', 'extract_diagram', 'diff_diagram', 'update_diagram',
   'read_diagram_guide',
   'list_comments', 'add_comment', 'reply_to_comment', 'resolve_comments', 'reopen_comment'
 ];
 
 // Inside a frame the model cannot add frames or new comments, or see the other frames, and every tool is held to that frame.
 const NOT_IN_A_FRAME = new Set(['add_frame', 'add_comment', 'list_frames', 'move_elements_to_frame']);
-const TAKES_FRAME = new Set(['describe_scene', 'batch_create_elements', 'update_element', 'get_element', 'query_elements', 'list_comments', 'check_layout', 'duplicate_elements', 'layout_diagram', 'extract_diagram', 'diff_diagram']);
+const TAKES_FRAME = new Set(['describe_scene', 'batch_create_elements', 'update_element', 'get_element', 'query_elements', 'list_comments', 'check_layout', 'duplicate_elements', 'layout_diagram', 'extract_diagram', 'diff_diagram', 'update_diagram']);
 // Tools that act on elements by id: in a frame, every element they would touch must be on it.
 const BY_IDS: Record<string, (args: Record<string, unknown>) => string[]> = {
   delete_element: a => [String(a.id)],
