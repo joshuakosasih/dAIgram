@@ -2,7 +2,7 @@
 // install-skill: the bundled skill goes under its own name, and that name is the one in its front matter.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,8 +16,10 @@ async function check(name, fn) {
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+// HOME is a throwaway folder, so nothing is written to the real agent folders.
+const attempt = (home, ...args) => spawnSync('node', [join(root, 'dist', 'bin.js'), 'install-skill', ...args], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
 const run = (...args) => {
-  const result = spawnSync('node', [join(root, 'dist', 'bin.js'), 'install-skill', ...args], { encoding: 'utf8' });
+  const result = attempt(mkdtempSync(join(tmpdir(), 'home-')), ...args);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 };
@@ -44,6 +46,34 @@ await check('--print-source names the skill and where it is bundled', () => {
   const out = run('--print-source');
   assert.equal(out.skill, 'daigram-skill');
   assert.ok(existsSync(join(out.source, 'SKILL.md')));
+});
+
+await check('with no target it installs for Claude Code and Codex, and a target can name one, several, or a folder', () => {
+  const home = mkdtempSync(join(tmpdir(), 'home-'));
+  const both = JSON.parse(attempt(home).stdout);
+  assert.deepEqual(both.installs.map(i => i.mode), ['target:claude', 'target:codex']);
+  for (const agent of ['.claude', '.codex']) assert.ok(existsSync(join(home, agent, 'skills', 'daigram-skill', 'SKILL.md')), agent);
+
+  const onlyCodex = mkdtempSync(join(tmpdir(), 'home-'));
+  attempt(onlyCodex, '--target', 'codex');
+  assert.ok(existsSync(join(onlyCodex, '.codex', 'skills', 'daigram-skill')));
+  assert.ok(!existsSync(join(onlyCodex, '.claude')));
+
+  const listed = JSON.parse(attempt(mkdtempSync(join(tmpdir(), 'home-')), '--target', 'claude,codex').stdout);
+  assert.equal(listed.installs.length, 2);
+  const folder = mkdtempSync(join(tmpdir(), 'skills-'));
+  attempt(home, '--target', folder);
+  assert.ok(existsSync(join(folder, 'daigram-skill', 'SKILL.md')));
+});
+
+await check('a target that is a symlink is refused before any target is written', () => {
+  const home = mkdtempSync(join(tmpdir(), 'home-'));
+  mkdirSync(join(home, '.codex', 'skills'), { recursive: true });
+  symlinkSync(tmpdir(), join(home, '.codex', 'skills', 'daigram-skill'));
+  const result = attempt(home);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /symlink/);
+  assert.ok(!existsSync(join(home, '.claude')), 'nothing was written for Claude Code either');
 });
 
 process.exit(failed ? 1 : 0);

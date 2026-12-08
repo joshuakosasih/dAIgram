@@ -124,8 +124,7 @@ Install the Excalidraw canvas toolkit so you can draw diagrams for me:
 | You are... | Install with | Then |
 |---|---|---|
 | **Modern coding agent** | `npx -y daigram install-skill --dir <skills-root>` | Let the agent choose project/global scope and its skill root |
-| **Claude Code shortcut** | `npx -y daigram install-skill` | Installs to `~/.claude/skills` for backward compatibility |
-| **Codex shortcut** | `npx -y daigram install-skill --target codex` | Installs to `~/.codex/skills` for backward compatibility |
+| **Claude Code and Codex** | `npx -y daigram install-skill` | Installs to `~/.claude/skills` and `~/.codex/skills`; `--target claude` or `--target codex` for one |
 | **MCP client user** (Claude Desktop, Cursor, ...) | Add the npx config below | See [Configure MCP Clients](#configure-mcp-clients) |
 | **CLI user / scripting** | Nothing — `npx -y daigram <command>` | See [CLI Reference](#cli-reference) |
 | **Contributor / from source** | `git clone` + `npm ci` + `npm run build` | See [Quick Start (From Source / Docker)](#quick-start-from-source--docker) |
