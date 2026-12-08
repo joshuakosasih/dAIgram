@@ -35,3 +35,15 @@ test('the server can tell the open canvas to select elements, so a change made f
   expect((await request.post('/api/elements/select', { data: { ids: ['queue'] } })).ok()).toBeTruthy();
   await expect.poll(async () => (await (await request.get('/api/selection')).json()).selectedElementIds).toEqual(['queue']);
 });
+
+test('elements created and selected straight after are selected, even when several arrive together', async ({ page, request }) => {
+  expect((await request.post('/api/elements/sync', { data: { elements: [target] } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+
+  const fresh = ['a', 'b', 'c'].map((id, i) => ({ id: `fresh-${id}`, type: 'rectangle', x: 900, y: 100 + i * 100, width: 100, height: 60 }));
+  expect((await request.post('/api/elements/batch', { data: { elements: fresh } })).ok()).toBeTruthy();
+  expect((await request.post('/api/elements/select', { data: { ids: fresh.map(e => e.id) } })).ok()).toBeTruthy();
+  await expect.poll(async () => ((await (await request.get('/api/selection')).json()).selectedElementIds ?? []).sort()).toEqual(['fresh-a', 'fresh-b', 'fresh-c']);
+});

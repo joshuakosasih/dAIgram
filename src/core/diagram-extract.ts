@@ -25,7 +25,7 @@ export interface ExtractedNode {
   /** The canvas element an arrow binds to. */
   element: string;
   /** The elements of a card's header and body, which go with it. */
-  parts?: string[];
+  parts?: { header?: string; body?: string };
   frame?: string;
 }
 export interface ExtractedEdge { from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string }
@@ -106,7 +106,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ...(number === undefined ? {} : { number }),
       ...(body ? { body } : {}),
       element: element.id,
-      ...(card && (card.header || card.body) ? { parts: [card.header?.id, card.body?.id].filter((id): id is string => !!id) } : {}),
+      ...(card && (card.header || card.body) ? { parts: { header: card.header?.id, body: card.body?.id } } : {}),
       ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {})
     };
     nodes.push(node);

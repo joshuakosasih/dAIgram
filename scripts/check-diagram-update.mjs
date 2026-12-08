@@ -204,6 +204,47 @@ try {
     await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'API', label: 'x' }] } }), /more than one node/);
   });
 
+  await check('a change that clashes with itself is refused up front, and an arrow removed and added again is added', async () => {
+    await fresh();
+    const before = JSON.stringify(await scene());
+    const refused = async (args, pattern) => { await assert.rejects(tool('update_diagram', args), pattern); assert.equal(JSON.stringify(await scene()), before); };
+    await refused({ remove: { edges: [{ from: 'api', to: 'db' }] }, change: { edges: [{ from: 'api', to: 'db', label: 'x' }] } }, /being removed in the same request/);
+    await refused({ add: { nodes: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] } }, /given to two new nodes/);
+    await refused({ add: { nodes: [{ id: 'x', kind: 'table', label: 'x', rows: [] }, { id: 'x-header', label: 'clash' }] } }, /already used|two new nodes/);
+    const swapped = await tool('update_diagram', { remove: { edges: [{ from: 'api', to: 'db' }] }, add: { edges: [{ from: 'api', to: 'db', label: 'writes', style: 'dashed' }] } });
+    assert.ok(!swapped.warnings, JSON.stringify(swapped.warnings));
+    const edge = (await tool('extract_diagram', {})).edges.find(e => e.from === 'api' && e.to === 'db');
+    assert.deepEqual([edge.label, edge.style], ['writes', 'dashed']);
+  });
+
+  await check('a node put in a group with nothing to connect to goes inside the group, which keeps its size when there is room', async () => {
+    await fresh();
+    const zone = (await scene()).find(e => e.customData?.intent?.group);
+    await tool('update_diagram', { add: { nodes: [{ id: 'lone', label: 'Lone', group: 'Backend' }] } });
+    const lone = (await scene()).find(e => e.id === 'lone');
+    const after = (await scene()).find(e => e.id === zone.id);
+    assert.ok(lone.x >= after.x && lone.y >= after.y && lone.x + lone.width <= after.x + after.width && lone.y + lone.height <= after.y + after.height);
+    assert.ok(after.width < zone.width * 3, 'the group did not stretch across the canvas');
+  });
+
+  await check('a group around another group grows with it', async () => {
+    await clear();
+    const rect = (id, x, y, w, h, customData) => ({ id, type: 'rectangle', x, y, width: w, height: h, customData });
+    const label = (id, x, y, text) => ({ id: `t-${id}`, type: 'text', x: x + 8, y: y + 8, width: 60, height: 20, text, originalText: text, containerId: id });
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [
+      rect('outer', 0, 0, 500, 400, { intent: { group: 'outer' } }), { id: 'outer-title', type: 'text', x: 10, y: 8, width: 80, height: 20, text: 'Outer', originalText: 'Outer', customData: { intent: { part: 'label', group: 'outer' } } },
+      rect('inner', 40, 60, 300, 200, { intent: { group: 'inner' } }), { id: 'inner-title', type: 'text', x: 50, y: 68, width: 80, height: 20, text: 'Inner', originalText: 'Inner', customData: { intent: { part: 'label', group: 'inner' } } },
+      rect('n1', 80, 120, 120, 60, { intent: { id: 'n1', kind: 'box' } }), label('n1', 80, 120, 'One'),
+    ] }) });
+    await tool('update_diagram', { add: { nodes: [{ id: 'n2', label: 'Two' }, { id: 'n3', label: 'Three' }, { id: 'n4', label: 'Four' }], edges: [{ from: 'n1', to: 'n2' }, { from: 'n2', to: 'n3' }, { from: 'n3', to: 'n4' }] } });
+    const els = await scene();
+    const [outer, inner] = ['outer', 'inner'].map(id => els.find(e => e.id === id));
+    for (const e of els.filter(x => ['n2', 'n3', 'n4'].includes(x.id))) {
+      assert.ok(e.x >= inner.x && e.y >= inner.y && e.x + e.width <= inner.x + inner.width && e.y + e.height <= inner.y + inner.height, `${e.id} is in the inner group`);
+    }
+    assert.ok(outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height, 'the outer group still holds the inner one');
+  });
+
   await check('on a frame it changes only what is on that frame, and the new shapes are on it', async () => {
     await clear();
     await tool('add_frame', { name: 'Alpha', width: 900, height: 500 });
@@ -213,6 +254,9 @@ try {
     const frame = (await scene()).find(e => e.type === 'frame');
     assert.equal((await scene()).find(e => e.id === 'three').frameId, frame.id);
     await assert.rejects(tool('update_diagram', { frame: 'Alpha', change: { nodes: [{ node: 'Outside', label: 'x' }] } }), /no node "Outside"/);
+    await tool('create_element', { id: 'from-outside', type: 'arrow', x: 0, y: 0, startElementId: 'o-outside', endElementId: 'two' });
+    await assert.rejects(tool('update_diagram', { frame: 'Alpha', remove: { nodes: ['Two'] } }), /not on this frame/);
+    assert.ok((await scene()).some(e => e.id === 'two'), 'nothing was removed');
   });
 
   await check('the open canvas is told to select what was added and changed', async () => {

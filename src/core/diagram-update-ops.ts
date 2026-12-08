@@ -6,7 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { buildNode, PALETTE } from './diagram-layout.js';
-import type { ColorName } from './diagram-layout.js';
+import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
 import { findNode, placeNode } from './diagram-update.js';
@@ -39,6 +39,8 @@ const UpdateArgs = z.object({
 
 const same = (a: string | undefined, b: string | undefined): boolean => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
 const boxOf = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
+const contains = (outer: Box, inner: Box): boolean => outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
+const area = (box: Box): number => box.width * box.height;
 const GROUP_PAD = 24;
 
 // One arrow from a to b: with several, `current` (its label) says which.
@@ -56,6 +58,9 @@ function findEdge(canvas: ExtractedDiagram, from: ExtractedNode, to: ExtractedNo
     : `No arrow from ${named(from)} to ${named(to)} is labelled "${current}"`);
 }
 
+interface End { id: string; fresh: boolean; node?: ExtractedNode }
+interface Placed { id: string; box: Box; group?: string; sized: Sized }
+
 /**
  * Changes the diagram on the canvas by what is asked: nodes and arrows added, a label or colour or line changed, nodes and
  * arrows removed. Nothing that is already there moves; a new node goes beside the one it connects to.
@@ -65,7 +70,8 @@ export async function updateDiagram(args: unknown) {
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const all = await getElements();
   const byElement = new Map(all.map(e => [e.id, e]));
-  const canvas = extractDiagram(scope ? all.filter(e => e.id === scope.frame.id || e.frameId === scope.frame.id) : all);
+  const inScope = new Set(scope ? all.filter(e => e.id === scope.frame.id || e.frameId === scope.frame.id).map(e => e.id) : all.map(e => e.id));
+  const canvas = extractDiagram(all.filter(e => inScope.has(e.id)));
   const summary: string[] = [];
   const warnings: string[] = [];
   const named = (node: ExtractedNode): string => `"${node.label || node.id}"`;
@@ -75,8 +81,10 @@ export async function updateDiagram(args: unknown) {
   for (const ref of remove?.nodes ?? []) { const node = findNode(canvas, ref); removedNodes.set(node.id, node); }
   const removedArrows = new Set<string>();
   for (const node of removedNodes.values()) {
-    const owned = new Set([node.element, ...(node.parts ?? [])]);
+    const owned = new Set([node.element, ...Object.values(node.parts ?? {})]);
     const attached = all.filter(e => e.type === 'arrow' && arrowEnds(e).some(end => end && owned.has(end))).map(e => e.id);
+    const outside = attached.find(id => !inScope.has(id));
+    if (outside) throw new Error(`${named(node)} has an arrow that is not on this frame, so it cannot be removed from here`);
     attached.forEach(id => removedArrows.add(id));
     summary.push(`Removed ${named(node)}${attached.length ? ` and its ${attached.length} arrow${attached.length === 1 ? '' : 's'}` : ''}`);
   }
@@ -103,37 +111,89 @@ export async function updateDiagram(args: unknown) {
   for (const edit of change?.edges ?? []) {
     const [from, to] = [live(edit.from), live(edit.to)];
     const edge = findEdge(canvas, from, to, edit.current);
+    if (removedArrows.has(edge.element)) throw new Error(`The arrow ${named(from)} → ${named(to)} is being removed in the same request`);
     edgeChanges.push({ edge, label: edit.label, style: edit.style });
     summary.push(`Changed the arrow ${named(from)} → ${named(to)}${edit.label ? ` to say "${edit.label}"` : ''}${edit.style ? ` (${edit.style})` : ''}`);
   }
 
-  const newNodes = add?.nodes ?? [];
+  // New nodes are built now, so a clash of ids (with the canvas, with each other, with a card's parts) is found before any write.
   const takenIds = new Set(all.map(e => e.id));
+  const newNodes = add?.nodes ?? [];
+  const built = new Map<string, Sized>();
   for (const node of newNodes) {
-    const exists = canvas.nodes.find(n => n.id === node.id) ?? (takenIds.has(node.id) ? { label: node.id } : undefined);
-    if (exists) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists.label}"): use change to rename it, or pick another id`);
+    if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
+    const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
+    if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
+    const { group: _group, ...spec } = node;
+    built.set(node.id, buildNode(spec, takenIds));
+    takenIds.add(node.id);
+    if (spec.kind === 'table' || spec.kind === 'step' || spec.kind === 'json') { takenIds.add(`${node.id}-header`); takenIds.add(`${node.id}-body`); }
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);
   }
-  const newIds = new Set(newNodes.map(n => n.id));
-  const endOf = (ref: string): { id: string; fresh: boolean; node?: ExtractedNode } =>
-    newIds.has(ref) ? { id: ref, fresh: true } : { id: live(ref).id, fresh: false, node: live(ref) };
+  const endOf = (ref: string): End => (built.has(ref) ? { id: ref, fresh: true } : { id: live(ref).id, fresh: false, node: live(ref) });
+  const labelOf = (end: End): string => (end.node ? named(end.node) : `"${newNodes.find(n => n.id === end.id)?.label ?? end.id}"`);
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
-    const label = (end: typeof from): string => end.node ? named(end.node) : `"${newNodes.find(n => n.id === end.id)?.label ?? end.id}"`;
-    if (!from.fresh && !to.fresh && canvas.edges.some(e => e.from === from.id && e.to === to.id && same(e.label, edge.label))) {
-      warnings.push(`The arrow ${label(from)} → ${label(to)} is already there, so it was not added`);
+    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && same(e.label, edge.label));
+    if (!from.fresh && !to.fresh && there) {
+      warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
     }
-    summary.push(`Connected ${label(from)} → ${label(to)}${edge.label ? ` ("${edge.label}")` : ''}`);
+    summary.push(`Connected ${labelOf(from)} → ${labelOf(to)}${edge.label ? ` ("${edge.label}")` : ''}`);
     return [{ ...edge, from, to }];
   });
+
+  // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
+  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {})])]);
+  const remaining = all.filter(e => !gone.has(e.id));
+  const zones = new Map(remaining.filter(e => e.customData?.intent?.group).map(e => [e.id, boxOf(e)]));
+  const obstacles: Box[] = remaining
+    .filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group)
+    .map(boxOf);
+  const placed = new Map<string, Placed>();
+  const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
+  // A node inside nested groups belongs to the innermost, the smallest.
+  const groupOfEnd = (end: End): string | undefined => end.fresh
+    ? placed.get(end.id)?.group
+    : canvas.groups.filter(g => g.nodes.includes(end.id)).sort((a, b) => area(zones.get(a.element)!) - area(zones.get(b.element)!))[0]?.id;
+  const pending = [...newNodes];
+  while (pending.length) {
+    const anchorsOf = (id: string): Array<{ anchor: Anchor; group?: string }> => newEdges.flatMap(edge => {
+      const [other, after] = edge.to.id === id && edge.from.id !== id ? [edge.from, true] : edge.from.id === id && edge.to.id !== id ? [edge.to, false] : [undefined, false];
+      const box = other && boxOfEnd(other);
+      return box ? [{ anchor: { box, after }, group: groupOfEnd(other!) }] : [];
+    });
+    const node = pending.splice(Math.max(0, pending.findIndex(n => anchorsOf(n.id).length > 0)), 1)[0]!;
+    const anchors = anchorsOf(node.id);
+    const groups = new Set(anchors.map(a => a.group));
+    const wanted = node.group === undefined ? (groups.size === 1 ? [...groups][0] : undefined) : canvas.groups.find(g => g.id === node.group || same(g.label, node.group))?.id;
+    if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
+    const zoneId = wanted === undefined ? undefined : canvas.groups.find(g => g.id === wanted)!.element;
+    const sized = built.get(node.id)!;
+    const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)! } : {}) });
+    const box = { ...at, width: sized.width, height: sized.height };
+    placed.set(node.id, { id: node.id, box, sized, ...(wanted === undefined ? {} : { group: wanted }) });
+    if (zoneId) {
+      // The group, and any group around it, stretches to hold the node.
+      const hold = (id: string, inner: Box): void => {
+        const zone = zones.get(id)!;
+        const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), Math.min(zone.y, inner.y - GROUP_PAD)];
+        const [x1, y1] = [Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD), Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD)];
+        const grown = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+        if (grown.x !== zone.x || grown.y !== zone.y || grown.width !== zone.width || grown.height !== zone.height) {
+          zones.set(id, grown);
+          for (const [other, around] of zones) if (other !== id && contains(around, zone)) hold(other, grown);
+        }
+      };
+      hold(zoneId, box);
+    }
+  }
 
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };
 
   // Writes: what is removed is saved first, then removed, changed and added.
-  const snapshot = removedNodes.size || removedArrows.size ? `before-update-${Date.now()}` : undefined;
+  const snapshot = gone.size ? `before-update-${Date.now()}` : undefined;
   if (snapshot) await saveSnapshot(snapshot);
-  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...(node.parts ?? [])])]);
   if (gone.size) await deleteElements([...gone]);
 
   const boundText = new Map(all.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, e]));
@@ -143,84 +203,46 @@ export async function updateDiagram(args: unknown) {
   };
   const fit: string[] = [];
   for (const { node, label } of labelChanges) {
-    const target = byElement.get(node.parts?.[0] ?? node.element)!;
+    const target = byElement.get(node.parts ? node.parts.header ?? node.element : node.element)!;
     await retext(target, node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label);
     if (!node.parts) fit.push(target.id);
   }
   for (const { node, color } of colourChanges) {
     const { stroke, fill } = PALETTE[color];
-    if (node.parts) {
-      await updateElementStrict({ id: node.parts[0]!, strokeColor: stroke, backgroundColor: fill } as never);
+    if (node.parts?.header) {
+      await updateElementStrict({ id: node.parts.header, strokeColor: stroke, backgroundColor: fill } as never);
       await updateElementStrict({ id: node.element, strokeColor: stroke } as never);
     } else await updateElementStrict({ id: node.element, strokeColor: stroke, backgroundColor: fill } as never);
   }
   for (const { edge, label, style } of edgeChanges) {
-    const arrow = byElement.get(edge.element)!;
-    if (label) await retext(arrow, label);
+    if (label) await retext(byElement.get(edge.element)!, label);
     if (style) await updateElementStrict({ id: edge.element, strokeStyle: style } as never);
   }
   if (fit.length) await fitToText(fit);
 
-  const created: ServerElement[] = [];
-  const touched = new Set<string>();
-  if (newNodes.length || newEdges.length) {
-    const current = (await getElements()).filter(e => !gone.has(e.id));
-    const obstacles: Box[] = current
-      .filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group)
-      .map(boxOf);
-    const placed = new Map<string, { id: string; box: Box; group?: string }>();
-    const boxOfEnd = (end: { id: string; fresh: boolean; node?: ExtractedNode }): Box | undefined =>
-      end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!);
-    const groupOfEnd = (end: { id: string; fresh: boolean; node?: ExtractedNode }): string | undefined =>
-      end.fresh ? placed.get(end.id)?.group : canvas.groups.find(g => g.nodes.includes(end.id))?.id;
-
-    const pending = [...newNodes];
-    while (pending.length) {
-      const anchorsOf = (id: string): Array<{ anchor: Anchor; group?: string }> => newEdges.flatMap(edge => {
-        const [other, after] = edge.to.id === id && edge.from.id !== id ? [edge.from, true] : edge.from.id === id && edge.to.id !== id ? [edge.to, false] : [undefined, false];
-        const box = other && boxOfEnd(other);
-        return box ? [{ anchor: { box, after }, group: groupOfEnd(other!) }] : [];
-      });
-      const at = Math.max(0, pending.findIndex(n => anchorsOf(n.id).length > 0));
-      const node = pending.splice(at, 1)[0]!;
-      const anchors = anchorsOf(node.id);
-      const groups = new Set(anchors.map(a => a.group));
-      const wanted = node.group === undefined ? (groups.size === 1 ? [...groups][0] : undefined) : canvas.groups.find(g => g.id === node.group || same(g.label, node.group))?.id;
-      if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
-      const zone = wanted === undefined ? undefined : byElement.get(canvas.groups.find(g => g.id === wanted)!.element);
-      const { group: _group, ...spec } = node;
-      const sized = buildNode(spec, takenIds);
-      const position = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zone ? { within: boxOf(zone) } : {}) });
-      const box = { ...position, width: sized.width, height: sized.height };
-      placed.set(node.id, { id: node.id, box, ...(wanted === undefined ? {} : { group: wanted }) });
-      const elements = sized.build(position.x, position.y).map(e => prepareElement(scope ? { ...e, frameId: scope.frame.id } : e));
-      created.push(...await batchCreateElementsStrict(elements as ServerElement[]));
-      if (zone) {
-        const [x0, y0] = [Math.min(zone.x, box.x - GROUP_PAD), Math.min(zone.y, box.y - GROUP_PAD)];
-        const [x1, y1] = [Math.max(zone.x + (zone.width ?? 0), box.x + box.width + GROUP_PAD), Math.max(zone.y + (zone.height ?? 0), box.y + box.height + GROUP_PAD)];
-        if (x0 < zone.x || y0 < zone.y || x1 > zone.x + (zone.width ?? 0) || y1 > zone.y + (zone.height ?? 0)) {
-          const grown = await updateElementStrict({ id: zone.id, x: x0, y: y0, width: x1 - x0, height: y1 - y0 } as never);
-          byElement.set(zone.id, grown);
-        }
-      }
-    }
-
-    const shapeOf = (end: { id: string; fresh: boolean; node?: ExtractedNode }): string => (end.fresh ? end.id : end.node!.element);
-    const arrows = newEdges.map(edge => ({
+  // The new nodes and their arrows are created in one request.
+  const shapeOf = (end: End): string => (end.fresh ? end.id : end.node!.element);
+  const elements = [
+    ...[...placed.values()].flatMap(p => p.sized.build(p.box.x, p.box.y)),
+    ...newEdges.map(edge => ({
       type: 'arrow', x: 0, y: 0, startElementId: shapeOf(edge.from), endElementId: shapeOf(edge.to), elbowed: true, endArrowhead: 'arrow',
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
-      ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
-      ...(scope ? { frameId: scope.frame.id } : {})
-    }));
-    const made = await batchCreateElementsStrict(arrows.map(a => prepareElement(a)) as ServerElement[]);
-    created.push(...made);
-    if (made.length) await routeArrowsStrict(made.map(e => e.id));
+      ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
+    }))
+  ].map(e => prepareElement(scope ? { ...e, frameId: scope.frame.id } : e));
+  const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
+  const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
+  if (arrows.length) await routeArrowsStrict(arrows);
+  for (const [id, grown] of zones) {
+    const was = byElement.get(id)!;
+    if (grown.x !== was.x || grown.y !== was.y || grown.width !== (was.width ?? 0) || grown.height !== (was.height ?? 0)) {
+      byElement.set(id, await updateElementStrict({ id, ...grown } as never));
+    }
   }
   const frameGrew = scope && created.length ? await growFrame(scope, created) : undefined;
 
-  created.forEach(e => touched.add(e.id));
-  for (const { node } of [...labelChanges, ...colourChanges]) touched.add(node.element);
-  await selectElements([...touched].filter(id => !gone.has(id)));
+  const touched = new Set([...created.map(e => e.id), ...[...labelChanges, ...colourChanges].map(c => c.node.element)]);
+  await selectElements([...touched]);
 
   return {
     success: true, summary,

@@ -20,6 +20,17 @@ const clear = (box: Box, obstacles: readonly Box[]): boolean =>
 const inside = (box: Box, within: Box): boolean =>
   box.x >= within.x && box.y >= within.y && box.x + box.width <= within.x + within.width && box.y + box.height <= within.y + within.height;
 
+// The first free spot inside a zone, row by row from its top left corner under the title.
+const insideZone = (size: { width: number; height: number }, obstacles: readonly Box[], within: Box): { x: number; y: number } | undefined => {
+  const [stepX, stepY] = [size.width + GAP / 2, size.height + GAP / 2];
+  for (let y = within.y + 44; y + size.height <= within.y + within.height; y += stepY) {
+    for (let x = within.x + 24; x + size.width <= within.x + within.width; x += stepX) {
+      if (clear({ x, y, ...size }, obstacles)) return { x, y };
+    }
+  }
+  return undefined;
+};
+
 const rightOfAll = (size: { width: number; height: number }, obstacles: readonly Box[]): { x: number; y: number } =>
   obstacles.length
     ? { x: Math.max(...obstacles.map(o => o.x + o.width)) + GAP * 2, y: Math.min(...obstacles.map(o => o.y)) }
@@ -32,7 +43,7 @@ export function placeNode(
   const { anchors, direction, obstacles, within } = options;
   // The source of an arrow into the new node leads: the node goes after it.
   const lead = anchors.find(a => a.after) ?? anchors[0];
-  if (!lead) return rightOfAll(size, obstacles);
+  if (!lead) return (within && insideZone(size, obstacles, within)) || rightOfAll(size, obstacles);
 
   const down = direction === 'down';
   const [alongSize, acrossSize] = down ? [size.height, size.width] : [size.width, size.height];
