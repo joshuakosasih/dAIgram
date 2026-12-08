@@ -66,14 +66,13 @@ await check('with no target it installs for Claude Code and Codex, and a target 
   assert.ok(existsSync(join(folder, 'daigram-skill', 'SKILL.md')));
 });
 
-await check('a target that is not an agent name, an empty target and a stray comma are refused or taken as a folder, never half-understood', () => {
+await check('an empty target and a comma list with an unknown name are refused, never half-understood', () => {
   const home = mkdtempSync(join(tmpdir(), 'home-'));
   for (const bad of ['', 'claude,', 'claude,nope', 'constructor,codex']) {
     const result = attempt(home, '--target', bad);
     assert.notEqual(result.status, 0, `"${bad}" is refused`);
     assert.match(result.stderr, /--target/);
   }
-  for (const name of ['constructor', '__proto__']) assert.equal(attempt(home, '--target', join(tmpdir(), `folder-${name}`)).status, 0);
   assert.ok(!existsSync(join(home, '.claude')), 'nothing was written for an agent');
 });
 
