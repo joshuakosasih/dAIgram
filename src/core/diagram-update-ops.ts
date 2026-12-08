@@ -7,9 +7,9 @@ import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { buildNode, PALETTE } from './diagram-layout.js';
 import type { ColorName, Sized } from './diagram-layout.js';
-import { extractDiagram } from './diagram-extract.js';
+import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { findNode, placeNode } from './diagram-update.js';
+import { findNode, GROUP_PAD, inside, placeNode } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds } from './layout-check.js';
@@ -37,21 +37,19 @@ const UpdateArgs = z.object({
   frame: z.string().optional()
 }).refine(args => [args.add?.nodes, args.add?.edges, args.change?.nodes, args.change?.edges, args.remove?.nodes, args.remove?.edges].some(list => list?.length), 'Nothing to do: give add, change or remove');
 
-const same = (a: string | undefined, b: string | undefined): boolean => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+// What an arrow or a node is called in a message.
+const named = (node: ExtractedNode): string => `"${node.label || node.id}"`;
 const boxOf = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
-const contains = (outer: Box, inner: Box): boolean => outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
 const area = (box: Box): number => box.width * box.height;
-const GROUP_PAD = 24;
 
 // One arrow from a to b: with several, `current` (its label) says which.
 function findEdge(canvas: ExtractedDiagram, from: ExtractedNode, to: ExtractedNode, current: string | undefined): ExtractedEdge {
-  const named = (node: ExtractedNode): string => `"${node.label || node.id}"`;
   const between = canvas.edges.filter(edge => edge.from === from.id && edge.to === to.id);
   if (!between.length) {
     const back = canvas.edges.some(edge => edge.from === to.id && edge.to === from.id);
     throw new Error(`There is no arrow from ${named(from)} to ${named(to)}${back ? ` (there is one the other way, from ${named(to)} to ${named(from)})` : ''}`);
   }
-  const picked = current === undefined ? between : between.filter(edge => same(edge.label, current));
+  const picked = current === undefined ? between : between.filter(edge => norm(edge.label) === norm(current));
   if (picked.length === 1) return picked[0]!;
   throw new Error(picked.length
     ? `There are ${picked.length} arrows from ${named(from)} to ${named(to)} (labels: ${picked.map(edge => `"${edge.label ?? ''}"`).join(', ')}): say which with "current"`
@@ -59,7 +57,7 @@ function findEdge(canvas: ExtractedDiagram, from: ExtractedNode, to: ExtractedNo
 }
 
 interface End { id: string; fresh: boolean; node?: ExtractedNode }
-interface Placed { id: string; box: Box; group?: string; sized: Sized }
+interface Placed { box: Box; group?: string; sized: Sized }
 
 /**
  * Changes the diagram on the canvas by what is asked: nodes and arrows added, a label or colour or line changed, nodes and
@@ -74,7 +72,6 @@ export async function updateDiagram(args: unknown) {
   const canvas = extractDiagram(all.filter(e => inScope.has(e.id)));
   const summary: string[] = [];
   const warnings: string[] = [];
-  const named = (node: ExtractedNode): string => `"${node.label || node.id}"`;
 
   // Everything is worked out before anything is written, so a mistake in the request changes nothing.
   const removedNodes = new Map<string, ExtractedNode>();
@@ -125,16 +122,16 @@ export async function updateDiagram(args: unknown) {
     const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
     if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
     const { group: _group, ...spec } = node;
-    built.set(node.id, buildNode(spec, takenIds));
-    takenIds.add(node.id);
-    if (spec.kind === 'table' || spec.kind === 'step' || spec.kind === 'json') { takenIds.add(`${node.id}-header`); takenIds.add(`${node.id}-body`); }
+    const sized = buildNode(spec, takenIds);
+    built.set(node.id, sized);
+    sized.build(0, 0).forEach(e => takenIds.add(e.id!));
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);
   }
   const endOf = (ref: string): End => (built.has(ref) ? { id: ref, fresh: true } : { id: live(ref).id, fresh: false, node: live(ref) });
   const labelOf = (end: End): string => (end.node ? named(end.node) : `"${newNodes.find(n => n.id === end.id)?.label ?? end.id}"`);
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
-    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && same(e.label, edge.label));
+    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label));
     if (!from.fresh && !to.fresh && there) {
       warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
@@ -151,6 +148,7 @@ export async function updateDiagram(args: unknown) {
     .filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group)
     .map(boxOf);
   const placed = new Map<string, Placed>();
+  const grownZones = new Set<string>();
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
@@ -166,13 +164,13 @@ export async function updateDiagram(args: unknown) {
     const node = pending.splice(Math.max(0, pending.findIndex(n => anchorsOf(n.id).length > 0)), 1)[0]!;
     const anchors = anchorsOf(node.id);
     const groups = new Set(anchors.map(a => a.group));
-    const wanted = node.group === undefined ? (groups.size === 1 ? [...groups][0] : undefined) : canvas.groups.find(g => g.id === node.group || same(g.label, node.group))?.id;
+    const wanted = node.group === undefined ? (groups.size === 1 ? [...groups][0] : undefined) : canvas.groups.find(g => g.id === node.group || norm(g.label) === norm(node.group))?.id;
     if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
     const zoneId = wanted === undefined ? undefined : canvas.groups.find(g => g.id === wanted)!.element;
     const sized = built.get(node.id)!;
     const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)! } : {}) });
     const box = { ...at, width: sized.width, height: sized.height };
-    placed.set(node.id, { id: node.id, box, sized, ...(wanted === undefined ? {} : { group: wanted }) });
+    placed.set(node.id, { box, sized, ...(wanted === undefined ? {} : { group: wanted }) });
     if (zoneId) {
       // The group, and any group around it, stretches to hold the node.
       const hold = (id: string, inner: Box): void => {
@@ -182,7 +180,8 @@ export async function updateDiagram(args: unknown) {
         const grown = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
         if (grown.x !== zone.x || grown.y !== zone.y || grown.width !== zone.width || grown.height !== zone.height) {
           zones.set(id, grown);
-          for (const [other, around] of zones) if (other !== id && contains(around, zone)) hold(other, grown);
+          grownZones.add(id);
+          for (const [other, around] of zones) if (other !== id && inside(zone, around)) hold(other, grown);
         }
       };
       hold(zoneId, box);
@@ -233,12 +232,7 @@ export async function updateDiagram(args: unknown) {
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
   if (arrows.length) await routeArrowsStrict(arrows);
-  for (const [id, grown] of zones) {
-    const was = byElement.get(id)!;
-    if (grown.x !== was.x || grown.y !== was.y || grown.width !== (was.width ?? 0) || grown.height !== (was.height ?? 0)) {
-      byElement.set(id, await updateElementStrict({ id, ...grown } as never));
-    }
-  }
+  for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
   const frameGrew = scope && created.length ? await growFrame(scope, created) : undefined;
 
   const touched = new Set([...created.map(e => e.id), ...[...labelChanges, ...colourChanges].map(c => c.node.element)]);

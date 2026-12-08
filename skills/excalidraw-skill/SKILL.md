@@ -305,7 +305,7 @@ Kinds: `box` (default), `decision`, `terminator`, `database`, `note`, and cards 
 
 ## Workflow: Change a drawn diagram
 
-To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label. Nothing that is there moves; a new node goes beside the one it connects to. Only what you put under `remove` is removed, after a snapshot. `--dry-run` says what it would do.
+To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do.
 
 ## Workflow: Read the structure back
 

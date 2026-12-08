@@ -1,3 +1,4 @@
+import { norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedNode } from './diagram-extract.js';
 
 // Where a node added to a diagram that is already drawn should go. Nothing that is already there moves: the new node goes
@@ -8,6 +9,10 @@ export interface Box { x: number; y: number; width: number; height: number }
 /** A node the new one connects to, and whether the new node comes after it (an arrow from the anchor to the new node). */
 export interface Anchor { box: Box; after: boolean }
 
+/** How far a group reaches past the nodes it holds. */
+export const GROUP_PAD = 24;
+// A group's title takes this much of its height.
+const ZONE_TITLE = 44;
 const GAP = 60;
 // Shapes are kept this far apart, so an arrow can run between them.
 const CLEARANCE = 30;
@@ -17,14 +22,14 @@ const SIDEWAYS = 8;
 const clear = (box: Box, obstacles: readonly Box[]): boolean =>
   obstacles.every(o => box.x + box.width + CLEARANCE <= o.x || o.x + o.width + CLEARANCE <= box.x || box.y + box.height + CLEARANCE <= o.y || o.y + o.height + CLEARANCE <= box.y);
 
-const inside = (box: Box, within: Box): boolean =>
+export const inside = (box: Box, within: Box): boolean =>
   box.x >= within.x && box.y >= within.y && box.x + box.width <= within.x + within.width && box.y + box.height <= within.y + within.height;
 
 // The first free spot inside a zone, row by row from its top left corner under the title.
 const insideZone = (size: { width: number; height: number }, obstacles: readonly Box[], within: Box): { x: number; y: number } | undefined => {
   const [stepX, stepY] = [size.width + GAP / 2, size.height + GAP / 2];
-  for (let y = within.y + 44; y + size.height <= within.y + within.height; y += stepY) {
-    for (let x = within.x + 24; x + size.width <= within.x + within.width; x += stepX) {
+  for (let y = within.y + ZONE_TITLE; y + size.height <= within.y + within.height; y += stepY) {
+    for (let x = within.x + GROUP_PAD; x + size.width <= within.x + within.width; x += stepX) {
       if (clear({ x, y, ...size }, obstacles)) return { x, y };
     }
   }
@@ -68,8 +73,6 @@ export function placeNode(
   }
   return rightOfAll(size, obstacles);
 }
-
-const norm = (text: string): string => text.toLowerCase().replace(/^\d+\.\s+/, '').replace(/\s+/g, ' ').trim();
 
 /** A node of the canvas by its id, or by its label when only one has it. A miss says what is there. */
 export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
