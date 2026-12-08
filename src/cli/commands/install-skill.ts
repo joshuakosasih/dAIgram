@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { parseArgs, CliUsageError } from '../args.js';
 import { printJson, note } from '../util.js';
 
-const SKILL_NAME = 'excalidraw-skill';
+const SKILL_NAME = 'daigram-skill';
 
 // The published package layout is <root>/{dist,skills,...}; this module
 // compiles to dist/cli/commands/, so the package root is three levels up.

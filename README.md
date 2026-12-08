@@ -112,7 +112,7 @@ Install the Excalidraw canvas toolkit so you can draw diagrams for me:
 
 1. Choose the right skill directory for this agent and scope (project or global).
 2. Run: npx -y daigram install-skill --dir <that-skills-directory>
-3. Read the installed excalidraw-skill/SKILL.md so you know the drawing workflow.
+3. Read the installed daigram-skill/SKILL.md so you know the drawing workflow.
 4. Start the canvas with: npx -y daigram start
    then tell me I can open http://127.0.0.1:3000 to watch you draw (optional).
 5. Draw a small test diagram — two labeled boxes connected by an arrow — take a
@@ -218,13 +218,13 @@ The canvas server also exposes it over HTTP, for a chat UI or another client: `G
 
 ## Agent Skill
 
-The skill at `skills/excalidraw-skill/` teaches agents the full workflow — layout planning, the screenshot-verify-fix quality loop, arrow routing, anti-patterns, snapshots, and file I/O. It works through the CLI (preferred, zero setup), MCP tools (if configured), or raw REST — in that order.
+The skill at `skills/daigram-skill/` teaches agents the full workflow — layout planning, the screenshot-verify-fix quality loop, arrow routing, anti-patterns, snapshots, and file I/O. It works through the CLI (preferred, zero setup), MCP tools (if configured), or raw REST — in that order.
 
 ```bash
 npx -y daigram install-skill --dir <skills-root>
 ```
 
-The command copies the bundled `excalidraw-skill/` directory into `<skills-root>/excalidraw-skill`. Let your agent choose whether that root should be project-level or global. Re-running `install-skill` upgrades in place — it replaces the target directory, so files removed upstream don't linger.
+The command copies the bundled `daigram-skill/` directory into `<skills-root>/daigram-skill`. Let your agent choose whether that root should be project-level or global. Re-running `install-skill` upgrades in place — it replaces the target directory, so files removed upstream don't linger.
 
 Where the skill shines:
 
@@ -584,7 +584,7 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 
 MCP file paths must stay inside `EXCALIDRAW_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O.
 
-Full schemas are discoverable via `tools/list` or in `skills/excalidraw-skill/references/cheatsheet.md`.
+Full schemas are discoverable via `tools/list` or in `skills/daigram-skill/references/cheatsheet.md`.
 
 Viewport group focus can tune framing with `viewportZoomFactor`:
 
@@ -775,7 +775,7 @@ Contributions welcome!
 npm run type-check
 npm run build
 npm run cli -- status      # run the CLI from the local build
-npm run sync:skills        # after editing skills/excalidraw-skill, sync the repo-local agent copy
+npm run sync:skills        # after editing skills/daigram-skill, sync the repo-local agent copy
 ```
 
 Bug reports and pull requests are welcome on [GitHub issues](https://github.com/joshuakosasih/dAIgram/issues). If this project helps you, a ⭐ helps others find it.
