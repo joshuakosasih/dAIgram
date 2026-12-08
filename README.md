@@ -124,7 +124,7 @@ Install the Excalidraw canvas toolkit so you can draw diagrams for me:
 | You are... | Install with | Then |
 |---|---|---|
 | **Modern coding agent** | `npx -y daigram install-skill --dir <skills-root>` | Let the agent choose project/global scope and its skill root |
-| **Claude Code and Codex** | `npx -y daigram install-skill` | Installs to `~/.claude/skills` and `~/.codex/skills`; `--target claude` or `--target codex` for one |
+| **Claude Code and Codex** | `npx -y daigram install-skill` | Installs to `~/.claude/skills` and `~/.codex/skills`; `--target claude` or `--target codex` for one. An older `excalidraw-skill` folder is left as it is: remove it by hand |
 | **MCP client user** (Claude Desktop, Cursor, ...) | Add the npx config below | See [Configure MCP Clients](#configure-mcp-clients) |
 | **CLI user / scripting** | Nothing — `npx -y daigram <command>` | See [CLI Reference](#cli-reference) |
 | **Contributor / from source** | `git clone` + `npm ci` + `npm run build` | See [Quick Start (From Source / Docker)](#quick-start-from-source--docker) |
@@ -260,7 +260,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 | `arrange align\|distribute\|group\|ungroup\|lock\|unlock\|duplicate` | Layout ops (`--ids a,b,c`, `--to left\|horizontal\|...`) |
 | `share` | Encrypted upload → shareable URL (excalidraw.com by default; configurable self-hosted target) |
 | `clear --yes` | Wipe the canvas |
-| `install-skill [--dir <skills-root>]` | Install the portable agent skill |
+| `install-skill [--dir <skills-root>] [--target all\|claude\|codex\|<folder>]` | Install the portable agent skill (default: Claude Code and Codex) |
 
 Labels and arrow bindings use the agent-friendly format everywhere in the CLI: `"text"` on any shape, `"startElementId"`/`"endElementId"` on arrows — normalization is automatic. For a native frame, add a `"type":"frame"` element with a `"name"` and set `"frameId"` on its children.
 

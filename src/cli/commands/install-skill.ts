@@ -31,10 +31,13 @@ const AGENT_ROOTS: Record<string, string[]> = { claude: ['.claude', 'skills'], c
 
 /** `all`, an agent name, several agent names with commas, or a skills folder. */
 function resolveTargets(spec: string): Array<{ root: string; mode: string }> {
+  if (!spec.trim()) throw new CliUsageError('--target needs all, an agent (claude, codex), several separated by commas, or a skills folder');
   const names = spec === 'all' ? Object.keys(AGENT_ROOTS) : spec.split(',');
-  if (names.every(name => name in AGENT_ROOTS)) {
+  const unknown = names.filter(name => !Object.hasOwn(AGENT_ROOTS, name));
+  if (!unknown.length) {
     return [...new Set(names)].map(name => ({ root: path.join(os.homedir(), ...AGENT_ROOTS[name]!), mode: `target:${name}` }));
   }
+  if (spec.includes(',')) throw new CliUsageError(`--target: unknown agent "${unknown[0]}" (use claude, codex or all)`);
   return [{ root: path.resolve(expandHome(spec)), mode: `target:${spec}` }];
 }
 
@@ -88,7 +91,8 @@ export async function installSkill(argv: string[]): Promise<void> {
 
   // Replace, never overlay: stale files from older skill versions must not survive an upgrade.
   // Stage into a sibling temp dir, then swap.
-  const installs = plan.map(({ root, mode, target, existed }) => {
+  const installs: Array<{ mode: string; root: string; target: string; files: number }> = [];
+  for (const { root, mode, target, existed } of plan) {
     fs.mkdirSync(root, { recursive: true });
     const staging = fs.mkdtempSync(path.join(root, `.${SKILL_NAME}-staging-`));
     try {
@@ -100,10 +104,10 @@ export async function installSkill(argv: string[]): Promise<void> {
       fs.renameSync(staging, target);
     } catch (error) {
       fs.rmSync(staging, { recursive: true, force: true });
-      throw error;
+      throw new Error(`${(error as Error).message} (stopped at ${target}; already installed: ${installs.map(i => i.target).join(', ') || 'none'})`);
     }
-    return { mode, root, target, files: countFiles(target) };
-  });
+    installs.push({ mode, root, target, files: countFiles(target) });
+  }
 
   printJson({ success: true, skill: SKILL_NAME, installs });
 }
