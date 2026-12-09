@@ -70,6 +70,7 @@ export async function updateDiagram(args: unknown) {
   const byElement = new Map(all.map(e => [e.id, e]));
   const inScope = new Set(scope ? all.filter(e => e.id === scope.frame.id || e.frameId === scope.frame.id).map(e => e.id) : all.map(e => e.id));
   const canvas = extractDiagram(all.filter(e => inScope.has(e.id)));
+  if (canvas.type === 'sequence') throw new Error('update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools');
   const summary: string[] = [];
   const warnings: string[] = [];
 

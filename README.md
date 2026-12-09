@@ -15,7 +15,7 @@ Core drawing runs locally (Node ≥ 20, AGPL-3.0) — no API keys or accounts. M
 
 ## What makes it different
 
-- **Describe a diagram, don't position it.** `layout_diagram` takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes).
+- **Describe a diagram, don't position it.** `layout_diagram` takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes). Set `type: "sequence"` for a sequence diagram: participants with lifelines and messages that stay attached when a participant moves.
 - **Agents check their own work.** `check_layout` reports labels that do not fit, overlaps, arrows through shapes and clipped frames; `fit_to_text`, `route_arrows` and the bulk tools fix them.
 - **An AI chat on the canvas.** Provider-agnostic, with your own key or the server's model, and it can be confined to a single frame.
 - **Many canvases, frames and comments.** Each canvas has its own address (`/c/<id>`); comments pin to elements, and the agent reads them and resolves them.

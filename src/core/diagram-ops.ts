@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { batchCreateElementsStrict, getElements } from './canvas-client.js';
 import { layoutDiagram } from './diagram-layout.js';
+import { layoutSequence } from './sequence-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
 import { checkLayout } from './layout-check.js';
 import { parseFlowchart } from './mermaid-flowchart.js';
+import { parseSequence } from './mermaid-sequence.js';
 import { frameScope, growFrame, intoFrame } from './frame-ops.js';
 import { prepareElement } from './normalize.js';
 
@@ -13,6 +15,7 @@ const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)
 
 // The layout runs in the server's own process and blocks it while it works: the counts below keep that to about a second.
 export const DiagramArgs = z.object({
+  type: z.enum(['flow', 'sequence']).optional(),
   nodes: z.array(z.object({
     id: NAME,
     label: z.string().max(200).optional(),
@@ -34,14 +37,15 @@ export const DiagramArgs = z.object({
 
 /** Lays a described diagram out and draws it: on a frame (positions relative to it) or to the right of what is there. */
 export async function drawDiagram(args: unknown) {
-  const { x, y, frame: frameRef, ...spec } = DiagramArgs.parse(args);
+  const { x, y, frame: frameRef, type, ...spec } = DiagramArgs.parse(args);
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
-  const laid = await layoutDiagram(spec, new Set(existing.map(e => e.id)));
+  const taken = new Set(existing.map(e => e.id));
+  const laid = type === 'sequence' ? layoutSequence(spec, taken) : await layoutDiagram(spec, taken);
   const right = existing.length ? Math.max(...existing.map(e => e.x + (e.width ?? 0))) + 120 : 0;
   const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
-  // An arrow's position is worked out from its ends.
-  const placed = laid.elements.map(e => (e.type === 'arrow' ? e : { ...e, x: e.x + ox, y: e.y + oy }));
+  // An arrow joined to shapes has its position worked out from its ends; any other element is moved.
+  const placed = laid.elements.map(e => (e.type === 'arrow' && e.startElementId ? e : { ...e, x: e.x + ox, y: e.y + oy }));
   const created = await batchCreateElementsStrict(placed.map(e => prepareElement(scope ? intoFrame(e, scope) : e)));
   const frameGrew = scope ? await growFrame(scope, created) : undefined;
   const made = new Set(created.map(e => e.id));
@@ -76,7 +80,7 @@ const DefinitionArgs = z.object({
 /** What differs between a definition of the diagram and what the canvas shows: missing, extra, changed, reversed. */
 export async function diffAgainstCanvas(args: unknown) {
   const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
-  const parsed = mermaid === undefined ? undefined : parseFlowchart(mermaid);
+  const parsed = mermaid === undefined ? undefined : /^\s*(?:%%.*\n\s*)*sequenceDiagram\b/.test(mermaid) ? parseSequence(mermaid) : parseFlowchart(mermaid);
   const definition = parsed ? { ...parsed, looseStyle: true } : { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
   const canvas = extractDiagram(await canvasElements(frameRef));
   const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];

@@ -31,6 +31,8 @@ export interface ExtractedNode {
 export interface ExtractedEdge { from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string }
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
 export interface ExtractedDiagram {
+  /** A sequence diagram has participants and its edges are messages, in order from the top. */
+  type: 'flow' | 'sequence';
   nodes: ExtractedNode[];
   edges: ExtractedEdge[];
   groups: ExtractedGroup[];
@@ -114,6 +116,15 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (card?.header) nodeOfElement.set(card.header.id, node.id);
   }
 
+  // A message lands on a port, a small shape on its participant's lifeline: the port stands for the participant it is grouped with.
+  const byElement = new Map(elements.map(e => [e.id, e]));
+  const participants = nodes.filter(node => node.kind === 'participant');
+  for (const port of elements.filter(e => intentOf(e).part === 'port')) {
+    const lane = port.groupIds?.[0];
+    const owner = lane && participants.find(node => byElement.get(node.element)?.groupIds?.includes(lane));
+    if (owner) nodeOfElement.set(port.id, owner.id);
+  }
+
   const edges: ExtractedEdge[] = [];
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
@@ -135,7 +146,8 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     });
   }
 
-  const byElement = new Map(elements.map(e => [e.id, e]));
+  const sequence = participants.length > 0;
+  if (sequence) edges.sort((a, b) => byElement.get(a.element)!.y - byElement.get(b.element)!.y);
   const groups: ExtractedGroup[] = zones.map(zone => {
     const id = intentOf(zone).group!;
     const members = nodes.filter(node => holds(zone, byElement.get(node.element)!)).map(node => node.id);
@@ -146,13 +158,14 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const values = nodes.map(node => pick(byElement.get(node.element)!));
     return values.length ? Math.max(...values) - Math.min(...values) : 0;
   };
-  return { nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
+  return { type: sequence ? 'sequence' : 'flow', nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
 }
 
 const quote = (text: string): string => `"${text.replace(/"/g, '#quot;').replace(/\n/g, '<br/>')}"`;
 
 /** The Intent as a Mermaid flowchart, to read or to keep next to the code. Kinds with no Mermaid shape are drawn as boxes. */
 export function toMermaid(diagram: ExtractedDiagram): string {
+  if (diagram.type === 'sequence') return toMermaidSequence(diagram);
   const ids = new Map<string, string>();
   const used = new Set<string>();
   for (const node of diagram.nodes) {
@@ -184,6 +197,13 @@ export function toMermaid(diagram: ExtractedDiagram): string {
     const arrow = edge.both ? '<-->' : edge.style ? '-.->' : '-->';
     lines.push(`  ${ids.get(edge.from)} ${arrow}${edge.label ? `|${quote(edge.label)}|` : ''} ${ids.get(edge.to)}`);
   }
+  return lines.join('\n');
+}
+
+function toMermaidSequence(diagram: ExtractedDiagram): string {
+  const ids = new Map(diagram.nodes.map(node => [node.id, node.id.replace(/[^A-Za-z0-9_]/g, '_')]));
+  const lines = ['sequenceDiagram', ...diagram.nodes.map(node => `  participant ${ids.get(node.id)} as ${node.label.replace(/\n/g, '<br/>') || node.id}`)];
+  for (const edge of diagram.edges) lines.push(`  ${ids.get(edge.from)}${edge.style ? '-->>' : '->>'}${ids.get(edge.to)}: ${edge.label ?? ''}`.trimEnd());
   return lines.join('\n');
 }
 
