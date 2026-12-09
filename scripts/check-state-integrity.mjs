@@ -3,11 +3,12 @@
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
 const serverPath = join(repoRoot, 'dist', 'server.js');
-const port = Number(process.env.PORT || 34000 + Math.floor(Math.random() * 1000));
+const port = Number(process.env.PORT || await freePort());
 const baseUrl = `http://127.0.0.1:${port}`;
 
 process.env.EXPRESS_SERVER_URL = baseUrl;
@@ -31,7 +32,7 @@ function json(value) {
 }
 
 async function waitForHealth(child, getOutput) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`Canvas server exited before health check.\n${getOutput()}`);

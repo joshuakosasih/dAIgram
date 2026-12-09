@@ -5,12 +5,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import assert from 'node:assert/strict';
+import { freePort } from './lib/free-port.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
 const serverPath = join(repoRoot, 'dist', 'server.js');
 const cliPath = join(repoRoot, 'dist', 'bin.js');
-const port = 33456;
+const port = await freePort();
 
 const server = spawn(process.execPath, [serverPath], {
   cwd: repoRoot,
@@ -31,7 +32,7 @@ const cleanup = () => {
 process.on('exit', cleanup);
 
 // Wait for server health
-const deadline = Date.now() + 5000;
+const deadline = Date.now() + 20000;
 let healthy = false;
 while (Date.now() < deadline) {
   try {
