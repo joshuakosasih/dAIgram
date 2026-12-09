@@ -79,12 +79,11 @@ test('a pin stays on its element when the canvas is zoomed and scrolled', async 
   await page.mouse.wheel(0, 120);
   await expect.poll(async () => { const b = await paintedBox(page, BLUE); return Math.round(b.right - b.left) }).not.toBe(Math.round(box.right - box.left));
 
-  const moved = await paintedBox(page, BLUE);
-  const at = await center(pin(page, 1));
-  expect(at.x).toBeGreaterThan(moved.left);
-  expect(at.x).toBeLessThan(moved.right);
-  expect(at.y).toBeGreaterThan(moved.top);
-  expect(at.y).toBeLessThan(moved.bottom);
+  await expect.poll(async () => {
+    const moved = await paintedBox(page, BLUE);
+    const at = await center(pin(page, 1));
+    return at.x > moved.left && at.x < moved.right && at.y > moved.top && at.y < moved.bottom;
+  }).toBe(true);
 });
 
 test('Shift+right-click keeps the Excalidraw menu and adds no comment', async ({ page, request }) => {
