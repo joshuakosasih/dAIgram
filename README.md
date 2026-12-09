@@ -112,7 +112,7 @@ Install the Excalidraw canvas toolkit so you can draw diagrams for me:
 
 1. Choose the right skill directory for this agent and scope (project or global).
 2. Run: npx -y daigram install-skill --dir <that-skills-directory>
-3. Read the installed excalidraw-skill/SKILL.md so you know the drawing workflow.
+3. Read the installed daigram-skill/SKILL.md so you know the drawing workflow.
 4. Start the canvas with: npx -y daigram start
    then tell me I can open http://127.0.0.1:3000 to watch you draw (optional).
 5. Draw a small test diagram — two labeled boxes connected by an arrow — take a
@@ -124,8 +124,7 @@ Install the Excalidraw canvas toolkit so you can draw diagrams for me:
 | You are... | Install with | Then |
 |---|---|---|
 | **Modern coding agent** | `npx -y daigram install-skill --dir <skills-root>` | Let the agent choose project/global scope and its skill root |
-| **Claude Code shortcut** | `npx -y daigram install-skill` | Installs to `~/.claude/skills` for backward compatibility |
-| **Codex shortcut** | `npx -y daigram install-skill --target codex` | Installs to `~/.codex/skills` for backward compatibility |
+| **Claude Code and Codex** | `npx -y daigram install-skill` | Installs to `~/.claude/skills` and `~/.codex/skills`; `--target claude` or `--target codex` for one. An older `excalidraw-skill` folder is left as it is: remove it by hand |
 | **MCP client user** (Claude Desktop, Cursor, ...) | Add the npx config below | See [Configure MCP Clients](#configure-mcp-clients) |
 | **CLI user / scripting** | Nothing — `npx -y daigram <command>` | See [CLI Reference](#cli-reference) |
 | **Contributor / from source** | `git clone` + `npm ci` + `npm run build` | See [Quick Start (From Source / Docker)](#quick-start-from-source--docker) |
@@ -218,13 +217,13 @@ The canvas server also exposes it over HTTP, for a chat UI or another client: `G
 
 ## Agent Skill
 
-The skill at `skills/excalidraw-skill/` teaches agents the full workflow — layout planning, the screenshot-verify-fix quality loop, arrow routing, anti-patterns, snapshots, and file I/O. It works through the CLI (preferred, zero setup), MCP tools (if configured), or raw REST — in that order.
+The skill at `skills/daigram-skill/` teaches agents the full workflow — layout planning, the screenshot-verify-fix quality loop, arrow routing, anti-patterns, snapshots, and file I/O. It works through the CLI (preferred, zero setup), MCP tools (if configured), or raw REST — in that order.
 
 ```bash
 npx -y daigram install-skill --dir <skills-root>
 ```
 
-The command copies the bundled `excalidraw-skill/` directory into `<skills-root>/excalidraw-skill`. Let your agent choose whether that root should be project-level or global. Re-running `install-skill` upgrades in place — it replaces the target directory, so files removed upstream don't linger.
+The command copies the bundled `daigram-skill/` directory into `<skills-root>/daigram-skill`. Let your agent choose whether that root should be project-level or global. Re-running `install-skill` upgrades in place — it replaces the target directory, so files removed upstream don't linger.
 
 Where the skill shines:
 
@@ -261,7 +260,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 | `arrange align\|distribute\|group\|ungroup\|lock\|unlock\|duplicate` | Layout ops (`--ids a,b,c`, `--to left\|horizontal\|...`) |
 | `share` | Encrypted upload → shareable URL (excalidraw.com by default; configurable self-hosted target) |
 | `clear --yes` | Wipe the canvas |
-| `install-skill [--dir <skills-root>]` | Install the portable agent skill |
+| `install-skill [--dir <skills-root>] [--target all\|claude\|codex\|<folder>]` | Install the portable agent skill (default: Claude Code and Codex) |
 
 Labels and arrow bindings use the agent-friendly format everywhere in the CLI: `"text"` on any shape, `"startElementId"`/`"endElementId"` on arrows — normalization is automatic. For a native frame, add a `"type":"frame"` element with a `"name"` and set `"frameId"` on its children.
 
@@ -336,7 +335,7 @@ Then configure the local MCP process against the local end of the tunnel. The UR
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"],
       "env": {
@@ -388,7 +387,7 @@ Config location:
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"]
     }
@@ -400,7 +399,7 @@ Config location:
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "node",
       "args": ["/absolute/path/to/daigram/dist/index.js"],
       "env": {
@@ -416,7 +415,7 @@ Config location:
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "docker",
       "args": [
         "run", "-i", "--rm",
@@ -435,14 +434,14 @@ Config location:
 
 **npx (recommended)**
 ```bash
-claude mcp add excalidraw --scope user -- npx -y daigram
+claude mcp add daigram --scope user -- npx -y daigram
 ```
 
 > Tip: for coding agents, the skill + CLI often beats MCP config entirely — let the agent pick its skill root, then run `npx -y daigram install-skill --dir <skills-root>`.
 
 **Local (node)** - User-level (available across all projects):
 ```bash
-claude mcp add excalidraw --scope user \
+claude mcp add daigram --scope user \
   -e EXPRESS_SERVER_URL=http://127.0.0.1:3000 \
   -e ENABLE_CANVAS_SYNC=true \
   -- node /absolute/path/to/daigram/dist/index.js
@@ -450,7 +449,7 @@ claude mcp add excalidraw --scope user \
 
 **Docker**
 ```bash
-claude mcp add excalidraw --scope user \
+claude mcp add daigram --scope user \
   -- docker run -i --rm \
   -e EXPRESS_SERVER_URL=http://host.docker.internal:3000 \
   -e ENABLE_CANVAS_SYNC=true \
@@ -473,7 +472,7 @@ Config location: `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"]
     }
@@ -485,7 +484,7 @@ Config location: `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "docker",
       "args": [
         "run", "-i", "--rm",
@@ -504,12 +503,12 @@ Config location: `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json
 
 **npx (recommended)**
 ```bash
-codex mcp add excalidraw -- npx -y daigram
+codex mcp add daigram -- npx -y daigram
 ```
 
 **Docker**
 ```bash
-codex mcp add excalidraw \
+codex mcp add daigram \
   -- docker run -i --rm \
   -e EXPRESS_SERVER_URL=http://host.docker.internal:3000 \
   -e ENABLE_CANVAS_SYNC=true \
@@ -532,7 +531,7 @@ Config location: `~/.config/opencode/opencode.json` or project-level `opencode.j
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "excalidraw": {
+    "daigram": {
       "type": "local",
       "command": ["npx", "-y", "daigram"],
       "enabled": true
@@ -550,7 +549,7 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"]
     }
@@ -584,7 +583,7 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 
 MCP file paths must stay inside `EXCALIDRAW_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O.
 
-Full schemas are discoverable via `tools/list` or in `skills/excalidraw-skill/references/cheatsheet.md`.
+Full schemas are discoverable via `tools/list` or in `skills/daigram-skill/references/cheatsheet.md`.
 
 Viewport group focus can tune framing with `viewportZoomFactor`:
 
@@ -775,7 +774,7 @@ Contributions welcome!
 npm run type-check
 npm run build
 npm run cli -- status      # run the CLI from the local build
-npm run sync:skills        # after editing skills/excalidraw-skill, sync the repo-local agent copy
+npm run sync:skills        # after editing skills/daigram-skill, sync the repo-local agent copy
 ```
 
 Bug reports and pull requests are welcome on [GitHub issues](https://github.com/joshuakosasih/dAIgram/issues). If this project helps you, a ⭐ helps others find it.

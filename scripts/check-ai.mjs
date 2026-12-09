@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mockModel } from './lib/mock-model.mjs';
-import net from 'node:net';
+import { freePort } from './lib/free-port.mjs';
 
 const failures = [];
 async function check(name, fn) {
@@ -13,7 +13,6 @@ async function check(name, fn) {
   catch (error) { failures.push(name); process.stdout.write(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 14).join('\n     ') ?? error.message}\n`); }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const freePort = () => new Promise(resolve => { const p = net.createServer().listen(0, '127.0.0.1', () => { const n = p.address().port; p.close(() => resolve(n)); }); });
 
 const port = await freePort();
 const canvas = spawn(process.execPath, ['dist/server.js'], { env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(port), LOG_LEVEL: 'error' }, stdio: 'ignore' });

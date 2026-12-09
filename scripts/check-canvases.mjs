@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { freePort } from './lib/free-port.mjs';
 
 const serverPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'server.js');
-const dataDir = mkdtempSync(join(tmpdir(), 'jdraw-canvases-'));
+const dataDir = mkdtempSync(join(tmpdir(), 'daigram-canvases-'));
 
 let failed = 0;
 async function check(name, fn) {
@@ -23,13 +24,13 @@ async function check(name, fn) {
 }
 
 async function start(env = {}) {
-  const port = 36000 + Math.floor(Math.random() * 3000);
+  const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const child = spawn('node', [serverPath], {
     env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ENABLE_CANVAS_SYNC: 'true', ...env },
     stdio: 'ignore',
   });
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + 20000;
   for (;;) {
     try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
     if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');

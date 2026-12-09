@@ -51,7 +51,7 @@ const COMMANDS: Record<string, Command> = {
   check: { handler: check, summary: 'Report what makes the diagram hard to read: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes', usage: 'check [--frame <name|id>]' },
   share: { handler: scene.share, summary: 'Export to a shareable excalidraw.com URL', usage: 'share' },
   clear: { handler: scene.clear, summary: 'Clear the whole canvas', usage: 'clear --yes' },
-  'install-skill': { handler: installSkill, summary: 'Install the bundled agent skill', usage: 'install-skill [--dir <skills-root>] [--target claude|codex|<skills-root>] [--print-source]' }
+  'install-skill': { handler: installSkill, summary: 'Install the bundled agent skill', usage: 'install-skill [--dir <skills-root>] [--target all|claude|codex|<skills-root>] [--print-source]  (default: all = Claude Code and Codex; prefix a folder named like an agent with ./)' }
 };
 
 function printHelp(): void {

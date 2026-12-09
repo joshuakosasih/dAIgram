@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFlowchart } from '../dist/core/mermaid-flowchart.js';
 import { toMermaid } from '../dist/core/diagram-extract.js';
+import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
 async function check(name, fn) {
@@ -80,7 +81,7 @@ await check('the reader leaves a missing label unset, accepts a space before |la
 
 // ---- through the server ----
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const port = 36000 + Math.floor(Math.random() * 3000);
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' };
 const child = spawn('node', [join(root, 'dist', 'server.js')], { env, stdio: 'ignore' });
@@ -111,7 +112,7 @@ const flow = {
 };
 
 try {
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + 20000;
   for (;;) {
     try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
     if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');

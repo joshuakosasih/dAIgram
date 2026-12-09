@@ -27,7 +27,7 @@ const MAX_HISTORY_TURNS = 40
 const MAX_HISTORY_CHARS = 40000
 
 // A reload would otherwise drop the chat. It is a per-viewer convenience, so storage may be unavailable and is only ever best-effort.
-const chatKey = (canvasId: string): string => `jdraw-ai-chat:${canvasId}`
+const chatKey = (canvasId: string): string => `daigram-ai-chat:${canvasId}`
 const CHAT_TTL_MS = 12 * 60 * 60 * 1000
 const MAX_STORED_ITEMS = 200
 
