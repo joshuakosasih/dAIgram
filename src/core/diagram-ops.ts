@@ -5,7 +5,7 @@ import { layoutSequence } from './sequence-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
 import { checkLayout } from './layout-check.js';
 import { parseFlowchart } from './mermaid-flowchart.js';
-import { parseSequence } from './mermaid-sequence.js';
+import { isSequence, parseSequence } from './mermaid-sequence.js';
 import { frameScope, growFrame, intoFrame } from './frame-ops.js';
 import { prepareElement } from './normalize.js';
 
@@ -80,7 +80,7 @@ const DefinitionArgs = z.object({
 /** What differs between a definition of the diagram and what the canvas shows: missing, extra, changed, reversed. */
 export async function diffAgainstCanvas(args: unknown) {
   const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
-  const parsed = mermaid === undefined ? undefined : /^\s*(?:---[\s\S]*?\n---\s*\n\s*)?(?:%%.*\n\s*)*sequenceDiagram\b/.test(mermaid) ? parseSequence(mermaid) : parseFlowchart(mermaid);
+  const parsed = mermaid === undefined ? undefined : isSequence(mermaid) ? parseSequence(mermaid) : parseFlowchart(mermaid);
   const definition = parsed ? { ...parsed, looseStyle: true } : { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
   const canvas = extractDiagram(await canvasElements(frameRef));
   const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];

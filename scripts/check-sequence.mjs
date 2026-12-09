@@ -95,6 +95,7 @@ try {
     assert.deepEqual(extracted.nodes.map(n => [n.id, n.label, n.kind]), [['client', 'Client', 'participant'], ['api', 'API Gateway', 'participant'], ['db', 'Database', 'participant']]);
     assert.deepEqual(extracted.edges.map(e => [e.from, e.to, e.label, e.style]), [['client', 'api', 'POST /orders', undefined], ['api', 'db', 'insert order', undefined], ['db', 'api', 'ok', 'dashed'], ['api', 'client', '201 Created', 'dashed']]);
     assert.deepEqual(extracted.warnings, []);
+    await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'cache' }] } }), /sequence diagrams/);
     const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
     assert.match(mermaid, /^sequenceDiagram\n {2}participant client as Client/);
     const read = parseSequence(mermaid);
@@ -126,12 +127,15 @@ try {
     assert.equal((await tool('extract_diagram', {})).edges.length, 2);
   });
 
-  await check('messages are still read when a lane is ungrouped, and a flowchart beside a sequence diagram stays a flowchart', async () => {
+  await check('messages are still read when a lane is ungrouped', async () => {
     await clear();
     await tool('layout_diagram', orders);
     const ungrouped = (await scene()).map(e => ({ ...e, groupIds: [] }));
     await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: ungrouped }) });
     assert.equal((await tool('extract_diagram', {})).edges.length, 4);
+  });
+
+  await check('a flowchart beside a sequence diagram stays a flowchart, and update_diagram will not touch a participant', async () => {
     await clear();
     await tool('layout_diagram', orders);
     await tool('layout_diagram', { nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], idPrefix: 'f-' });
@@ -141,12 +145,6 @@ try {
     assert.equal((await tool('update_diagram', { dryRun: true, change: { nodes: [{ node: 'A', label: 'Alpha' }] } })).dryRun, true);
     await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['client'] } }), /sequence diagrams/);
     await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'api', to: 'A' }] } }), /sequence diagrams/);
-  });
-
-  await check('update_diagram says that a sequence diagram is not changed this way', async () => {
-    await clear();
-    await tool('layout_diagram', orders);
-    await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'cache' }] } }), /sequence diagrams/);
   });
 } finally {
   child.kill('SIGTERM');
