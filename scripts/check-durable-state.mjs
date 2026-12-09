@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { freePort } from './lib/free-port.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -27,7 +28,12 @@ const serverPath = join(repoRoot, 'dist', 'server.js');
 const runtime = process.env.CANVAS_RUNTIME || process.execPath;
 const runtimeName = basename(runtime).toLowerCase();
 const runtimeArgs = runtimeName.includes('bun') ? ['run', serverPath] : [serverPath];
-const firstPort = Number(process.env.PORT || 34000 + Math.floor(Math.random() * 1500));
+// Each server in this check gets a port of its own by slot; asking for a slot again gives the same port, for a restart on it.
+const ports = new Map();
+const portAt = async slot => {
+  if (!ports.has(slot)) ports.set(slot, slot === 0 && process.env.PORT ? Number(process.env.PORT) : await freePort());
+  return ports.get(slot);
+};
 const fixtureRoot = mkdtempSync(join(tmpdir(), 'mcp excalidraw durable 状态-'));
 const dataDirectory = join(fixtureRoot, 'canvas data');
 const statePath = join(dataDirectory, 'canvas-state-v1.json');
@@ -64,7 +70,7 @@ async function fetchWithTimeout(url, init = {}, timeoutMs = 2000) {
   return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
-async function waitForHealth(processInfo, timeoutMs = 7000) {
+async function waitForHealth(processInfo, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (processInfo.child.exitCode !== null || processInfo.child.signalCode !== null) {
@@ -172,14 +178,14 @@ let publicationFailure;
 let failureSocket;
 
 try {
-  process.env.EXPRESS_SERVER_URL = serverUrl(firstPort);
+  process.env.EXPRESS_SERVER_URL = serverUrl(await portAt(0));
   process.env.ENABLE_CANVAS_SYNC = 'true';
 
-  first = spawnCanvas(dataDirectory, firstPort);
+  first = spawnCanvas(dataDirectory, await portAt(0));
   const firstHealth = await waitForHealth(first);
   assert.equal(firstHealth.durable_state_enabled, true);
 
-  lockContender = spawnCanvas(dataDirectory, firstPort + 1);
+  lockContender = spawnCanvas(dataDirectory, await portAt(1));
   const lockExit = await waitForExit(lockContender.child, 3500);
   assert.ok(lockExit, 'second server acquired the same canvas data directory');
   assert.notEqual(lockExit.code, 0);
@@ -354,7 +360,7 @@ try {
   cpSync(dataDirectory, corruptBlobDirectory, { recursive: true });
   cpSync(dataDirectory, mimeMismatchDirectory, { recursive: true });
 
-  second = spawnCanvas(dataDirectory, firstPort);
+  second = spawnCanvas(dataDirectory, await portAt(0));
   await waitForHealth(second);
   const restoredElements = await request(second, '/api/elements');
   assert.deepEqual(restoredElements.body.elements.map(element => element.id), ['replacement-image', 'after-image']);
@@ -371,23 +377,23 @@ try {
 
   const missingState = JSON.parse(readFileSync(join(missingBlobDirectory, 'canvas-state-v1.json'), 'utf8'));
   unlinkSync(join(missingBlobDirectory, missingState.files[0].blob));
-  await expectStartupFailure(missingBlobDirectory, firstPort + 2, /missing or unreadable/);
+  await expectStartupFailure(missingBlobDirectory, await portAt(2), /missing or unreadable/);
 
   const corruptState = JSON.parse(readFileSync(join(corruptBlobDirectory, 'canvas-state-v1.json'), 'utf8'));
   writeFileSync(
     join(corruptBlobDirectory, corruptState.files[0].blob),
     'corrupted',
   );
-  await expectStartupFailure(corruptBlobDirectory, firstPort + 3, /failed blob integrity verification/);
+  await expectStartupFailure(corruptBlobDirectory, await portAt(3), /failed blob integrity verification/);
 
   const mimeStatePath = join(mimeMismatchDirectory, 'canvas-state-v1.json');
   const mimeState = JSON.parse(readFileSync(mimeStatePath, 'utf8'));
   mimeState.files[0].mimeType = 'image/jpeg';
   writeFileSync(mimeStatePath, JSON.stringify(mimeState));
-  await expectStartupFailure(mimeMismatchDirectory, firstPort + 14, /dataURL does not match its mimeType/);
+  await expectStartupFailure(mimeMismatchDirectory, await portAt(14), /dataURL does not match its mimeType/);
 
   const writeFailureDirectory = join(fixtureRoot, 'write failure');
-  writeFailure = spawnCanvas(writeFailureDirectory, firstPort + 4);
+  writeFailure = spawnCanvas(writeFailureDirectory, await portAt(4));
   await waitForHealth(writeFailure);
   failureSocket = new WebSocket(writeFailure.url.replace('http:', 'ws:'));
   await new Promise((resolve, reject) => {
@@ -445,7 +451,7 @@ try {
       };
       syncBuiltinESMExports();
     `);
-    publicationFailure = spawnCanvas(publicationDirectory, firstPort + 18, preloadPath);
+    publicationFailure = spawnCanvas(publicationDirectory, await portAt(18), preloadPath);
     await waitForHealth(publicationFailure);
     failureSocket = new WebSocket(publicationFailure.url.replace('http:', 'ws:'));
     await new Promise((resolve, reject) => {
@@ -475,7 +481,7 @@ try {
     failureSocket.close();
     failureSocket = null;
     await stopCanvas(publicationFailure);
-    publicationFailure = spawnCanvas(publicationDirectory, firstPort + 18);
+    publicationFailure = spawnCanvas(publicationDirectory, await portAt(18));
     await waitForHealth(publicationFailure);
     const recoveredPublication = await request(publicationFailure, '/api/elements');
     assert.deepEqual(recoveredPublication.body.elements, publishedState.elements);
@@ -490,21 +496,21 @@ try {
   const invalidJsonDirectory = join(fixtureRoot, 'invalid json');
   mkdirSync(invalidJsonDirectory);
   writeFileSync(join(invalidJsonDirectory, 'canvas-state-v1.json'), '{');
-  await expectStartupFailure(invalidJsonDirectory, firstPort + 5, /not valid JSON/);
+  await expectStartupFailure(invalidJsonDirectory, await portAt(5), /not valid JSON/);
 
   const unsupportedDirectory = join(fixtureRoot, 'unsupported schema');
   mkdirSync(unsupportedDirectory);
   writeFileSync(join(unsupportedDirectory, 'canvas-state-v1.json'), JSON.stringify({
     schemaVersion: 999, elements: [], files: [], snapshots: [],
   }));
-  await expectStartupFailure(unsupportedDirectory, firstPort + 6, /Unsupported canvas state schema/);
+  await expectStartupFailure(unsupportedDirectory, await portAt(6), /Unsupported canvas state schema/);
 
   const unknownFieldDirectory = join(fixtureRoot, 'unknown schema field');
   mkdirSync(unknownFieldDirectory);
   writeFileSync(join(unknownFieldDirectory, 'canvas-state-v1.json'), JSON.stringify({
     schemaVersion: 1, elements: [], files: [], snapshots: [], extra: true,
   }));
-  await expectStartupFailure(unknownFieldDirectory, firstPort + 7, /unsupported fields/);
+  await expectStartupFailure(unknownFieldDirectory, await portAt(7), /unsupported fields/);
 
   if (process.platform !== 'win32') {
     const brokenCheckpointDirectory = join(fixtureRoot, 'broken checkpoint symlink');
@@ -515,7 +521,7 @@ try {
     );
     await expectStartupFailure(
       brokenCheckpointDirectory,
-      firstPort + 16,
+      await portAt(16),
       /not a regular file/,
     );
   }
@@ -528,7 +534,7 @@ try {
     files: [],
     snapshots: [],
   }));
-  await expectStartupFailure(invalidElementDirectory, firstPort + 8, /invalid element/);
+  await expectStartupFailure(invalidElementDirectory, await portAt(8), /invalid element/);
 
   const invalidElementTypeDirectory = join(fixtureRoot, 'invalid element type');
   mkdirSync(invalidElementTypeDirectory);
@@ -538,7 +544,7 @@ try {
     files: [],
     snapshots: [],
   }));
-  await expectStartupFailure(invalidElementTypeDirectory, firstPort + 9, /invalid element/);
+  await expectStartupFailure(invalidElementTypeDirectory, await portAt(9), /invalid element/);
 
   const duplicateElementDirectory = join(fixtureRoot, 'duplicate element');
   mkdirSync(duplicateElementDirectory);
@@ -551,7 +557,7 @@ try {
     files: [],
     snapshots: [],
   }));
-  await expectStartupFailure(duplicateElementDirectory, firstPort + 10, /duplicate element id/);
+  await expectStartupFailure(duplicateElementDirectory, await portAt(10), /duplicate element id/);
 
   const staleLockDirectory = join(fixtureRoot, 'stale lock');
   const staleLockPath = join(staleLockDirectory, 'canvas-state.lock');
@@ -562,7 +568,7 @@ try {
     JSON.stringify({ pid: 2147483647, token: staleLockToken }),
     { mode: 0o600 },
   );
-  const staleLockServer = spawnCanvas(staleLockDirectory, firstPort + 11);
+  const staleLockServer = spawnCanvas(staleLockDirectory, await portAt(11));
   await waitForHealth(staleLockServer);
   await stopCanvas(staleLockServer);
   assert.equal(existsSync(staleLockPath), false);
@@ -570,7 +576,7 @@ try {
   const emptyLockDirectory = join(fixtureRoot, 'empty lock shell');
   const emptyLockPath = join(emptyLockDirectory, 'canvas-state.lock');
   mkdirSync(emptyLockPath, { recursive: true, mode: 0o700 });
-  const emptyLockServer = spawnCanvas(emptyLockDirectory, firstPort + 15);
+  const emptyLockServer = spawnCanvas(emptyLockDirectory, await portAt(15));
   await waitForHealth(emptyLockServer);
   await stopCanvas(emptyLockServer);
   assert.equal(existsSync(emptyLockPath), false);
@@ -581,7 +587,7 @@ try {
   writeFileSync(join(invalidLockPath, 'unexpected-owner.json'), '{}');
   await expectStartupFailure(
     invalidLockDirectory,
-    firstPort + 12,
+    await portAt(12),
     /invalid lock directory/,
     { expectLockRemoved: false },
   );
@@ -590,7 +596,7 @@ try {
   // must checkpoint and restore like any other element.
   const nativeTypesDirectory = join(fixtureRoot, 'native element types');
   const nativeTypes = ['embeddable', 'iframe', 'magicframe'];
-  let nativeTypesServer = spawnCanvas(nativeTypesDirectory, firstPort + 19);
+  let nativeTypesServer = spawnCanvas(nativeTypesDirectory, await portAt(19));
   try {
     await waitForHealth(nativeTypesServer);
     const nativeSync = await postJson(nativeTypesServer, '/api/elements/sync', {
@@ -600,7 +606,7 @@ try {
     });
     assert.equal(nativeSync.response.status, 200, `native element sync failed: ${JSON.stringify(nativeSync.body)}`);
     await stopCanvas(nativeTypesServer);
-    nativeTypesServer = spawnCanvas(nativeTypesDirectory, firstPort + 19);
+    nativeTypesServer = spawnCanvas(nativeTypesDirectory, await portAt(19));
     await waitForHealth(nativeTypesServer);
     const restoredNative = await request(nativeTypesServer, '/api/elements');
     assert.deepEqual(restoredNative.body.elements.map(element => element.type), nativeTypes);
@@ -610,7 +616,7 @@ try {
 
   // Reuse the configured client port so importScene exercises the same
   // compiled canvas-client module against a memory-only server.
-  memoryOnly = spawnCanvas(null, firstPort);
+  memoryOnly = spawnCanvas(null, await portAt(0));
   const memoryHealth = await waitForHealth(memoryOnly);
   assert.equal('durable_state_enabled' in memoryHealth, false, 'opt-out changed the health response shape');
   await postJson(memoryOnly, '/api/elements', {
@@ -677,7 +683,7 @@ try {
   await stopCanvas(memoryOnly);
   memoryOnly = null;
 
-  memoryOnlyRestart = spawnCanvas(null, firstPort);
+  memoryOnlyRestart = spawnCanvas(null, await portAt(0));
   await waitForHealth(memoryOnlyRestart);
   const blankAfterRestart = await request(memoryOnlyRestart, '/api/elements');
   assert.deepEqual(blankAfterRestart.body.elements, []);

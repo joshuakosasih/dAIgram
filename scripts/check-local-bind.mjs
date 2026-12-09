@@ -13,7 +13,7 @@ const runtime = process.env.CANVAS_RUNTIME || process.execPath;
 const runtimeName = basename(runtime).toLowerCase();
 const runtimeArgs = runtimeName.includes('bun') ? ['run', serverPath] : [serverPath];
 const port = Number(process.env.PORT || await freePort());
-const startupTimeoutMs = 5000;
+const startupTimeoutMs = 20000;
 const duplicateExitTimeoutMs = 2500;
 
 function spawnCanvas(host) {

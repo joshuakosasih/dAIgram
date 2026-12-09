@@ -42,6 +42,7 @@ while (Date.now() < deadline) {
       break;
     }
   } catch {}
+  if (server.exitCode !== null) break;
   await new Promise(r => setTimeout(r, 100));
 }
 assert(healthy, 'Server failed to start in time');
