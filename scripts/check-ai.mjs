@@ -23,7 +23,7 @@ const live = async () => (await (await fetch(`${base}/api/elements`)).json()).el
 
 const KEY = 'sk-test-secret-123';
 const cli = (args, env) => new Promise(resolve => {
-  const child = spawn(process.execPath, ['dist/bin.js', ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: base, EXCALIDRAW_NO_AUTOSTART: '1', ...env } });
+  const child = spawn(process.execPath, ['dist/bin.js', ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: base, DAIGRAM_NO_AUTOSTART: '1', ...env } });
   let stdout = ''; let stderr = '';
   child.stdout.on('data', d => { stdout += d; });
   child.stderr.on('data', d => { stderr += d; });

@@ -62,7 +62,7 @@ const tool = async (name, args) => {
 const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
 const clear = () => fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
 const cli = (...args) => {
-  const run = spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+  const run = spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   return JSON.parse(run.stdout);
 };

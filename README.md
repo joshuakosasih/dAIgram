@@ -70,7 +70,7 @@ Under the hood there are two processes, one product:
 - **Canvas server**: Excalidraw web UI + REST API + WebSocket real-time sync (default `http://127.0.0.1:3000`)
 - **A thin front-end of your choice**: the CLI, the MCP stdio server, or raw HTTP — all drive the same canvas
 
-The canvas server starts itself: canvas-driving CLI commands (and the MCP server on launch) auto-spawn it if nothing is listening. `status` only inspects the current server state. Set `EXCALIDRAW_NO_AUTOSTART=1` to opt out.
+The canvas server starts itself: canvas-driving CLI commands (and the MCP server on launch) auto-spawn it if nothing is listening. `status` only inspects the current server state. Set `DAIGRAM_NO_AUTOSTART=1` to opt out.
 
 ## How We Differ from the Official Excalidraw MCP
 
@@ -186,7 +186,7 @@ Right-click the canvas to leave a comment on that point, or on the element under
 
 The agent works through `daigram comment list --open`, which gives each thread with the element it is on, then `comment resolve <id>... --note "<what changed>"`. It can also `add` a question and `reply`. Resolving several at once is one call.
 
-Comments sit beside the scene: not in exports, snapshots or undo, and Clear Canvas leaves them. They persist with `EXCALIDRAW_DATA_DIR`. REST is `/api/comments`, and the MCP tools above do the same as the CLI (except `delete`, which stays in the UI and CLI); touch devices cannot add one from the canvas.
+Comments sit beside the scene: not in exports, snapshots or undo, and Clear Canvas leaves them. They persist with `DAIGRAM_DATA_DIR`. REST is `/api/comments`, and the MCP tools above do the same as the CLI (except `delete`, which stays in the UI and CLI); touch devices cannot add one from the canvas.
 
 ## On a phone
 
@@ -194,7 +194,7 @@ Below 700 px wide the header is one slim row (☰ canvases, connection dot, Edit
 
 ## Multiple canvases
 
-One server holds several canvases, each with its own scene, comments, snapshots and tabs. The page for a canvas is `/c/<id>`, its API is `/c/<id>/api/...` and its WebSocket is `/c/<id>`; without the prefix you get the canvas `main`. `GET /api/canvases` lists them, `POST /api/canvases {name}` creates one (the id is a slug of the name), `PUT /api/canvases/<id> {name}` renames, `POST /api/canvases/<id>/duplicate {name?}` copies the scene and comments (not snapshots), and `DELETE /api/canvases/<id>` removes one. A removed canvas is moved to `canvases/.trash/` in the data directory, not deleted; `main` cannot be removed. With `EXCALIDRAW_DATA_DIR`, `main` stays in the directory itself and the others sit in `canvases/<id>/`. In the page, **Canvases** in the header opens a side panel to switch (without reloading the page; Back and Forward work), create, rename, duplicate and delete canvases. The CLI and the MCP server work on one canvas at a time: `--canvas <id>` or `CANVAS_ID`. A host in front of the server can answer `GET /api/nav` with `{links:[{label,href}]}` (site-relative links); the header shows them next to the title. The server itself returns none.
+One server holds several canvases, each with its own scene, comments, snapshots and tabs. The page for a canvas is `/c/<id>`, its API is `/c/<id>/api/...` and its WebSocket is `/c/<id>`; without the prefix you get the canvas `main`. `GET /api/canvases` lists them, `POST /api/canvases {name}` creates one (the id is a slug of the name), `PUT /api/canvases/<id> {name}` renames, `POST /api/canvases/<id>/duplicate {name?}` copies the scene and comments (not snapshots), and `DELETE /api/canvases/<id>` removes one. A removed canvas is moved to `canvases/.trash/` in the data directory, not deleted; `main` cannot be removed. With `DAIGRAM_DATA_DIR`, `main` stays in the directory itself and the others sit in `canvases/<id>/`. In the page, **Canvases** in the header opens a side panel to switch (without reloading the page; Back and Forward work), create, rename, duplicate and delete canvases. The CLI and the MCP server work on one canvas at a time: `--canvas <id>` or `CANVAS_ID`. A host in front of the server can answer `GET /api/nav` with `{links:[{label,href}]}` (site-relative links); the header shows them next to the title. The server itself returns none.
 
 ## Built-in AI
 
@@ -236,7 +236,7 @@ Where the skill shines:
 
 `npx -y daigram <command>` or (after `npm i -g daigram`) `daigram <command>`.
 
-Conventions: JSON results on stdout — except `describe` (plain text by design) and raw-content output when `--out` is omitted (`export` prints the scene JSON, `screenshot --format svg` prints SVG). Diagnostics on stderr. Exit codes: `0` ok, `1` error, `2` usage, `3` canvas unreachable, `4` browser tab required (only `mermaid` and `screenshot --renderer browser`). Canvas URL from `EXPRESS_SERVER_URL` or `--url`; `--canvas <id>` (or `CANVAS_ID`) picks the canvas, `main` by default. Canvas-driving commands auto-start the server; `status` only reports current state. Explicit `start` overrides the `EXCALIDRAW_NO_AUTOSTART=1` opt-out (it's user intent, not auto-start).
+Conventions: JSON results on stdout — except `describe` (plain text by design) and raw-content output when `--out` is omitted (`export` prints the scene JSON, `screenshot --format svg` prints SVG). Diagnostics on stderr. Exit codes: `0` ok, `1` error, `2` usage, `3` canvas unreachable, `4` browser tab required (only `mermaid` and `screenshot --renderer browser`). Canvas URL from `EXPRESS_SERVER_URL` or `--url`; `--canvas <id>` (or `CANVAS_ID`) picks the canvas, `main` by default. Canvas-driving commands auto-start the server; `status` only reports current state. Explicit `start` overrides the `DAIGRAM_NO_AUTOSTART=1` opt-out (it's user intent, not auto-start).
 
 | Command | Description |
 |---------|-------------|
@@ -269,7 +269,7 @@ Labels and arrow bindings use the agent-friendly format everywhere in the CLI: `
 `screenshot`, `export_to_image` and `get_canvas_screenshot` render without a browser. Inside the canvas server, the scene is prepared with the canvas tab's own code (label sizing, wrapping and centering, defaults) and Excalidraw's own `exportToSvg` draws it under Node (a small jsdom shim supplies the DOM it expects, and text is measured with the bundled fonts' real glyph widths); [resvg](https://github.com/thx/resvg-js) rasterizes the SVG to PNG. The output is what the Excalidraw canvas draws — same SVG structure as a browser export, text within half a pixel — and it is deterministic: an unchanged scene renders to byte-identical SVG and PNG, so committed images stay diff-clean.
 
 - **Fonts**: Excalifont, Virgil, Cascadia Code and Liberation Sans ship as TTFs in `assets/fonts` (all SIL OFL 1.1; see `assets/fonts/LICENSES.md`). SVGs embed the faces they use, so they look right in browsers, GitHub and editors. Nunito, Lilita One and Comic Shanns render with the closest bundled face for now. Text in other scripts (CJK, emoji) falls back to the machine's fonts, with a warning.
-- **Options** (CLI flags / REST body / MCP params): `background`, `dark`, `scale` 1–4 (PNG), `padding`, `elementIds` or `frameId` to render a subset, `embedFonts` (CLI/REST only), `embedScene` (PNG only, default false). `EXCALIDRAW_RENDER_MAX_DIM` (default 8192) caps the PNG's largest side.
+- **Options** (CLI flags / REST body / MCP params): `background`, `dark`, `scale` 1–4 (PNG), `padding`, `elementIds` or `frameId` to render a subset, `embedFonts` (CLI/REST only), `embedScene` (PNG only, default false). `DAIGRAM_RENDER_MAX_DIM` (default 8192) caps the PNG's largest side.
 - **`--renderer browser`** asks an open canvas tab to render instead (the pre-2.1 path). Useful for a second opinion; it is slower and the tab's unsynced edits are discarded first.
 - **Offline**: `render docs/arch.excalidraw --out docs/arch.png` needs no canvas server at all — a natural fit for CI jobs that keep images next to committed diagrams.
 - **Still browser-bound**: Mermaid conversion (`mermaid`, `create_from_mermaid`) and `set_viewport`.
@@ -287,14 +287,14 @@ The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest
 | `EXPRESS_SERVER_URL` | URL of the canvas server | `http://127.0.0.1:3000` |
 | `CANVAS_ID` | Canvas the CLI and the MCP server work on (`--canvas` for the CLI) | `main` |
 | `ENABLE_CANVAS_SYNC` | Enable real-time canvas sync | `true` |
-| `EXCALIDRAW_NO_AUTOSTART` | Set `1` to disable canvas auto-start | (unset) |
-| `EXCALIDRAW_HEADERS` | JSON object of extra HTTP headers sent on every request to the canvas server, e.g. `{"Authorization":"Bearer <secret>"}`. For a canvas behind a reverse proxy that expects a header. See [Extra Request Headers](#extra-request-headers) | (unset) |
-| `EXCALIDRAW_EXPORT_DIR` | Directory MCP file tools may read and write (symlinks resolved; `.excalidraw`, `.json`, `.md`, `.png`, `.svg` files only) | current working dir |
-| `EXCALIDRAW_RENDER_MAX_DIM` | Largest side of a headless PNG, in pixels | `8192` |
-| `EXCALIDRAW_PNG_WORKER_TIMEOUT_MS` | Timeout for the isolated PNG rasterizer, in milliseconds | `120000` |
-| `EXCALIDRAW_DATA_DIR` | Optional local durable-state directory | (unset; in-memory) |
-| `EXCALIDRAW_SHARE_UPLOAD_URL` | Where `share` uploads the encrypted scene (an excalidraw-json `POST` endpoint) | `https://json.excalidraw.com/api/v2/post/` |
-| `EXCALIDRAW_SHARE_BASE_URL` | Excalidraw app that share links open in | `https://excalidraw.com` |
+| `DAIGRAM_NO_AUTOSTART` | Set `1` to disable canvas auto-start | (unset) |
+| `DAIGRAM_HEADERS` | JSON object of extra HTTP headers sent on every request to the canvas server, e.g. `{"Authorization":"Bearer <secret>"}`. For a canvas behind a reverse proxy that expects a header. See [Extra Request Headers](#extra-request-headers) | (unset) |
+| `DAIGRAM_EXPORT_DIR` | Directory MCP file tools may read and write (symlinks resolved; `.excalidraw`, `.json`, `.md`, `.png`, `.svg` files only) | current working dir |
+| `DAIGRAM_RENDER_MAX_DIM` | Largest side of a headless PNG, in pixels | `8192` |
+| `DAIGRAM_PNG_WORKER_TIMEOUT_MS` | Timeout for the isolated PNG rasterizer, in milliseconds | `120000` |
+| `DAIGRAM_DATA_DIR` | Optional local durable-state directory | (unset; in-memory) |
+| `DAIGRAM_SHARE_UPLOAD_URL` | Where `share` uploads the encrypted scene (an excalidraw-json `POST` endpoint) | `https://json.excalidraw.com/api/v2/post/` |
+| `DAIGRAM_SHARE_BASE_URL` | Excalidraw app that share links open in | `https://excalidraw.com` |
 | `PORT` / `HOST` | Canvas server bind address | `3000` / `127.0.0.1` |
 | `ALLOWED_ORIGINS` | Comma-separated extra origins allowed to call the canvas API from a browser | none |
 | `LOG_LEVEL` | Log verbosity (`error`, `warn`, `info`, `debug`) | `info` |
@@ -302,15 +302,15 @@ The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest
 
 ### Extra Request Headers
 
-If the canvas sits behind a reverse proxy that expects a header, set `EXCALIDRAW_HEADERS` to a JSON object. The CLI and MCP server add these headers to every canvas API request:
+If the canvas sits behind a reverse proxy that expects a header, set `DAIGRAM_HEADERS` to a JSON object. The CLI and MCP server add these headers to every canvas API request:
 
 ```bash
 export EXPRESS_SERVER_URL=https://canvas.example.com
-export EXCALIDRAW_HEADERS='{"Authorization":"Bearer <secret>"}'
+export DAIGRAM_HEADERS='{"Authorization":"Bearer <secret>"}'
 ```
 
 - The headers are **not** sent on the `/health` identity probe, so the proxy must serve `/health` without requiring them; otherwise the CLI reports a foreign service.
-- They are refused over plain `http://` to a non-local host (set `EXCALIDRAW_ALLOW_INSECURE_HEADERS=1` on a trusted network, e.g. `http://host.docker.internal`).
+- They are refused over plain `http://` to a non-local host (set `DAIGRAM_ALLOW_INSECURE_HEADERS=1` on a trusted network, e.g. `http://host.docker.internal`).
 - Redirects are not followed while they are set, so the headers cannot leak to another host. Point `EXPRESS_SERVER_URL` at the final URL.
 - Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, ...) cannot be set. Invalid configuration fails at once (the MCP server exits at startup) with a message that never echoes header values.
 
@@ -340,7 +340,7 @@ Then configure the local MCP process against the local end of the tunnel. The UR
       "args": ["-y", "daigram"],
       "env": {
         "EXPRESS_SERVER_URL": "http://127.0.0.1:13000",
-        "EXCALIDRAW_NO_AUTOSTART": "1"
+        "DAIGRAM_NO_AUTOSTART": "1"
       }
     }
   }
@@ -357,10 +357,10 @@ Direct LAN access exposes the canvas REST and WebSocket APIs without authenticat
 
 #### Durable canvas state
 
-Set `EXCALIDRAW_DATA_DIR` to recover elements, server-known image files, and named snapshots after a canvas-server restart. From a source checkout after `npm run build`:
+Set `DAIGRAM_DATA_DIR` to recover elements, server-known image files, and named snapshots after a canvas-server restart. From a source checkout after `npm run build`:
 
 ```bash
-EXCALIDRAW_DATA_DIR=/absolute/private/canvas-data \
+DAIGRAM_DATA_DIR=/absolute/private/canvas-data \
   node dist/bin.js start
 ```
 
@@ -561,8 +561,8 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 
 ### Notes
 
-- **Docker networking**: Use `host.docker.internal` to reach the canvas server running on your host machine. On Linux, you may need `--add-host=host.docker.internal:host-gateway` or use `172.17.0.1`. The Docker MCP image sets `EXCALIDRAW_NO_AUTOSTART=1` (it has no frontend build) — run the canvas as its own container.
-- **Canvas persistence**: By default, elements and named snapshots are held in memory and are lost on server restart. Set `EXCALIDRAW_DATA_DIR` for restart recovery of elements, server-known image files, and named snapshots (see [Durable canvas state](#durable-canvas-state)). Use `export` to save a standalone `.excalidraw` file; taking a snapshot alone does not provide restart recovery in the default in-memory mode.
+- **Docker networking**: Use `host.docker.internal` to reach the canvas server running on your host machine. On Linux, you may need `--add-host=host.docker.internal:host-gateway` or use `172.17.0.1`. The Docker MCP image sets `DAIGRAM_NO_AUTOSTART=1` (it has no frontend build) — run the canvas as its own container.
+- **Canvas persistence**: By default, elements and named snapshots are held in memory and are lost on server restart. Set `DAIGRAM_DATA_DIR` for restart recovery of elements, server-known image files, and named snapshots (see [Durable canvas state](#durable-canvas-state)). Use `export` to save a standalone `.excalidraw` file; taking a snapshot alone does not provide restart recovery in the default in-memory mode.
 
 ## MCP Tools
 
@@ -581,7 +581,7 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 
 `get_selection` / CLI `selection` return `selectedElementIds` and `count`. Select elements in an open canvas tab first; among connected tabs, the last selection change wins. With no selection, the list is empty. Selection is not persisted, even in durable mode.
 
-MCP file paths must stay inside `EXCALIDRAW_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O.
+MCP file paths must stay inside `DAIGRAM_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O.
 
 Full schemas are discoverable via `tools/list` or in `skills/daigram-skill/references/cheatsheet.md`.
 
@@ -723,7 +723,7 @@ No. Screenshots and PNG/SVG exports render headless inside the canvas server (se
 
 ### Are my diagrams persistent?
 
-By default the canvas is in-memory (restart = blank canvas). Set `EXCALIDRAW_DATA_DIR` for automatic local restart recovery of elements, server-known image files, and named snapshots. Portable, reviewable artifacts should still be exported as `.excalidraw` files and committed to your repo when appropriate.
+By default the canvas is in-memory (restart = blank canvas). Set `DAIGRAM_DATA_DIR` for automatic local restart recovery of elements, server-known image files, and named snapshots. Portable, reviewable artifacts should still be exported as `.excalidraw` files and committed to your repo when appropriate.
 
 ### Are excalidraw.com share links private?
 
@@ -731,11 +731,11 @@ By default the canvas is in-memory (restart = blank canvas). Set `EXCALIDRAW_DAT
 
 ### Can share links point at a self-hosted Excalidraw?
 
-Yes. Set `EXCALIDRAW_SHARE_UPLOAD_URL` to your storage backend's scene endpoint and `EXCALIDRAW_SHARE_BASE_URL` to your Excalidraw app. Any backend that speaks the excalidraw-json API works, for example [alswl/excalidraw-storage-backend](https://github.com/alswl/excalidraw-storage-backend), whose endpoint is `<storage>/api/v2/scenes/`:
+Yes. Set `DAIGRAM_SHARE_UPLOAD_URL` to your storage backend's scene endpoint and `DAIGRAM_SHARE_BASE_URL` to your Excalidraw app. Any backend that speaks the excalidraw-json API works, for example [alswl/excalidraw-storage-backend](https://github.com/alswl/excalidraw-storage-backend), whose endpoint is `<storage>/api/v2/scenes/`:
 
 ```bash
-EXCALIDRAW_SHARE_UPLOAD_URL=https://draw.example.com/api/v2/scenes/ \
-EXCALIDRAW_SHARE_BASE_URL=https://draw.example.com \
+DAIGRAM_SHARE_UPLOAD_URL=https://draw.example.com/api/v2/scenes/ \
+DAIGRAM_SHARE_BASE_URL=https://draw.example.com \
   npx -y daigram share
 ```
 
@@ -755,7 +755,7 @@ Yes, if the MCP process can reach the canvas server. Keep the MCP process on the
 
 ## Troubleshooting
 
-- **CLI exit code 3** (canvas unreachable): the server is not running for an inspecting command such as `status`, auto-start is disabled (`EXCALIDRAW_NO_AUTOSTART=1`), or `EXPRESS_SERVER_URL` points at a non-loopback host. Run `start` explicitly or fix the env.
+- **CLI exit code 3** (canvas unreachable): the server is not running for an inspecting command such as `status`, auto-start is disabled (`DAIGRAM_NO_AUTOSTART=1`), or `EXPRESS_SERVER_URL` points at a non-loopback host. Run `start` explicitly or fix the env.
 - **CLI exit code 4** (browser required): only `mermaid` and `screenshot --renderer browser` need an open tab — open `http://127.0.0.1:3000` in a browser and retry, or drop `--renderer browser` to render headless.
 - **Headless PNG shows boxes instead of CJK/emoji text**: the bundled fonts cover Latin scripts; for other scripts resvg falls back to the machine's fonts (a warning is printed). Install a CJK font on the machine running the canvas server.
 - **Canvas not updating**: confirm `EXPRESS_SERVER_URL` points at the running canvas server (`status` shows the URL in use).
@@ -763,7 +763,7 @@ Yes, if the MCP process can reach the canvas server. Keep the MCP process on the
 
 ## Known Issues / TODO
 
-- [x] **Optional persistent storage**: set `EXCALIDRAW_DATA_DIR` for atomic local restart recovery; the default remains in-memory.
+- [x] **Optional persistent storage**: set `DAIGRAM_DATA_DIR` for atomic local restart recovery; the default remains in-memory.
 - [ ] **Mermaid conversion requires a browser**: `mermaid` / `create_from_mermaid` lay out the diagram in the frontend. Image export and screenshots are headless.
 
 Contributions welcome!

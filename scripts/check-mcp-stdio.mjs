@@ -56,7 +56,7 @@ function exchange(messages, expected) {
       env: {
         ...process.env,
         ENABLE_CANVAS_SYNC: 'false',
-        EXCALIDRAW_NO_AUTOSTART: '1',
+        DAIGRAM_NO_AUTOSTART: '1',
         LOG_LEVEL: 'error'
       },
       stdio: ['pipe', 'pipe', 'pipe']

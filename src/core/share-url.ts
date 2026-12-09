@@ -2,7 +2,7 @@ import { deflateSync } from 'zlib';
 import { webcrypto } from 'crypto';
 import { ServerElement } from '../types.js';
 import { expandElementsForExport } from './expand-elements.js';
-import { EXCALIDRAW_SHARE_UPLOAD_URL, EXCALIDRAW_SHARE_BASE_URL } from './config.js';
+import { DAIGRAM_SHARE_UPLOAD_URL, DAIGRAM_SHARE_BASE_URL } from './config.js';
 
 // Excalidraw's concatBuffers: [4-byte version=1][4-byte len][chunk]...
 function concatBuffers(...bufs: Uint8Array[]): Uint8Array {
@@ -22,7 +22,7 @@ function concatBuffers(...bufs: Uint8Array[]): Uint8Array {
 }
 
 // Export elements to a shareable Excalidraw URL (excalidraw.com unless
-// EXCALIDRAW_SHARE_UPLOAD_URL / EXCALIDRAW_SHARE_BASE_URL point elsewhere). The diagram is
+// DAIGRAM_SHARE_UPLOAD_URL / DAIGRAM_SHARE_BASE_URL point elsewhere). The diagram is
 // encrypted client-side (AES-GCM 128) and uploaded; the decryption key only
 // lives in the URL fragment.
 export async function exportToExcalidrawUrl(urlExportElements: ServerElement[]): Promise<string> {
@@ -80,13 +80,13 @@ export async function exportToExcalidrawUrl(urlExportElements: ServerElement[]):
   const payload = concatBuffers(encodingMeta, iv, ciphertext);
 
   // POST to the excalidraw-json store
-  const uploadResponse = await fetch(EXCALIDRAW_SHARE_UPLOAD_URL, {
+  const uploadResponse = await fetch(DAIGRAM_SHARE_UPLOAD_URL, {
     method: 'POST',
     body: Buffer.from(payload)
   });
 
   if (!uploadResponse.ok) {
-    throw new Error(`Upload to ${new URL(EXCALIDRAW_SHARE_UPLOAD_URL).host} failed: ${uploadResponse.status} ${uploadResponse.statusText}`);
+    throw new Error(`Upload to ${new URL(DAIGRAM_SHARE_UPLOAD_URL).host} failed: ${uploadResponse.status} ${uploadResponse.statusText}`);
   }
 
   const uploadResult = await uploadResponse.json() as { id: string };
@@ -95,5 +95,5 @@ export async function exportToExcalidrawUrl(urlExportElements: ServerElement[]):
   const jwk = await webcrypto.subtle.exportKey('jwk', cryptoKey);
 
   // Build shareable URL
-  return `${EXCALIDRAW_SHARE_BASE_URL}/#json=${uploadResult.id},${jwk.k}`;
+  return `${DAIGRAM_SHARE_BASE_URL}/#json=${uploadResult.id},${jwk.k}`;
 }

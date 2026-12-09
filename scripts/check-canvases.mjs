@@ -58,7 +58,7 @@ function open(server, path) {
   });
 }
 
-let server = await start({ EXCALIDRAW_DATA_DIR: dataDir });
+let server = await start({ DAIGRAM_DATA_DIR: dataDir });
 
 await check('a new canvas is empty and separate from the main one', async () => {
   await server.call('/api/elements', 'POST', rect('on-main'));
@@ -130,7 +130,7 @@ await check('the main canvas keeps the data directory and the others sit under c
 await check('canvases survive a restart, each with its own scene, name and comments', async () => {
   await server.call('/api/canvases/flink-notes', 'PUT', { name: 'Flink' });
   await server.stop();
-  server = await start({ EXCALIDRAW_DATA_DIR: dataDir });
+  server = await start({ DAIGRAM_DATA_DIR: dataDir });
   assert.deepEqual(await ids(server), ['on-main']);
   assert.deepEqual(await ids(server, '/c/flink-notes'), ['on-other']);
   assert.equal((await server.call('/c/flink-notes/api/comments')).body.comments.length, 1);
@@ -188,7 +188,7 @@ await check('a deleted canvas can be created again and take the same image', asy
 
 await check('the CLI works on the canvas it is given, and manages canvases', async () => {
   const cli = args => new Promise(resolve => {
-    const child = spawn(process.execPath, [join(dirname(serverPath), 'bin.js'), ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: server.base, EXCALIDRAW_NO_AUTOSTART: '1' } });
+    const child = spawn(process.execPath, [join(dirname(serverPath), 'bin.js'), ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: server.base, DAIGRAM_NO_AUTOSTART: '1' } });
     let stdout = ''; let stderr = '';
     child.stdout.on('data', d => { stdout += d; });
     child.stderr.on('data', d => { stderr += d; });
@@ -220,7 +220,7 @@ await check('the CLI works on the canvas it is given, and manages canvases', asy
 
 await check('an id that could reach another route is refused before any request is made', async () => {
   const cli = (args, env = {}) => new Promise(resolve => {
-    const child = spawn(process.execPath, [join(dirname(serverPath), 'bin.js'), ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: server.base, EXCALIDRAW_NO_AUTOSTART: '1', ...env } });
+    const child = spawn(process.execPath, [join(dirname(serverPath), 'bin.js'), ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: server.base, DAIGRAM_NO_AUTOSTART: '1', ...env } });
     let stderr = '';
     child.stderr.on('data', d => { stderr += d; });
     child.on('close', code => resolve({ code, stderr }));

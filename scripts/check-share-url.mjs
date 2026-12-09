@@ -28,7 +28,7 @@ function splitBuffers(buf) {
 
 function readConfig(env) {
   const out = execFileSync(process.execPath, ['--input-type=module', '-e',
-    "const c = await import('./dist/core/config.js'); console.log(JSON.stringify([c.EXCALIDRAW_SHARE_UPLOAD_URL, c.EXCALIDRAW_SHARE_BASE_URL]))"],
+    "const c = await import('./dist/core/config.js'); console.log(JSON.stringify([c.DAIGRAM_SHARE_UPLOAD_URL, c.DAIGRAM_SHARE_BASE_URL]))"],
     { env: { PATH: process.env.PATH, ...env } });
   return JSON.parse(out.toString());
 }
@@ -38,7 +38,7 @@ await check('config: defaults to excalidraw.com', async () => {
 });
 
 await check('config: blank values fall back to defaults, trailing slashes are trimmed', async () => {
-  assert.deepEqual(readConfig({ EXCALIDRAW_SHARE_UPLOAD_URL: '  ', EXCALIDRAW_SHARE_BASE_URL: 'https://draw.example.com//' }),
+  assert.deepEqual(readConfig({ DAIGRAM_SHARE_UPLOAD_URL: '  ', DAIGRAM_SHARE_BASE_URL: 'https://draw.example.com//' }),
     ['https://json.excalidraw.com/api/v2/post/', 'https://draw.example.com']);
 });
 
@@ -57,8 +57,8 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const { port } = server.address();
 
-process.env.EXCALIDRAW_SHARE_UPLOAD_URL = `http://127.0.0.1:${port}/api/v2/scenes/`;
-process.env.EXCALIDRAW_SHARE_BASE_URL = 'https://draw.example.com/';
+process.env.DAIGRAM_SHARE_UPLOAD_URL = `http://127.0.0.1:${port}/api/v2/scenes/`;
+process.env.DAIGRAM_SHARE_BASE_URL = 'https://draw.example.com/';
 const { exportToExcalidrawUrl } = await import('../dist/core/share-url.js');
 
 const elements = [

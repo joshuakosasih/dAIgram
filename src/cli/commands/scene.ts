@@ -120,7 +120,7 @@ export async function importCmd(argv: string[]): Promise<void> {
 
   const mode = flags.replace ? 'replace' as const : 'merge' as const;
   // Read the file here rather than via importScene's filePath: that path is
-  // sandboxed to EXCALIDRAW_EXPORT_DIR for the MCP server, but a user-invoked
+  // sandboxed to DAIGRAM_EXPORT_DIR for the MCP server, but a user-invoked
   // CLI should import from wherever it is pointed.
   const data = decodeSceneInput(await readFileOrStdin(positionals[0]));
   if (!data.trim()) {

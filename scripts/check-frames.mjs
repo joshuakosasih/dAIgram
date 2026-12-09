@@ -25,7 +25,7 @@ const call = async (path, method = 'GET', body) => {
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 const cli = (args) => new Promise(resolve => {
-  const child = spawn(process.execPath, ['dist/bin.js', ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: base, EXCALIDRAW_NO_AUTOSTART: '1' } });
+  const child = spawn(process.execPath, ['dist/bin.js', ...args], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: base, DAIGRAM_NO_AUTOSTART: '1' } });
   let stdout = ''; let stderr = '';
   child.stdout.on('data', d => { stdout += d; });
   child.stderr.on('data', d => { stderr += d; });
@@ -34,7 +34,7 @@ const cli = (args) => new Promise(resolve => {
 const patchFile = (patch) => { const path = join(tmpdir(), `frame-patch-${process.pid}-${Math.random().toString(36).slice(2)}.json`); writeFileSync(path, JSON.stringify(patch)); return path; };
 const MCP_META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'frame-check', version: '0.0.0' } };
 const mcp = (name, args = {}) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, ['dist/index.js'], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: base, EXCALIDRAW_NO_AUTOSTART: '1', LOG_LEVEL: 'error' }, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn(process.execPath, ['dist/index.js'], { env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: base, DAIGRAM_NO_AUTOSTART: '1', LOG_LEVEL: 'error' }, stdio: ['pipe', 'pipe', 'ignore'] });
   const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`mcp ${name} timed out`)); }, 20000);
   let out = '';
   child.stdout.on('data', d => {

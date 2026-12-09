@@ -29,7 +29,7 @@ fs.symlinkSync(path.join(outside, 'secret.json'), path.join(realExports, 'linked
 fs.symlinkSync(path.join(outside, 'created-by-write.json'), path.join(realExports, 'dangling.json'));
 fs.symlinkSync(path.join(realExports, 'inside.excalidraw'), path.join(realExports, 'alias.excalidraw'));
 
-process.env.EXCALIDRAW_EXPORT_DIR = exportsDir;
+process.env.DAIGRAM_EXPORT_DIR = exportsDir;
 const { sanitizeFilePath, SCENE_FILE_EXTENSIONS, IMPORT_FILE_EXTENSIONS } =
   await import('../dist/core/normalize.js');
 const real = fs.realpathSync(realExports);

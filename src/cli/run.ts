@@ -70,7 +70,7 @@ function printHelp(): void {
     '  output when --out is omitted (`export` scene JSON, `screenshot --format svg`).',
     '  Diagnostics go to stderr.',
     '  Exit codes: 0 ok, 1 error, 2 usage, 3 canvas unreachable, 4 browser tab required (mermaid, --renderer browser).',
-    '  Canvas-driving commands auto-start the server (disable with EXCALIDRAW_NO_AUTOSTART=1).',
+    '  Canvas-driving commands auto-start the server (disable with DAIGRAM_NO_AUTOSTART=1).',
     '  Canvas URL comes from EXPRESS_SERVER_URL (default http://127.0.0.1:3000) or --url.',
     '  --canvas <id> (or CANVAS_ID) works on another canvas than `main`; see `canvases`.',
     '',

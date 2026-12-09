@@ -1,6 +1,6 @@
 import net from 'node:net';
 
-// Optional extra headers for canvas API requests (EXCALIDRAW_HEADERS). Generic: the engine does not know what they are for.
+// Optional extra headers for canvas API requests (DAIGRAM_HEADERS). Generic: the engine does not know what they are for.
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 // Tab, space and visible ASCII only.
@@ -18,21 +18,21 @@ export function parseExtraHeaders(raw: string | undefined): Record<string, strin
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error('EXCALIDRAW_HEADERS must be a JSON object of header names to string values, e.g. {"X-Name":"value"}');
+    throw new Error('DAIGRAM_HEADERS must be a JSON object of header names to string values, e.g. {"X-Name":"value"}');
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('EXCALIDRAW_HEADERS must be a JSON object of header names to string values');
+    throw new Error('DAIGRAM_HEADERS must be a JSON object of header names to string values');
   }
   const out: Record<string, string> = {};
   Object.entries(parsed as Record<string, unknown>).forEach(([name, value], i) => {
     const which = `header #${i + 1}`; // by position: a mistyped name or value may itself be the secret
-    if (!TOKEN.test(name)) throw new Error(`EXCALIDRAW_HEADERS: ${which} has an invalid name`);
+    if (!TOKEN.test(name)) throw new Error(`DAIGRAM_HEADERS: ${which} has an invalid name`);
     if (RESERVED.has(name.toLowerCase())) {
-      throw new Error(`EXCALIDRAW_HEADERS: "${name.toLowerCase()}" is managed by the HTTP client and cannot be set`);
+      throw new Error(`DAIGRAM_HEADERS: "${name.toLowerCase()}" is managed by the HTTP client and cannot be set`);
     }
-    if (typeof value !== 'string') throw new Error(`EXCALIDRAW_HEADERS: ${which} must have a string value`);
+    if (typeof value !== 'string') throw new Error(`DAIGRAM_HEADERS: ${which} must have a string value`);
     if (!VALUE.test(value)) {
-      throw new Error(`EXCALIDRAW_HEADERS: ${which} has a value with control or non-ASCII characters`);
+      throw new Error(`DAIGRAM_HEADERS: ${which} has a value with control or non-ASCII characters`);
     }
     out[name] = value;
   });
@@ -48,13 +48,13 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 export function assertExtraHeadersUsable(serverUrl: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const extra = parseExtraHeaders(env.EXCALIDRAW_HEADERS);
+  const extra = parseExtraHeaders(env.DAIGRAM_HEADERS);
   if (Object.keys(extra).length === 0) return extra;
   const target = new URL(serverUrl);
-  if (target.protocol !== 'https:' && !isLoopbackHost(target.hostname) && env.EXCALIDRAW_ALLOW_INSECURE_HEADERS !== '1') {
+  if (target.protocol !== 'https:' && !isLoopbackHost(target.hostname) && env.DAIGRAM_ALLOW_INSECURE_HEADERS !== '1') {
     throw new Error(
-      `Refusing to send EXCALIDRAW_HEADERS over plain http to ${target.host}; use https:// ` +
-      '(or set EXCALIDRAW_ALLOW_INSECURE_HEADERS=1 on a trusted network)'
+      `Refusing to send DAIGRAM_HEADERS over plain http to ${target.host}; use https:// ` +
+      '(or set DAIGRAM_ALLOW_INSECURE_HEADERS=1 on a trusted network)'
     );
   }
   return extra;
@@ -71,7 +71,7 @@ export async function canvasFetch(url: string, init: RequestInit = {}): Promise<
   const response = await fetch(url, { ...init, headers, redirect: 'manual' });
   if (response.status >= 300 && response.status < 400 && response.headers.has('location')) {
     throw new Error(
-      `The canvas server answered with a redirect (HTTP ${response.status}); not following it while EXCALIDRAW_HEADERS ` +
+      `The canvas server answered with a redirect (HTTP ${response.status}); not following it while DAIGRAM_HEADERS ` +
       'is set, so the headers cannot leak to another host. Point EXPRESS_SERVER_URL at the final URL.'
     );
   }

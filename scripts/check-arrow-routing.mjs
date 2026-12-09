@@ -174,7 +174,7 @@ try {
     const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'route_arrows', arguments: { ids: ['bound'] } } }) });
     assert.match(await res.text(), /routed/);
-    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'arrange', 'route', '--ids', 'bound'], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'arrange', 'route', '--ids', 'bound'], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(JSON.parse(cli.stdout).routed, ['bound']);
   });

@@ -118,7 +118,7 @@ try {
     assert.equal(whole.issues.filter(i => i.kind === 'overlap').length, 2);
     const inFrame = await call({ frame: 'Alpha' });
     assert.deepEqual(inFrame.issues.filter(i => i.kind === 'overlap').map(i => i.ids.sort().join()), ['in1,in2']);
-    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'check', '--frame', 'Alpha'], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'check', '--frame', 'Alpha'], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(JSON.parse(cli.stdout).issues.map(i => i.kind), inFrame.issues.map(i => i.kind));
   });

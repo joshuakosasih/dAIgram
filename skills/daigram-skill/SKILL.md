@@ -241,9 +241,9 @@ Requires an open browser tab (conversion runs in the frontend; exit code 4 tells
 - Image: `screenshot --out diagram.png` / `screenshot --format svg --out diagram.svg` (headless; SVGs embed their fonts)
 - Editable PNG: `screenshot --out diagram.excalidraw.png --embed-scene` (PNG only, off by default; MCP: `embedScene: true`). `import diagram.excalidraw.png` or `render diagram.excalidraw.png --out preview.png` reads the embedded scene.
 - Offline: `render diagram.excalidraw --out diagram.png` renders a saved file without the canvas server (CI-friendly, same flags as `screenshot`)
-- Share link: `share` — encrypts the scene and returns a shareable excalidraw.com URL (or a self-hosted instance when `EXCALIDRAW_SHARE_UPLOAD_URL` / `EXCALIDRAW_SHARE_BASE_URL` are set)
+- Share link: `share` — encrypts the scene and returns a shareable excalidraw.com URL (or a self-hosted instance when `DAIGRAM_SHARE_UPLOAD_URL` / `DAIGRAM_SHARE_BASE_URL` are set)
 
-MCP file paths are restricted to `EXCALIDRAW_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. CLI file I/O is unrestricted by this setting.
+MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. CLI file I/O is unrestricted by this setting.
 
 This is how diagrams live in a repo: commit the `.excalidraw` file, and re-`import` + edit + `export` it when the architecture changes.
 
@@ -264,7 +264,7 @@ Round-trips are safe: text-element block references follow the plugin's own id r
 2. Make changes, evaluate with `describe` / `screenshot`.
 3. `snapshot restore <name>` to roll back if needed. `snapshot list` shows what's saved.
 
-By default, snapshots are in memory and lost on restart. Set `EXCALIDRAW_DATA_DIR` on the canvas server to persist elements, image files and named snapshots; only one process can own the directory.
+By default, snapshots are in memory and lost on restart. Set `DAIGRAM_DATA_DIR` on the canvas server to persist elements, image files and named snapshots; only one process can own the directory.
 
 ## Workflow: Frames
 
@@ -325,7 +325,7 @@ An arrow between two shapes with `"elbowed": true` (and `start`/`end`, or `start
 
 ## Error Recovery
 
-- **Exit code 3 (canvas unreachable)?** Auto-start is disabled (`EXCALIDRAW_NO_AUTOSTART=1`) or a non-loopback `EXPRESS_SERVER_URL` is set. Run `start` explicitly or fix the env.
+- **Exit code 3 (canvas unreachable)?** Auto-start is disabled (`DAIGRAM_NO_AUTOSTART=1`) or a non-loopback `EXPRESS_SERVER_URL` is set. Run `start` explicitly or fix the env.
 - **Exit code 4 (browser required)?** Only `mermaid` and `screenshot --renderer browser` need an open tab. Open `http://127.0.0.1:3000` in a browser and retry, or drop `--renderer browser` — screenshots and image exports render headless.
 - **Elements not appearing?** Check `describe` — they may be off-screen. In MCP mode, use `set_viewport` with `scrollToContent: true`, or `scrollToElementIds` plus optional `viewportZoomFactor` to focus on a specific subgraph; in a browser, press the zoom-to-fit button.
 - **Arrow not connecting?** Verify element IDs with `get <id>`. Make sure `startElementId`/`endElementId` match existing element IDs.
