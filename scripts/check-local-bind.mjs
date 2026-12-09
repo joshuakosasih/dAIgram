@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -11,7 +12,7 @@ const serverPath = join(repoRoot, 'dist', 'server.js');
 const runtime = process.env.CANVAS_RUNTIME || process.execPath;
 const runtimeName = basename(runtime).toLowerCase();
 const runtimeArgs = runtimeName.includes('bun') ? ['run', serverPath] : [serverPath];
-const port = Number(process.env.PORT || 32000 + Math.floor(Math.random() * 2000));
+const port = Number(process.env.PORT || await freePort());
 const startupTimeoutMs = 5000;
 const duplicateExitTimeoutMs = 2500;
 
