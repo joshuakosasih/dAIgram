@@ -103,7 +103,7 @@ test('a panel opened on a phone is not remembered for a wide screen', async ({ p
   await ready(page);
   await page.getByRole('button', { name: 'Canvases' }).tap();
   await expect(page.getByRole('complementary', { name: 'Canvases' })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('jdraw-canvas-panel'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('daigram-canvas-panel'))).toBeNull();
 });
 
 test('the frame tabs sit inside the screen and clear of the editor\'s bottom bar', async ({ page, request }) => {

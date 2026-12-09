@@ -248,8 +248,8 @@ test('the chat survives a reload and carries on from it, New chat clears it, and
   await expect(page.getByRole('log')).toContainText('Added a box.');
   await expect(send(page)).toBeVisible();
   await page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('jdraw-ai-chat:main'));
-    localStorage.setItem('jdraw-ai-chat:main', JSON.stringify({ ...saved, savedAt: Date.now() - 13 * 60 * 60 * 1000 }));
+    const saved = JSON.parse(localStorage.getItem('daigram-ai-chat:main'));
+    localStorage.setItem('daigram-ai-chat:main', JSON.stringify({ ...saved, savedAt: Date.now() - 13 * 60 * 60 * 1000 }));
   });
   await page.reload();
   await chat(page).click();
@@ -277,8 +277,8 @@ test('with no server model, the connect panel takes your own key, and the chat t
   await expect.poll(() => ai.runs.length).toBe(1);
   expect(ai.runHeaders[0]).toMatchObject({ 'x-ai-provider': 'openai-compatible', 'x-ai-base-url': 'https://api.openai.com/v1', 'x-ai-model': 'my-model', 'x-ai-key': 'sk-browser-key' });
   expect(ai.runs[0], 'the key is in a header, not the body').toEqual({ message: 'draw a box', history: [] });
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('jdraw-ai-chat:main'))).not.toBeNull();
-  expect(await page.evaluate(() => localStorage.getItem('jdraw-ai-chat:main'))).not.toContain('sk-browser-key');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('daigram-ai-chat:main'))).not.toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('daigram-ai-chat:main'))).not.toContain('sk-browser-key');
 });
 
 test('with a server model and your own key, you pick which answers; the server\'s sends no key', async ({ page, request }) => {
@@ -308,7 +308,7 @@ test('Remove key forgets it, and the choice survives a reload', async ({ page, r
   await chat(page).click();
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await connect(page).getByRole('button', { name: 'Remove key' }).click();
-  expect(await page.evaluate(() => localStorage.getItem('jdraw-ai-own'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('daigram-ai-own'))).toBeNull();
   await expect(message(page)).toBeDisabled();
 });
 
@@ -317,7 +317,7 @@ test('a failed status request does not start spending your own key', async ({ pa
   await page.route('**/api/ai/status', route => route.abort());
   await open(page, request);
   await chat(page).click();
-  await page.evaluate(() => localStorage.setItem('jdraw-ai-own', JSON.stringify({ provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'm', apiKey: 'sk-x' })));
+  await page.evaluate(() => localStorage.setItem('daigram-ai-own', JSON.stringify({ provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'm', apiKey: 'sk-x' })));
   await page.reload();
   await chat(page).click();
   await expect(connect(page)).toBeVisible();
@@ -459,5 +459,5 @@ test('Remove key leaves the connect panel open', async ({ page, request }) => {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await connect(page).getByRole('button', { name: 'Remove key' }).click();
   await expect(connect(page)).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('jdraw-ai-own'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('daigram-ai-own'))).toBeNull();
 });

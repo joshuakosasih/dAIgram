@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
 const serverPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'server.js');
-const dataDir = mkdtempSync(join(tmpdir(), 'jdraw-canvases-'));
+const dataDir = mkdtempSync(join(tmpdir(), 'daigram-canvases-'));
 
 let failed = 0;
 async function check(name, fn) {

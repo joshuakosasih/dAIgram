@@ -335,7 +335,7 @@ Then configure the local MCP process against the local end of the tunnel. The UR
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"],
       "env": {
@@ -387,7 +387,7 @@ Config location:
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"]
     }
@@ -399,7 +399,7 @@ Config location:
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "node",
       "args": ["/absolute/path/to/daigram/dist/index.js"],
       "env": {
@@ -415,7 +415,7 @@ Config location:
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "docker",
       "args": [
         "run", "-i", "--rm",
@@ -434,14 +434,14 @@ Config location:
 
 **npx (recommended)**
 ```bash
-claude mcp add excalidraw --scope user -- npx -y daigram
+claude mcp add daigram --scope user -- npx -y daigram
 ```
 
 > Tip: for coding agents, the skill + CLI often beats MCP config entirely — let the agent pick its skill root, then run `npx -y daigram install-skill --dir <skills-root>`.
 
 **Local (node)** - User-level (available across all projects):
 ```bash
-claude mcp add excalidraw --scope user \
+claude mcp add daigram --scope user \
   -e EXPRESS_SERVER_URL=http://127.0.0.1:3000 \
   -e ENABLE_CANVAS_SYNC=true \
   -- node /absolute/path/to/daigram/dist/index.js
@@ -449,7 +449,7 @@ claude mcp add excalidraw --scope user \
 
 **Docker**
 ```bash
-claude mcp add excalidraw --scope user \
+claude mcp add daigram --scope user \
   -- docker run -i --rm \
   -e EXPRESS_SERVER_URL=http://host.docker.internal:3000 \
   -e ENABLE_CANVAS_SYNC=true \
@@ -472,7 +472,7 @@ Config location: `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"]
     }
@@ -484,7 +484,7 @@ Config location: `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "docker",
       "args": [
         "run", "-i", "--rm",
@@ -503,12 +503,12 @@ Config location: `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json
 
 **npx (recommended)**
 ```bash
-codex mcp add excalidraw -- npx -y daigram
+codex mcp add daigram -- npx -y daigram
 ```
 
 **Docker**
 ```bash
-codex mcp add excalidraw \
+codex mcp add daigram \
   -- docker run -i --rm \
   -e EXPRESS_SERVER_URL=http://host.docker.internal:3000 \
   -e ENABLE_CANVAS_SYNC=true \
@@ -531,7 +531,7 @@ Config location: `~/.config/opencode/opencode.json` or project-level `opencode.j
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "excalidraw": {
+    "daigram": {
       "type": "local",
       "command": ["npx", "-y", "daigram"],
       "enabled": true
@@ -549,7 +549,7 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 ```json
 {
   "mcpServers": {
-    "excalidraw": {
+    "daigram": {
       "command": "npx",
       "args": ["-y", "daigram"]
     }

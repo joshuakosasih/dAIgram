@@ -35,7 +35,7 @@ import type { NavLink } from './utils/navLinks'
 import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
-const LIBRARY_STORAGE_KEY = 'excalidraw-canvas-library'
+const LIBRARY_STORAGE_KEY = 'daigram-library'
 
 /**
  * Persists the user's library in this browser.
@@ -169,7 +169,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light'
     try {
-      const saved = window.localStorage?.getItem('excalidraw-canvas-theme')
+      const saved = window.localStorage?.getItem('daigram-theme')
       if (saved === 'light' || saved === 'dark') return saved
     } catch (error) {
       console.warn('Failed to read theme from localStorage:', error)
@@ -214,14 +214,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {
     if (window.matchMedia(COMPACT_QUERY).matches) return false
-    try { return window.localStorage.getItem('jdraw-canvas-panel') === 'open' } catch { return false }
+    try { return window.localStorage.getItem('daigram-canvas-panel') === 'open' } catch { return false }
   })
   const [showResolvedComments, setShowResolvedComments] = useState<boolean>(false)
   const [commentNotice, setCommentNotice] = useState<string | null>(null)
   const [, setViewTick] = useState<number>(0)
   const [renamingFrameId, setRenamingFrameId] = useState<string | null>(null)
   const [dimFrames, setDimFrames] = useState<boolean>(() => {
-    try { return window.localStorage.getItem('jdraw-dim-frames') !== 'off' } catch { return true }
+    try { return window.localStorage.getItem('daigram-dim-frames') !== 'off' } catch { return true }
   })
   const viewFrameRef = useRef<number>(0)
   const trackViewRef = useRef<boolean>(false)
@@ -728,14 +728,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const toggleCanvasPanel = (): void => {
     setCanvasPanelOpen((open) => {
       // The remembered state is the wide screen's: a panel opened briefly on a phone must not reopen on a desktop.
-      if (!compact) try { window.localStorage.setItem('jdraw-canvas-panel', open ? 'closed' : 'open') } catch { /* per-viewer convenience only */ }
+      if (!compact) try { window.localStorage.setItem('daigram-canvas-panel', open ? 'closed' : 'open') } catch { /* per-viewer convenience only */ }
       return !open
     })
   }
 
   const toggleDim = (): void => {
     setDimFrames((on) => {
-      try { window.localStorage.setItem('jdraw-dim-frames', on ? 'off' : 'on') } catch { /* per-viewer convenience only */ }
+      try { window.localStorage.setItem('daigram-dim-frames', on ? 'off' : 'on') } catch { /* per-viewer convenience only */ }
       return !on
     })
   }
@@ -1352,7 +1352,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             >
               Canvases
             </button>
-            <h1>Excalidraw Canvas</h1>
+            <h1>daigram</h1>
             {navLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
                 {navLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
@@ -1474,7 +1474,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               if (appState?.theme && appState.theme !== theme) {
                 setTheme(appState.theme)
                 try {
-                  window.localStorage?.setItem('excalidraw-canvas-theme', appState.theme)
+                  window.localStorage?.setItem('daigram-theme', appState.theme)
                 } catch (error) {
                   console.warn('Failed to save theme to localStorage:', error)
                 }

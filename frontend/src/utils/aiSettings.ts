@@ -22,8 +22,8 @@ export const PRESETS: Preset[] = [
 ]
 
 // A key in browser storage is per-viewer by nature: it stays on this device and is sent only with the chat's own requests.
-const OWN_KEY = 'jdraw-ai-own'
-const SOURCE_KEY = 'jdraw-ai-source'
+const OWN_KEY = 'daigram-ai-own'
+const SOURCE_KEY = 'daigram-ai-source'
 
 export function loadOwn(): OwnModel | null {
   try {
