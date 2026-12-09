@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
-import net from 'node:net';
 import WebSocket from 'ws';
+import { freePort } from './lib/free-port.mjs';
 
 const failures = [];
 async function check(name, fn) {
@@ -16,9 +16,6 @@ async function check(name, fn) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const json = { 'content-type': 'application/json' };
 
-const freePort = () => new Promise(resolve => {
-  const probe = net.createServer().listen(0, '127.0.0.1', () => { const p = probe.address().port; probe.close(() => resolve(p)); });
-});
 
 async function startServer(env = {}) {
   const port = await freePort();
