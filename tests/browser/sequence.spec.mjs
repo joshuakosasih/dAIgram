@@ -22,7 +22,7 @@ test('messages stay level and attached to their ports when a participant is drag
   await expect.poll(() => paintedBox(page, GREEN)).not.toBeNull();
   const lane = await paintedBox(page, GREEN);
   const at = { x: (lane.left + lane.right) / 2, y: lane.bottom - 12 };
-  const lifelineX = async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'api-lifeline').x;
+  const lifelineX = async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'api:lifeline').x;
   const before = await lifelineX();
 
   await page.mouse.move(at.x, at.y);

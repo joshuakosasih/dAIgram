@@ -121,7 +121,9 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const participants = nodes.filter(node => node.kind === 'participant');
   for (const port of elements.filter(e => intentOf(e).part === 'port')) {
     const lane = port.groupIds?.[0];
-    const owner = lane && participants.find(node => byElement.get(node.element)?.groupIds?.includes(lane));
+    // Ungrouped, a port is still known by the participant id it carries, as long as only one participant has it.
+    const named = participants.filter(node => intentOf(byElement.get(node.element)!).id === intentOf(port).id);
+    const owner = (lane && participants.find(node => byElement.get(node.element)?.groupIds?.includes(lane))) || (named.length === 1 ? named[0] : undefined);
     if (owner) nodeOfElement.set(port.id, owner.id);
   }
 
@@ -146,7 +148,9 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     });
   }
 
-  const sequence = participants.length > 0;
+  // Shapes that are not participants make it a flowchart, so a flowchart beside a sequence diagram keeps its own order and kinds.
+  const sequence = participants.length > 0 && participants.length === nodes.length;
+  if (participants.length > 0 && !sequence) warnings.push('The canvas has a sequence diagram and other shapes: pass a frame to read one of them as a sequence diagram');
   if (sequence) edges.sort((a, b) => byElement.get(a.element)!.y - byElement.get(b.element)!.y);
   const groups: ExtractedGroup[] = zones.map(zone => {
     const id = intentOf(zone).group!;

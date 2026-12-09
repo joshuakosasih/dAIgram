@@ -80,7 +80,7 @@ const DefinitionArgs = z.object({
 /** What differs between a definition of the diagram and what the canvas shows: missing, extra, changed, reversed. */
 export async function diffAgainstCanvas(args: unknown) {
   const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
-  const parsed = mermaid === undefined ? undefined : /^\s*(?:%%.*\n\s*)*sequenceDiagram\b/.test(mermaid) ? parseSequence(mermaid) : parseFlowchart(mermaid);
+  const parsed = mermaid === undefined ? undefined : /^\s*(?:---[\s\S]*?\n---\s*\n\s*)?(?:%%.*\n\s*)*sequenceDiagram\b/.test(mermaid) ? parseSequence(mermaid) : parseFlowchart(mermaid);
   const definition = parsed ? { ...parsed, looseStyle: true } : { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
   const canvas = extractDiagram(await canvasElements(frameRef));
   const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];

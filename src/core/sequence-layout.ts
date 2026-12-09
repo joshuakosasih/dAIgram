@@ -34,8 +34,9 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
   });
   if (spec.groups?.length) warnings.push('Groups are not drawn in a sequence diagram');
 
-  const ids = (id: string, n?: number): string[] => [id, `${id}-lifeline`, ...Array.from({ length: n ?? 0 }, (_, i) => `${id}-port-${i + 1}`)];
-  const wanted = [...participants.flatMap(p => ids(p.id, messages.length * 2)), ...messages.map((_, i) => `message-${i + 1}`)];
+  // A participant id has no colon, so none of these can be another participant's id.
+  const ids = (id: string, n: number): string[] => [id, `${id}:lifeline`, `${id}:lane`, ...Array.from({ length: n }, (_, i) => `${id}:port-${i + 1}`)];
+  const wanted = [...participants.flatMap(p => ids(p.id, messages.length * 2)), ...messages.map((_, i) => `message:${i + 1}`)];
   let prefix = spec.idPrefix ?? '';
   if (wanted.some(id => taken.has(prefix + id))) {
     const base = prefix;
@@ -70,15 +71,15 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
     const y = messageY(i);
     const ports = [a, b].map((at, end) => {
       const color = PALETTE[participants[at]!.color ?? DEFAULT_COLOR.box];
-      const id = `${prefix}${participants[at]!.id}-port-${i * 2 + end + 1}`;
-      const port: DiagramElement = { id, type: 'rectangle', x: centers[at]! - PORT / 2, y: y - PORT / 2, width: PORT, height: PORT, strokeColor: color.stroke, backgroundColor: color.stroke, fillStyle: 'solid', roughness: 0, groupIds: [`${prefix}${participants[at]!.id}-lane`], ...intent({ id: participants[at]!.id, part: 'port' }) };
+      const id = `${prefix}${participants[at]!.id}:port-${i * 2 + end + 1}`;
+      const port: DiagramElement = { id, type: 'rectangle', x: centers[at]! - PORT / 2, y: y - PORT / 2, width: PORT, height: PORT, strokeColor: color.stroke, backgroundColor: color.stroke, fillStyle: 'solid', roughness: 0, groupIds: [`${prefix}${participants[at]!.id}:lane`], ...intent({ id: participants[at]!.id, part: 'port' }) };
       portOf[at]!.push(port);
       return port;
     });
     const rightwards = centers[a]! < centers[b]!;
     const startX = centers[a]! + (rightwards ? PORT / 2 : -PORT / 2);
     const endX = centers[b]! + (rightwards ? -PORT / 2 : PORT / 2);
-    const id = `${prefix}message-${i + 1}`;
+    const id = `${prefix}message:${i + 1}`;
     ports[0]!.boundElements = [{ type: 'arrow', id }];
     ports[1]!.boundElements = [{ type: 'arrow', id }];
     arrows.push({
@@ -90,12 +91,12 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
   });
 
   participants.forEach((p, i) => {
-    const group = [`${prefix}${p.id}-lane`];
+    const group = [`${prefix}${p.id}:lane`];
     const [header] = sized[i]!.build(centers[i]! - sized[i]!.width / 2, 0);
     elements.push({ ...header!, groupIds: group, ...intent({ id: p.id, kind: 'participant' }) });
     shapes[p.id] = `${prefix}${p.id}`;
     const stroke = PALETTE[p.color ?? DEFAULT_COLOR.box].stroke;
-    elements.push({ id: `${prefix}${p.id}-lifeline`, type: 'line', x: centers[i]!, y: sized[i]!.height, width: 0, height: lifelineEnd - sized[i]!.height, points: [[0, 0], [0, lifelineEnd - sized[i]!.height]], strokeColor: stroke, strokeStyle: 'dashed', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
+    elements.push({ id: `${prefix}${p.id}:lifeline`, type: 'line', x: centers[i]!, y: sized[i]!.height, width: 0, height: lifelineEnd - sized[i]!.height, points: [[0, 0], [0, lifelineEnd - sized[i]!.height]], strokeColor: stroke, strokeStyle: 'dashed', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
     elements.push(...portOf[i]!);
   });
 

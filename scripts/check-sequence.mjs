@@ -23,11 +23,14 @@ await check('a Mermaid sequence diagram is read: participants with names, messag
     C->>A: POST /orders
     A-->>C: 201 Created
     A-)U: notify
+    U->>A
+    A->>A: retry
     loop every minute
     Note over A: ignored`);
   assert.deepEqual(read.nodes.map(n => [n.id, n.label, n.kind]), [['C', 'Client', 'participant'], ['U', 'User\nagent', 'participant'], ['A', undefined, 'participant']]);
-  assert.deepEqual(read.edges, [{ from: 'C', to: 'A', label: 'POST /orders' }, { from: 'A', to: 'C', label: '201 Created', style: 'dashed' }, { from: 'A', to: 'U', label: 'notify' }]);
-  assert.equal(read.warnings.length, 2);
+  assert.deepEqual(read.edges, [{ from: 'C', to: 'A', label: 'POST /orders' }, { from: 'A', to: 'C', label: '201 Created', style: 'dashed' }, { from: 'A', to: 'U', label: 'notify' }, { from: 'U', to: 'A' }]);
+  assert.equal(read.warnings.length, 3);
+  assert.deepEqual(parseSequence('---\ntitle: x\n---\nsequenceDiagram\n  A->>B: hi').edges, [{ from: 'A', to: 'B', label: 'hi' }]);
 });
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -112,6 +115,30 @@ try {
     const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'hi' }, { from: 'a', to: 'zzz' }, { from: 'b', to: 'b' }] });
     assert.equal(result.warnings.length, 2);
     assert.equal((await scene()).filter(e => e.type === 'arrow').length, 1);
+  });
+
+  await check('ids made for one participant never clash with another participant\'s, and a message called message-1 is fine', async () => {
+    await clear();
+    const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'api' }, { id: 'api-lifeline' }, { id: 'message-1' }], edges: [{ from: 'api', to: 'api-lifeline', label: 'x' }, { from: 'api-lifeline', to: 'message-1' }] });
+    assert.equal(result.warnings, undefined);
+    const ids = (await scene()).map(e => e.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal((await tool('extract_diagram', {})).edges.length, 2);
+  });
+
+  await check('messages are still read when a lane is ungrouped, and a flowchart beside a sequence diagram stays a flowchart', async () => {
+    await clear();
+    await tool('layout_diagram', orders);
+    const ungrouped = (await scene()).map(e => ({ ...e, groupIds: [] }));
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: ungrouped }) });
+    assert.equal((await tool('extract_diagram', {})).edges.length, 4);
+    await clear();
+    await tool('layout_diagram', orders);
+    await tool('layout_diagram', { nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], idPrefix: 'f-' });
+    const mixed = await tool('extract_diagram', {});
+    assert.equal(mixed.type, 'flow');
+    assert.ok(mixed.warnings.some(w => /pass a frame/.test(w)));
+    assert.equal((await tool('update_diagram', { dryRun: true, change: { nodes: [{ node: 'A', label: 'Alpha' }] } })).dryRun, true);
   });
 
   await check('update_diagram says that a sequence diagram is not changed this way', async () => {
