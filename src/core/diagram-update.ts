@@ -74,12 +74,20 @@ export function placeNode(
   return rightOfAll(size, obstacles);
 }
 
+export const SEQUENCE_UNSUPPORTED = 'update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools';
+
 /** A node of the canvas by its id, or by its label when only one has it. A miss says what is there. */
 export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
-  const byId = canvas.nodes.find(node => node.id === ref);
-  if (byId) return byId;
+  const found = canvas.nodes.find(node => node.id === ref) ?? (() => {
+    const byLabel = canvas.nodes.filter(node => norm(node.label) === norm(ref));
+    return byLabel.length === 1 ? byLabel[0] : undefined;
+  })();
+  if (found) {
+    // A participant's lifeline and ports go with it, which only a sequence diagram's own tools know about.
+    if (found.kind === 'participant') throw new Error(SEQUENCE_UNSUPPORTED);
+    return found;
+  }
   const byLabel = canvas.nodes.filter(node => norm(node.label) === norm(ref));
-  if (byLabel.length === 1) return byLabel[0]!;
   const list = (nodes: readonly ExtractedNode[]): string => nodes.slice(0, 12).map(node => `${node.id} ("${node.label}")`).join(', ');
   if (byLabel.length > 1) throw new Error(`"${ref}" is more than one node: ${list(byLabel)}. Use the id.`);
   throw new Error(`There is no node "${ref}" on the canvas. It has: ${list(canvas.nodes)}${canvas.nodes.length > 12 ? ', …' : ''}`);

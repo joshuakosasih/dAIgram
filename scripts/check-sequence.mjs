@@ -139,6 +139,8 @@ try {
     assert.equal(mixed.type, 'flow');
     assert.ok(mixed.warnings.some(w => /pass a frame/.test(w)));
     assert.equal((await tool('update_diagram', { dryRun: true, change: { nodes: [{ node: 'A', label: 'Alpha' }] } })).dryRun, true);
+    await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['client'] } }), /sequence diagrams/);
+    await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'api', to: 'A' }] } }), /sequence diagrams/);
   });
 
   await check('update_diagram says that a sequence diagram is not changed this way', async () => {
