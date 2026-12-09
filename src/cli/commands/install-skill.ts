@@ -26,7 +26,6 @@ function expandHome(input: string): string {
   return input;
 }
 
-// Where each agent keeps its skills.
 const AGENT_ROOTS: Record<string, string[]> = { claude: ['.claude', 'skills'], codex: ['.codex', 'skills'] };
 
 /** `all`, an agent name, several agent names with commas, or a skills folder. */

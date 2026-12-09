@@ -16,7 +16,6 @@ async function check(name, fn) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const json = { 'content-type': 'application/json' };
 
-
 async function startServer(env = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, ['dist/server.js'], {

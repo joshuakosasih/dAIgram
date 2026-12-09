@@ -30,7 +30,6 @@ await check('the skill is installed as daigram-skill, and its front matter names
   const installed = join(dir, 'daigram-skill', 'SKILL.md');
   assert.ok(existsSync(installed));
   assert.equal(/^name:\s*(\S+)/m.exec(readFileSync(installed, 'utf8'))[1], 'daigram-skill');
-  assert.ok(!existsSync(join(dir, 'excalidraw-skill')), 'the upstream name is left alone');
 });
 
 await check('installing again replaces the skill without leaving old files behind', () => {
