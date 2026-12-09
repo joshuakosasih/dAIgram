@@ -117,7 +117,8 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
 
   const shapes = elements.filter(e => SHAPES.has(e.type));
   const texts = elements.filter(e => e.type === 'text');
-  const arrows = elements.filter(e => e.type === 'arrow' || e.type === 'line');
+  // A line joined to nothing is decoration (a divider, a lifeline), not a connector.
+  const arrows = elements.filter(e => e.type === 'arrow' || (e.type === 'line' && arrowEnds(e).some(Boolean)));
   const boundText = new Map<string, ServerElement>();
   for (const t of texts) if (t.containerId && byId.has(t.containerId)) boundText.set(t.containerId, t);
 

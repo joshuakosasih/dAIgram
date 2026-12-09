@@ -63,7 +63,7 @@ const LINE_EM = 1.25;
 const GROUP_PAD = { top: 44, side: 24, bottom: 24 };
 
 // What a shape means, kept on it so it can be read back (see diagram-extract.ts); the position and look stay the layout's.
-const intent = (record: Record<string, string>): { customData: { intent: Record<string, string> } } => ({ customData: { intent: record } });
+export const intent = (record: Record<string, string>): { customData: { intent: Record<string, string> } } => ({ customData: { intent: record } });
 
 const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
 const linesOf = (text: string): string[] => text.split('\n');
@@ -219,6 +219,17 @@ function plan(spec: DiagramSpec): Plan {
   return { nodes, edges, groups, parts, warnings, ids };
 }
 
+/** The prefix to put in front of every id: the one asked for, or one that makes none of `ids` clash with what is on the canvas. */
+export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>, requested: string | undefined, warnings: string[]): string {
+  const base = requested ?? '';
+  let prefix = base;
+  if (ids.some(id => taken.has(prefix + id))) {
+    for (let n = 2; ids.some(id => taken.has(prefix + id)); n++) prefix = `${base}d${n}-`;
+    warnings.push(`Some ids were already on the canvas, so "${prefix}" was put in front of every id`);
+  }
+  return prefix;
+}
+
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
@@ -226,12 +237,7 @@ function plan(spec: DiagramSpec): Plan {
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set()): Promise<LaidOutDiagram> {
   const drawn = plan(spec);
   const warnings = [...drawn.warnings];
-  let prefix = spec.idPrefix ?? '';
-  if (drawn.ids.some(id => taken.has(prefix + id))) {
-    const base = prefix;
-    for (let n = 2; drawn.ids.some(id => taken.has(prefix + id)); n++) prefix = `${base}d${n}-`;
-    warnings.push(`Some ids were already on the canvas, so "${prefix}" was put in front of every id`);
-  }
+  const prefix = choosePrefix(drawn.ids, taken, spec.idPrefix, warnings);
   const grouped = new Map<string, string>();
   for (const group of drawn.groups) for (const member of group.nodes) grouped.set(member, group.zone);
   const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id))]));

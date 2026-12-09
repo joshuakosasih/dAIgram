@@ -9,7 +9,7 @@ import { buildNode, PALETTE } from './diagram-layout.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { findNode, GROUP_PAD, inside, placeNode } from './diagram-update.js';
+import { findNode, GROUP_PAD, inside, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds } from './layout-check.js';
@@ -70,6 +70,7 @@ export async function updateDiagram(args: unknown) {
   const byElement = new Map(all.map(e => [e.id, e]));
   const inScope = new Set(scope ? all.filter(e => e.id === scope.frame.id || e.frameId === scope.frame.id).map(e => e.id) : all.map(e => e.id));
   const canvas = extractDiagram(all.filter(e => inScope.has(e.id)));
+  if (canvas.type === 'sequence') throw new Error(SEQUENCE_UNSUPPORTED);
   const summary: string[] = [];
   const warnings: string[] = [];
 

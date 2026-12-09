@@ -148,10 +148,11 @@ export const tools: Tool[] = [
   },
   {
     name: 'layout_diagram',
-    description: 'Draw a whole diagram from a description of what it contains, without choosing any coordinates: the shapes are placed in layers, sized to their labels, and joined by right-angled arrows that go round the other shapes. Use it for flowcharts, architecture diagrams, ER diagrams, process flows and decision trees, and put what you want to say in nodes, edges and groups. Node kinds: box (default), decision (diamond), terminator (start/end), database, note, and cards: table (title + rows of {name, value: type, marker: PK/FK}), step (title + rows like {name: "Reads", value: "orders"}, optional number) and json (title + a json value shown as text). Edges join node ids and can have a label and a solid, dashed or dotted style (solid for data relationships, dashed for what the code decides at run time). Groups draw a labelled zone around their nodes. What cannot be drawn (an edge to an unknown node, a repeated edge) is left out and listed in `warnings`. The reply gives each node\'s shape id and any layout problems found. Without x/y or a frame the diagram goes to the right of what is there. If an id is already on the canvas, a prefix is put in front of every id and returned as `idPrefix`.',
+    description: 'Draw a whole diagram from a description of what it contains, without choosing any coordinates: the shapes are placed in layers, sized to their labels, and joined by right-angled arrows that go round the other shapes. Use it for flowcharts, architecture diagrams, ER diagrams, process flows and decision trees, and put what you want to say in nodes, edges and groups. For a sequence diagram set type "sequence": the nodes are the participants and the edges are the messages, drawn top to bottom in the order given, each attached to the lifelines of the two participants it joins (dashed for a reply); groups, kinds and direction do not apply. Node kinds: box (default), decision (diamond), terminator (start/end), database, note, and cards: table (title + rows of {name, value: type, marker: PK/FK}), step (title + rows like {name: "Reads", value: "orders"}, optional number) and json (title + a json value shown as text). Edges join node ids and can have a label and a solid, dashed or dotted style (solid for data relationships, dashed for what the code decides at run time). Groups draw a labelled zone around their nodes. What cannot be drawn (an edge to an unknown node, a repeated edge) is left out and listed in `warnings`. The reply gives each node\'s shape id and any layout problems found. Without x/y or a frame the diagram goes to the right of what is there. If an id is already on the canvas, a prefix is put in front of every id and returned as `idPrefix`.',
     inputSchema: {
       type: 'object',
       properties: {
+        type: { type: 'string', enum: ['flow', 'sequence'], description: 'Default flow' },
         nodes: {
           type: 'array', minItems: 1, maxItems: 100,
           items: {
@@ -227,7 +228,7 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         frame: { type: 'string', description: 'Frame name or id: only this frame' },
-        format: { type: 'string', enum: ['json', 'mermaid'], description: '"json" (default) or "mermaid" flowchart text' }
+        format: { type: 'string', enum: ['json', 'mermaid'], description: '"json" (default) or "mermaid" text (a flowchart, or a sequenceDiagram for a sequence diagram)' }
       }
     }
   },
@@ -240,7 +241,7 @@ export const tools: Tool[] = [
         nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string' } }, required: ['id'] } },
         edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } },
         groups: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['label', 'nodes'] } },
-        mermaid: { type: 'string', description: 'A Mermaid flowchart instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
+        mermaid: { type: 'string', description: 'A Mermaid flowchart or sequenceDiagram instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
         frame: { type: 'string', description: 'Frame name or id: compare against this frame only' }
       }
     }
