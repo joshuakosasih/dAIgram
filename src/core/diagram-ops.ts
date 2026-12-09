@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { batchCreateElementsStrict, getElements } from './canvas-client.js';
+import { batchCreateElementsStrict, getElements, sendMermaid } from './canvas-client.js';
 import { layoutDiagram } from './diagram-layout.js';
 import { layoutSequence } from './sequence-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
@@ -85,4 +85,27 @@ export async function diffAgainstCanvas(args: unknown) {
   const canvas = extractDiagram(await canvasElements(frameRef));
   const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];
   return { ...diffDiagram(canvas, definition), ...(warnings.length ? { warnings } : {}) };
+}
+
+const safeId = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 60) || 'p';
+
+/** Mermaid text onto the canvas: a sequence diagram gets our own layout (its messages stay attached), anything else is converted by the server. */
+export async function importMermaid(mermaidDiagram: string, config?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!isSequence(mermaidDiagram)) return { ...(await sendMermaid(mermaidDiagram, config)) };
+  const parsed = parseSequence(mermaidDiagram);
+  const ids = new Map<string, string>();
+  const used = new Set<string>();
+  for (const node of parsed.nodes) {
+    let id = safeId(node.id);
+    for (let n = 2; used.has(id); n++) id = `${safeId(node.id)}-${n}`;
+    used.add(id);
+    ids.set(node.id, id);
+  }
+  const drawn = await drawDiagram({
+    type: 'sequence',
+    nodes: parsed.nodes.map(node => ({ id: ids.get(node.id)!, label: node.label ?? node.id })),
+    edges: (parsed.edges ?? []).map(edge => ({ ...edge, from: ids.get(edge.from)!, to: ids.get(edge.to)! }))
+  });
+  const warnings = [...parsed.warnings, ...((drawn.warnings as string[] | undefined) ?? [])];
+  return { success: true, count: drawn.count, ...(warnings.length ? { warnings } : {}), message: 'Drew the sequence diagram with its own layout, so every message stays attached to its lifelines.' };
 }

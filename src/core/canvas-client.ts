@@ -30,6 +30,11 @@ export interface ApiResponse {
   count?: number;
 }
 
+export interface MermaidResponse extends ApiResponse {
+  elementIds?: string[];
+  fileCount?: number;
+}
+
 export interface SyncResponse {
   element?: ServerElement;
   elements?: ServerElement[];
@@ -329,8 +334,8 @@ export async function deleteComment(id: string): Promise<void> {
   await requestJson(`/api/comments/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export async function sendMermaid(mermaidDiagram: string, config?: Record<string, unknown>): Promise<ApiResponse> {
-  return requestJson('/api/elements/from-mermaid', {
+export async function sendMermaid(mermaidDiagram: string, config?: Record<string, unknown>): Promise<MermaidResponse> {
+  return requestJson<MermaidResponse>('/api/elements/from-mermaid', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mermaidDiagram, config })

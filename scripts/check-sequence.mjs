@@ -111,6 +111,19 @@ try {
     assert.deepEqual(changed.missingEdges.map(e => [e.from, e.to]), [['client', 'db']]);
   });
 
+  await check('create_from_mermaid draws sequence text with the sequence layout, so every message is attached', async () => {
+    await clear();
+    const result = await tool('create_from_mermaid', { mermaidDiagram: 'sequenceDiagram\n  participant C as Client\n  C->>API: POST /orders\n  API-->>C: 201 Created\n  C->>C: ignored' });
+    assert.equal(result.success, true);
+    assert.equal(result.warnings.length, 1);
+    const arrows = (await scene()).filter(e => e.type === 'arrow');
+    assert.equal(arrows.length, 2);
+    assert.ok(arrows.every(a => a.startBinding?.elementId && a.endBinding?.elementId));
+    const extracted = await tool('extract_diagram', {});
+    assert.deepEqual(extracted.nodes.map(n => [n.id, n.label]), [['C', 'Client'], ['API', 'API']]);
+    assert.deepEqual(extracted.edges.map(e => [e.from, e.to, e.label, e.style]), [['C', 'API', 'POST /orders', undefined], ['API', 'C', '201 Created', 'dashed']]);
+  });
+
   await check('a message to an unknown participant or to itself is left out and reported', async () => {
     await clear();
     const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'hi' }, { from: 'a', to: 'zzz' }, { from: 'b', to: 'b' }] });
