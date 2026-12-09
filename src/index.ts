@@ -8,7 +8,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import type { StdioServerHandle } from '@modelcontextprotocol/server/stdio';
 import logger from './utils/logger.js';
 import { isMainModule } from './core/entry.js';
-import { ENABLE_CANVAS_SYNC, EXCALIDRAW_NO_AUTOSTART, EXPRESS_SERVER_URL } from './core/config.js';
+import { ENABLE_CANVAS_SYNC, DAIGRAM_NO_AUTOSTART, EXPRESS_SERVER_URL } from './core/config.js';
 import { assertExtraHeadersUsable } from './core/request-headers.js';
 import { excalidrawMcpServerFactory } from './core/mcp-server.js';
 import { ensureCanvasReadyForMcpTool } from './core/canvas-state.js';
@@ -16,7 +16,7 @@ import { ensureCanvasReadyForMcpTool } from './core/canvas-state.js';
 // Start server
 async function runServer(): Promise<StdioServerHandle> {
   try {
-    // Fail fast on a bad EXCALIDRAW_HEADERS / insecure URL combination instead of
+    // Fail fast on a bad DAIGRAM_HEADERS / insecure URL combination instead of
     // surfacing it later as a generic tool failure.
     assertExtraHeadersUsable(EXPRESS_SERVER_URL);
     logger.info('Starting Excalidraw MCP server...');
@@ -36,7 +36,7 @@ async function runServer(): Promise<StdioServerHandle> {
     // Kick off auto-start after the stdio transport is connected so the MCP
     // handshake stays fast. Canvas-backed tools await the same promise before
     // touching HTTP, which avoids a first-tool race.
-    if (ENABLE_CANVAS_SYNC && !EXCALIDRAW_NO_AUTOSTART) {
+    if (ENABLE_CANVAS_SYNC && !DAIGRAM_NO_AUTOSTART) {
       void ensureCanvasReadyForMcpTool().catch(error => {
         logger.warn('Canvas auto-start failed:', (error as Error).message);
       });

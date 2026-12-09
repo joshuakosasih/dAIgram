@@ -92,7 +92,7 @@ try {
     env: {
       ...process.env,
       EXPRESS_SERVER_URL: `http://127.0.0.1:${port}`,
-      EXCALIDRAW_NO_AUTOSTART: '1'
+      DAIGRAM_NO_AUTOSTART: '1'
     }
   });
   let cliOut = '';

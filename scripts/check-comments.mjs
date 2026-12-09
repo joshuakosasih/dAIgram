@@ -93,7 +93,7 @@ await check('resolving without a note adds no message', async () => {
 
 const cli = (args) => new Promise(resolve => {
   const child = spawn(process.execPath, ['dist/bin.js', ...args], {
-    env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: server.base, EXCALIDRAW_NO_AUTOSTART: '1' },
+    env: { PATH: process.env.PATH, EXPRESS_SERVER_URL: server.base, DAIGRAM_NO_AUTOSTART: '1' },
   });
   let stdout = '';
   let stderr = '';
@@ -195,7 +195,7 @@ await check('a comment holds at most 50 messages and the canvas 200 comments', a
 await server.stop();
 
 const dataDir = mkdtempSync(join(tmpdir(), 'comments-'));
-const first = await startServer({ EXCALIDRAW_DATA_DIR: dataDir });
+const first = await startServer({ DAIGRAM_DATA_DIR: dataDir });
 const anchored = (await first.call('/api/elements', 'POST', { type: 'ellipse', x: 10, y: 20, width: 50, height: 50 })).body.element;
 const saved = (await first.call('/api/comments', 'POST', { text: 'keep me', x: 30, y: 40, anchorElementId: anchored.id })).body.comment;
 await first.call(`/api/comments/${saved.id}/resolve`, 'POST', { note: 'noted' });
@@ -204,7 +204,7 @@ const written = (await first.call('/api/comments')).body.comments;
 await first.stop();
 
 await check('comments survive a restart with durable state', async () => {
-  const second = await startServer({ EXCALIDRAW_DATA_DIR: dataDir });
+  const second = await startServer({ DAIGRAM_DATA_DIR: dataDir });
   try {
     assert.deepEqual((await second.call('/api/comments')).body.comments, written);
   } finally {
@@ -222,7 +222,7 @@ const checkpoint = (comments) => {
 
 await check('a checkpoint written before comments existed still loads', async () => {
   const directory = checkpoint();
-  const old = await startServer({ EXCALIDRAW_DATA_DIR: directory });
+  const old = await startServer({ DAIGRAM_DATA_DIR: directory });
   try {
     assert.deepEqual((await old.call('/api/comments')).body.comments, []);
   } finally {
@@ -234,7 +234,7 @@ await check('a checkpoint written before comments existed still loads', async ()
 for (const [name, bad] of [['a malformed comment', [{ id: 'broken' }]], ['a null comments field', null]]) await check(`${name} in a checkpoint stops startup instead of loading half a canvas`, async () => {
   const directory = checkpoint(bad);
   const child = spawn(process.execPath, ['dist/server.js'], {
-    env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(await freePort()), LOG_LEVEL: 'error', EXCALIDRAW_DATA_DIR: directory }, stdio: 'ignore',
+    env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(await freePort()), LOG_LEVEL: 'error', DAIGRAM_DATA_DIR: directory }, stdio: 'ignore',
   });
   const code = await Promise.race([new Promise(resolve => child.on('exit', resolve)), sleep(10000).then(() => 'still running')]);
   child.kill('SIGKILL');

@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
-import { EXPRESS_SERVER_URL, ENABLE_CANVAS_SYNC, EXCALIDRAW_NO_AUTOSTART } from './config.js';
+import { EXPRESS_SERVER_URL, ENABLE_CANVAS_SYNC, DAIGRAM_NO_AUTOSTART } from './config.js';
 import { getHealth, CANVAS_SERVICE_NAME, foreignServiceError, markCanvasIdentityVerified } from './canvas-client.js';
 
 export { foreignServiceError };
@@ -96,8 +96,8 @@ export async function ensureCanvasRunning(options: { timeoutMs?: number; force?:
   }
 
   if (!options.force) {
-    if (EXCALIDRAW_NO_AUTOSTART) {
-      throw unreachableError('auto-start disabled by EXCALIDRAW_NO_AUTOSTART=1');
+    if (DAIGRAM_NO_AUTOSTART) {
+      throw unreachableError('auto-start disabled by DAIGRAM_NO_AUTOSTART=1');
     }
     if (!ENABLE_CANVAS_SYNC) {
       throw unreachableError('auto-start disabled because ENABLE_CANVAS_SYNC=false');

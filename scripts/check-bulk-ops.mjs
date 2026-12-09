@@ -41,7 +41,7 @@ const seed = elements => fetch(`${base}/api/elements/batch`, { method: 'POST', h
 const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements;
 const find = async id => (await scene()).find(e => e.id === id);
 const cli = (...args) => {
-  const run = spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+  const run = spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   return JSON.parse(run.stdout);
 };
@@ -207,7 +207,7 @@ try {
     const dir = mkdtempSync(join(tmpdir(), 'apply-'));
     const file = join(dir, 'patch.json');
     writeFileSync(file, JSON.stringify({ delete: ['keep'], create: [{ id: 'keep', type: 'rectangle', x: 'bad', y: 0 }] }));
-    const run = spawnSync('node', [join(root, 'dist', 'bin.js'), 'apply', file], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    const run = spawnSync('node', [join(root, 'dist', 'bin.js'), 'apply', file], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
     assert.notEqual(run.status, 0);
     assert.equal((await find('keep')).width, 50);
   });

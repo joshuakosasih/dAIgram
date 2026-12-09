@@ -176,7 +176,7 @@ try {
     const dir = mkdtempSync(join(tmpdir(), 'diagram-'));
     const file = join(dir, 'd.json');
     writeFileSync(file, JSON.stringify({ ...flow, idPrefix: 'c-' }));
-    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'layout', file], { env: { ...env, EXCALIDRAW_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'layout', file], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stderr);
     assert.ok(JSON.parse(cli.stdout).count > 6);
     assert.ok((await scene()).some(e => e.id === 'c-start'));

@@ -4,15 +4,15 @@
 
 - Canvas base URL: `EXPRESS_SERVER_URL` (default `http://127.0.0.1:3000`); CLI also accepts `--url <canvasUrl>`
 - Canvas health: `GET /health` or `npx -y daigram status`
-- Auto-start: any canvas-touching CLI command starts the server if it's down (opt out with `EXCALIDRAW_NO_AUTOSTART=1`)
-- Persistence: `EXCALIDRAW_DATA_DIR` keeps elements, image files and named snapshots across restarts; unset means in-memory only. Selection is never persisted.
-- Sharing: `EXCALIDRAW_SHARE_UPLOAD_URL` and `EXCALIDRAW_SHARE_BASE_URL` select a self-hosted backend/app; defaults use excalidraw.com.
-- PNG rasterizer timeout: `EXCALIDRAW_PNG_WORKER_TIMEOUT_MS` (default `120000` milliseconds).
+- Auto-start: any canvas-touching CLI command starts the server if it's down (opt out with `DAIGRAM_NO_AUTOSTART=1`)
+- Persistence: `DAIGRAM_DATA_DIR` keeps elements, image files and named snapshots across restarts; unset means in-memory only. Selection is never persisted.
+- Sharing: `DAIGRAM_SHARE_UPLOAD_URL` and `DAIGRAM_SHARE_BASE_URL` select a self-hosted backend/app; defaults use excalidraw.com.
+- PNG rasterizer timeout: `DAIGRAM_PNG_WORKER_TIMEOUT_MS` (default `120000` milliseconds).
 
 ## CLI Reference
 
 `npx -y daigram <command>` (or `daigram <command>` after `npm i -g`).
-JSON results on stdout — except `describe` (plain text) and raw-content output when `--out` is omitted (`export` scene JSON, `screenshot --format svg`). Diagnostics on stderr. Exit codes: 0 ok, 1 error, 2 usage, 3 canvas unreachable, 4 browser tab required (only `mermaid` and `screenshot --renderer browser`). Explicit `start` overrides `EXCALIDRAW_NO_AUTOSTART=1`.
+JSON results on stdout — except `describe` (plain text) and raw-content output when `--out` is omitted (`export` scene JSON, `screenshot --format svg`). Diagnostics on stderr. Exit codes: 0 ok, 1 error, 2 usage, 3 canvas unreachable, 4 browser tab required (only `mermaid` and `screenshot --renderer browser`). Explicit `start` overrides `DAIGRAM_NO_AUTOSTART=1`.
 
 ### Server
 
@@ -151,8 +151,8 @@ JSON results on stdout — except `describe` (plain text) and raw-content output
 
 Notes:
 
-- **MCP file paths**: must stay inside `EXCALIDRAW_EXPORT_DIR` after resolving symlinks; broken symlinks are refused. Scene export: `.excalidraw`, `.json`, `.md`; import: the same plus `.png`; image export: `.png` / `.svg` matching format. CLI file I/O is unaffected.
-- **Snapshots**: in memory by default; survive restarts only with `EXCALIDRAW_DATA_DIR`.
+- **MCP file paths**: must stay inside `DAIGRAM_EXPORT_DIR` after resolving symlinks; broken symlinks are refused. Scene export: `.excalidraw`, `.json`, `.md`; import: the same plus `.png`; image export: `.png` / `.svg` matching format. CLI file I/O is unaffected.
+- **Snapshots**: in memory by default; survive restarts only with `DAIGRAM_DATA_DIR`.
 - **CLI + MCP**: Set `text` on shapes to label them (auto-converts to `label.text`). Use `startElementId`/`endElementId` on arrows.
 - **CLI `apply.update`**: Update entries can use either direct fields (`{"id":"a","x":120}`) or a `set` object (`{"id":"a","set":{"x":120}}`). Do not mix both forms in one update entry.
 - **Raw REST**: Use `"label": {"text": "..."}` for shape labels. Use `"start": {"id": "..."}` / `"end": {"id": "..."}` for arrow binding. (Different format!)

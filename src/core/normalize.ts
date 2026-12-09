@@ -43,7 +43,7 @@ export function sanitizeFilePath(filePath: string, allowedExtensions: readonly s
   if (!resolved.startsWith(allowedDir + path.sep)) {
     throw new Error(
       `Path traversal blocked: "${filePath}" resolves outside the allowed directory "${allowedDir}". ` +
-      `Set EXCALIDRAW_EXPORT_DIR to change the allowed base directory.`
+      `Set DAIGRAM_EXPORT_DIR to change the allowed base directory.`
     );
   }
   return resolved;

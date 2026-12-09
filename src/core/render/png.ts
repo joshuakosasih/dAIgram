@@ -76,7 +76,7 @@ export function svgToPng(svg: string, options: PngOptions): PngResult {
 // server, whose in-memory scene would be lost with the process. A dead
 // worker surfaces as an ordinary Error here; the server keeps running.
 const PNG_WORKER_PATH = fileURLToPath(new URL('./png-worker.js', import.meta.url));
-const PNG_WORKER_TIMEOUT_MS = Number(process.env.EXCALIDRAW_PNG_WORKER_TIMEOUT_MS) || 120_000;
+const PNG_WORKER_TIMEOUT_MS = Number(process.env.DAIGRAM_PNG_WORKER_TIMEOUT_MS) || 120_000;
 
 export async function svgToPngIsolated(svg: string, options: PngOptions): Promise<PngResult> {
   return new Promise<PngResult>((resolve, reject) => {
