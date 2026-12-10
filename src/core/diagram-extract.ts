@@ -75,7 +75,12 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const holds = (holder: ServerElement, inner: ServerElement): boolean => {
     const { x0, y0, x1, y1 } = box(holder);
     const [cx, cy] = [inner.x + (inner.width ?? 0) / 2, inner.y + (inner.height ?? 0) / 2];
-    return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+    return (holder.frameId ?? null) === (inner.frameId ?? null) && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+  };
+  // Whole of `inner` lies within `holder`: for a line, whose middle can lie inside a shape that it only crosses.
+  const encloses = (holder: ServerElement, inner: ServerElement): boolean => {
+    const [a, b] = [box(holder), box(inner)];
+    return (holder.frameId ?? null) === (inner.frameId ?? null) && b.x0 >= a.x0 - 1 && b.y0 >= a.y0 - 1 && b.x1 <= a.x1 + 1 && b.y1 <= a.y1 + 1;
   };
   const partOf = (holder: Loose, part: string, key: 'id' | 'group'): Loose | undefined =>
     partElements.find(p => intentOf(p).part === part && intentOf(p)[key] === intentOf(holder)[key] && holds(holder, p));
@@ -120,16 +125,15 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const kind = intent.kind ?? inferKind(element);
     const card = CARD_KINDS.has(kind) ? { header: partOf(element, 'header', 'id'), body: partOf(element, 'body', 'id') } : undefined;
     let label = card?.header ? textOf(card.header) : textOf(element);
-    if (!label && isMarker(element)) label = arrowStarts.has(element.id) && !arrowStops.has(element.id) ? 'start' : arrowStops.has(element.id) && !arrowStarts.has(element.id) ? 'end' : '';
+    const marker = isMarker(element) ? (arrowStarts.has(element.id) && !arrowStops.has(element.id) ? 'start' : arrowStops.has(element.id) && !arrowStarts.has(element.id) ? 'end' : undefined) : undefined;
     let number: number | undefined;
     if (kind === 'step') {
       const numbered = /^(\d+)\.\s+(.*)$/s.exec(label);
       if (numbered) { number = Number(numbered[1]); label = numbered[2]!; }
     }
     const body = card?.body?.text ? String(card.body.text).split('\n') : undefined;
-    if (!label && !body) warnings.push(`The ${element.type} ${element.id} has no text, so it is a node with an empty label`);
     const node: ExtractedNode = {
-      id: unique(slug(intent.id ?? element.id)),
+      id: unique(slug(intent.id ?? marker ?? element.id)),
       label, kind,
       ...(number === undefined ? {} : { number }),
       ...(body ? { body } : {}),
@@ -154,19 +158,20 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   }
 
   // Text written inside a shape (a class's members, an ER table's rows) is that shape's body; texts on one line make one row.
+  // Text on a card, which has its body already, stays a note rather than going to the shape behind the card.
+  const innermost = (inner: ServerElement, inside: (holder: ServerElement, inner: ServerElement) => boolean): ExtractedNode | undefined =>
+    nodes.filter(n => inside(byElement.get(n.element)!, inner)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
   const rowsOf = new Map<ExtractedNode, Loose[]>();
   for (const text of loose) {
-    const owner = nodes.filter(n => !n.body && holds(byElement.get(n.element)!, text)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
-    if (owner) rowsOf.set(owner, [...(rowsOf.get(owner) ?? []), text]);
+    const owner = innermost(text, holds);
+    if (owner && !owner.body) rowsOf.set(owner, [...(rowsOf.get(owner) ?? []), text]);
     else notes.push({ id: text.id, text: String(text.text).trim() });
   }
   const contents = new Map<ExtractedNode, string[]>();
-  const innermost = (inner: ServerElement): ExtractedNode | undefined =>
-    nodes.filter(n => holds(byElement.get(n.element)!, inner)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
   for (const element of elements) {
     const intent = intentOf(element);
     if (intent.part || intent.group || nodeOfElement.has(element.id) || (element.type !== 'line' && !SHAPES.has(element.type))) continue;
-    const owner = innermost(element);
+    const owner = innermost(element, encloses);
     if (owner) contents.set(owner, [...(contents.get(owner) ?? []), element.id]);
   }
   for (const [node, texts] of rowsOf) {
@@ -176,11 +181,15 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       if (row && Math.abs(text.y + (text.height ?? 0) / 2 - (row[0]!.y + (row[0]!.height ?? 0) / 2)) < (row[0]!.height ?? 0) / 2) row.push(text);
       else rows.push([text]);
     }
-    node.body = rows.map(row => row.sort((a, b) => a.x - b.x).map(t => String(t.text).trim()).join(' '));
+    const lines = rows.map(row => row.sort((a, b) => a.x - b.x).map(t => String(t.text).trim()).join(' '));
+    // A box with no label of its own is named by its first line.
+    if (!node.label) node.label = lines.shift()!;
+    if (lines.length) node.body = lines;
     contents.set(node, [...(contents.get(node) ?? []), ...texts.map(t => t.id)]);
   }
-  for (const [node, ids] of contents) {
-    node.contents = ids;
+  for (const [node, ids] of contents) node.contents = ids;
+  for (const node of nodes) {
+    if (!node.label && !node.body && !isMarker(byElement.get(node.element) as Loose)) warnings.push(`The ${byElement.get(node.element)!.type} ${node.element} has no text, so it is a node with an empty label`);
   }
 
   const edges: ExtractedEdge[] = [];

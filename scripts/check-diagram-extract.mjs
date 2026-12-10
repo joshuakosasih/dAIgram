@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFlowchart } from '../dist/core/mermaid-flowchart.js';
-import { toMermaid } from '../dist/core/diagram-extract.js';
+import { extractDiagram, toMermaid } from '../dist/core/diagram-extract.js';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
@@ -17,6 +17,33 @@ async function check(name, fn) {
     console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
   }
 }
+
+// ---- text and lines inside shapes ----
+const shape = (id, x, y, w, h, extra = {}) => ({ id, type: 'rectangle', x, y, width: w, height: h, ...extra });
+const text = (id, x, y, t, extra = {}) => ({ id, type: 'text', x, y, width: 60, height: 20, text: t, ...extra });
+await check('free text inside a box with no label of its own names the box, and nothing is reported as empty', () => {
+  const diagram = extractDiagram([shape('a', 0, 0, 200, 100), text('t1', 20, 20, 'Login'), text('t2', 20, 50, 'checks the password')]);
+  assert.deepEqual([diagram.nodes[0].label, diagram.nodes[0].body], ['Login', ['checks the password']]);
+  assert.deepEqual(diagram.warnings, []);
+});
+await check('text on a card stays a note and is not given to the shape behind the card', () => {
+  const card = shape('card', 50, 50, 100, 60, { customData: { intent: { id: 'card', kind: 'table' } } });
+  const parts = [shape('card-header', 50, 50, 100, 20, { text: 'users', customData: { intent: { id: 'card', part: 'header' } } }), text('card-body', 56, 74, 'id uuid', { customData: { intent: { id: 'card', part: 'body' } } })];
+  const diagram = extractDiagram([shape('bg', 0, 0, 400, 300, { text: 'Area' }), card, ...parts, text('note', 60, 90, 'annotation')]);
+  assert.equal(diagram.nodes.find(n => n.label === 'Area').body, undefined);
+  assert.deepEqual(diagram.notes.map(n => n.text), ['annotation']);
+});
+await check('a line that only crosses a box, or lies on another frame, is not drawn inside it', () => {
+  const line = (id, x, y, w, h, extra = {}) => ({ id, type: 'line', x, y, width: w, height: h, points: [[0, 0], [w, h]], ...extra });
+  const diagram = extractDiagram([shape('a', 0, 0, 100, 100, { text: 'A' }), line('through', 50, -200, 0, 400), line('inside', 10, 50, 80, 0), line('elsewhere', 10, 60, 80, 0, { frameId: 'f1' })]);
+  assert.deepEqual(diagram.nodes[0].contents, ['inside']);
+});
+await check('a small unlabelled circle in a flowchart keeps its empty label', () => {
+  const dot = { id: 'dot', type: 'ellipse', x: 0, y: 0, width: 20, height: 20 };
+  const arrow = { id: 'e', type: 'arrow', x: 20, y: 10, width: 60, height: 0, points: [[0, 0], [60, 0]], startBinding: { elementId: 'dot' }, endBinding: { elementId: 'b' }, endArrowhead: 'arrow' };
+  const diagram = extractDiagram([dot, shape('b', 80, 0, 100, 60, { text: 'B' }), arrow]);
+  assert.equal(diagram.nodes.find(n => n.element === 'dot').label, '');
+});
 
 // ---- the Mermaid reader ----
 await check('a Mermaid flowchart is read: shapes, labels, edges with labels and dashes, chains, joins, subgraphs', () => {

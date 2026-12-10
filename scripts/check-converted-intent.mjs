@@ -36,9 +36,10 @@ try {
     await new Promise(r => setTimeout(r, 100));
   }
 
-  await check('a state diagram reads as states, with its start and end markers named and no warnings', async () => {
+  await check('a state diagram reads as states, with its start and end markers named by id and no warnings', async () => {
     const diagram = await convert('stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: start\n  Running --> Idle: stop\n  Running --> [*]');
-    assert.deepEqual(diagram.nodes.map(n => n.label).sort(), ['Idle', 'Running', 'end', 'start']);
+    assert.deepEqual(diagram.nodes.map(n => n.id).filter(id => /^(start|end)$/.test(id)).sort(), ['end', 'start']);
+    assert.deepEqual(diagram.nodes.map(n => n.label).sort(), ['', '', 'Idle', 'Running']);
     assert.equal(diagram.edges.length, 4);
     assert.deepEqual(diagram.warnings, []);
   });
