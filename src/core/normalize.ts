@@ -65,11 +65,10 @@ export function convertTextToLabel(element: ServerElement): ServerElement {
     if (element.type === 'text') {
       return element; // Keep text as direct property
     }
-    // For other elements (rectangle, ellipse, diamond), convert to label format. The label does not inherit its shape's
-    // font, so without these it is drawn at the default size and family whatever the shape asked for.
+    // For other elements (rectangle, ellipse, diamond), convert to label format
     return {
       ...rest,
-      label: { text, ...(element.fontSize === undefined ? {} : { fontSize: element.fontSize }), ...(element.fontFamily === undefined ? {} : { fontFamily: element.fontFamily }) }
+      label: { text }
     } as ServerElement;
   }
   return element;
