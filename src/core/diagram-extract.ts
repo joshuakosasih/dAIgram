@@ -1,4 +1,7 @@
 import type { ServerElement } from '../types.js';
+import { CARDINALITIES } from './diagram-layout.js';
+import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
+import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
@@ -7,10 +10,14 @@ import { arrowEnds } from './layout-check.js';
 const SHAPES = new Set(['rectangle', 'diamond', 'ellipse']);
 const CARD_KINDS = new Set(['table', 'step', 'json']);
 const PLAIN_HEADS = new Set(['arrow', 'triangle']);
+// What the Mermaid converter writes for an ER end; an arrow drawn by layout_diagram records its own in customData.intent.
+const CONVERTED_CARDINALITY: Record<string, Cardinality> = { cardinality_one: 'one', cardinality_exactly_one: 'one', cardinality_zero_or_one: 'zero-or-one', cardinality_one_or_many: 'one-or-many', cardinality_zero_or_many: 'zero-or-many' };
+const cardinalityOf = (recorded: string | undefined, head: string | null | undefined): Cardinality | undefined =>
+  CARDINALITIES.find(c => c === recorded) ?? (head ? CONVERTED_CARDINALITY[head] : undefined);
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { id?: string; kind?: string; part?: string; group?: string }
+interface Intent { id?: string; kind?: string; part?: string; group?: string; cardinalityFrom?: string; cardinalityTo?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -39,11 +46,13 @@ export interface ExtractedEdge {
   from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string;
   /** An arrowhead that is more than a plain arrow (a class diagram's inheritance triangle, an ER end), by the end it is on. */
   heads?: { from?: string; to?: string };
+  /** How many of the node at each end take part (an ER relationship). */
+  cardinality?: EdgeCardinality;
 }
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
 export interface ExtractedDiagram {
-  /** A sequence diagram has participants and its edges are messages, in order from the top. */
-  type: 'flow' | 'sequence';
+  /** A sequence diagram has participants and its edges are messages, in order from the top; an ER diagram's edges all have a cardinality. */
+  type: 'flow' | 'sequence' | 'er';
   nodes: ExtractedNode[];
   edges: ExtractedEdge[];
   groups: ExtractedGroup[];
@@ -206,15 +215,23 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     }
     const heads = { start: !!arrow.startArrowhead, end: !!arrow.endArrowhead };
     const label = textOf(arrow);
-    const reversed = heads.start && !heads.end;
+    const recorded = intentOf(arrow);
+    // An ER end with a cardinality at one end only is not a reversed arrow: its head is not an arrowhead.
+    const crowsFeet = !!(recorded.cardinalityFrom || recorded.cardinalityTo) || [arrow.startArrowhead, arrow.endArrowhead].some(head => head && /^(crowfoot|cardinality)_/.test(head));
+    const reversed = heads.start && !heads.end && !crowsFeet;
     const [fromHead, toHead] = reversed ? [arrow.endArrowhead, arrow.startArrowhead] : [arrow.startArrowhead, arrow.endArrowhead];
+    const [fromCardinality, toCardinality] = reversed
+      ? [cardinalityOf(recorded.cardinalityTo, fromHead), cardinalityOf(recorded.cardinalityFrom, toHead)]
+      : [cardinalityOf(recorded.cardinalityFrom, fromHead), cardinalityOf(recorded.cardinalityTo, toHead)];
+    const cardinality = { ...(fromCardinality ? { from: fromCardinality } : {}), ...(toCardinality ? { to: toCardinality } : {}) };
     const special = { ...(fromHead && !PLAIN_HEADS.has(fromHead) ? { from: fromHead } : {}), ...(toHead && !PLAIN_HEADS.has(toHead) ? { to: toHead } : {}) };
     edges.push({
       ...(reversed ? { from: to, to: from } : { from, to }),
       ...(label ? { label } : {}),
       ...(arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? { style: arrow.strokeStyle } : {}),
-      ...(heads.start && heads.end ? { both: true } : {}),
+      ...(heads.start && heads.end && !Object.keys(cardinality).length ? { both: true } : {}),
       ...(Object.keys(special).length ? { heads: special } : {}),
+      ...(Object.keys(cardinality).length ? { cardinality } : {}),
       element: arrow.id
     });
   }
@@ -233,22 +250,31 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const values = nodes.map(node => pick(byElement.get(node.element)!));
     return values.length ? Math.max(...values) - Math.min(...values) : 0;
   };
-  return { type: sequence ? 'sequence' : 'flow', nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
+  const er = !sequence && edges.length > 0 && edges.every(edge => edge.cardinality);
+  return { type: sequence ? 'sequence' : er ? 'er' : 'flow', nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
 }
 
 const quote = (text: string): string => `"${text.replace(/"/g, '#quot;').replace(/\n/g, '<br/>')}"`;
 
-/** The Intent as a Mermaid flowchart, to read or to keep next to the code. Kinds with no Mermaid shape are drawn as boxes. */
-export function toMermaid(diagram: ExtractedDiagram): string {
-  if (diagram.type === 'sequence') return toMermaidSequence(diagram);
+// A name that Mermaid can use for each node, with no two alike (or equal to a reserved word).
+function mermaidIds(nodes: readonly ExtractedNode[], reserved: readonly string[] = []): Map<string, string> {
   const ids = new Map<string, string>();
-  const used = new Set<string>();
-  for (const node of diagram.nodes) {
-    let id = node.id.replace(/[^A-Za-z0-9_]/g, '_');
-    for (let n = 2; used.has(id) || id === 'end'; n++) id = `${node.id.replace(/[^A-Za-z0-9_]/g, '_')}_${n}`;
+  const used = new Set<string>(reserved);
+  for (const node of nodes) {
+    const wanted = node.id.replace(/[^A-Za-z0-9_]/g, '_');
+    let id = wanted;
+    for (let n = 2; used.has(id); n++) id = `${wanted}_${n}`;
     used.add(id);
     ids.set(node.id, id);
   }
+  return ids;
+}
+
+/** The Intent as a Mermaid flowchart, to read or to keep next to the code. Kinds with no Mermaid shape are drawn as boxes. */
+export function toMermaid(diagram: ExtractedDiagram): string {
+  if (diagram.type === 'sequence') return toMermaidSequence(diagram);
+  if (diagram.type === 'er') return toMermaidEr(diagram);
+  const ids = mermaidIds(diagram.nodes, ['end']);
   const shape = (node: ExtractedNode): string => {
     const id = ids.get(node.id)!;
     const text = quote(node.number === undefined ? node.label || node.id : `${node.number}. ${node.label}`);
@@ -275,8 +301,34 @@ export function toMermaid(diagram: ExtractedDiagram): string {
   return lines.join('\n');
 }
 
+const KEYS = /^(?:PK|FK|UK)(?:,(?:PK|FK|UK))*$/;
+
+// A card's row is "KEY name  type" (a table drawn by layout_diagram) or "type name KEY" (read off the converter's drawing).
+function attribute(line: string, kind: string): string {
+  const parts = line.trim().split(/\s+/);
+  const key = kind === 'table' ? (KEYS.test(parts[0]!) ? parts.shift() : undefined) : (parts.length > 2 && KEYS.test(parts.at(-1)!) ? parts.pop() : undefined);
+  const [type, name] = kind === 'table' ? [parts.slice(1).join('_') || 'string', parts[0]] : [parts[0], parts.slice(1).join('_')];
+  return `${type} ${name}${key ? ` ${key}` : ''}`;
+}
+
+function toMermaidEr(diagram: ExtractedDiagram): string {
+  const names = mermaidIds(diagram.nodes);
+  const lines = ['erDiagram'];
+  for (const node of diagram.nodes) {
+    const name = names.get(node.id)!;
+    const alias = node.label && node.label !== name ? `["${node.label.replace(/"/g, '#quot;')}"]` : '';
+    if (node.body?.length) lines.push(`  ${name}${alias} {`, ...node.body.map(line => `    ${attribute(line, node.kind)}`), '  }');
+    else lines.push(`  ${name}${alias}${alias ? ' {\n  }' : ''}`);
+  }
+  for (const edge of diagram.edges) {
+    const { from = 'one', to = 'one' } = edge.cardinality ?? {};
+    lines.push(`  ${names.get(edge.from)} ${LEFT_SYMBOL[from]}${edge.style ? '..' : '--'}${RIGHT_SYMBOL[to]} ${names.get(edge.to)} : ${edge.label ? quote(edge.label) : '""'}`);
+  }
+  return lines.join('\n');
+}
+
 function toMermaidSequence(diagram: ExtractedDiagram): string {
-  const ids = new Map(diagram.nodes.map(node => [node.id, node.id.replace(/[^A-Za-z0-9_]/g, '_')]));
+  const ids = mermaidIds(diagram.nodes);
   const lines = ['sequenceDiagram', ...diagram.nodes.map(node => `  participant ${ids.get(node.id)} as ${node.label.replace(/\n/g, '<br/>') || node.id}`)];
   for (const edge of diagram.edges) lines.push(`  ${ids.get(edge.from)}${edge.style ? '-->>' : '->>'}${ids.get(edge.to)}: ${edge.label ?? ''}`.trimEnd());
   return lines.join('\n');
@@ -284,7 +336,7 @@ function toMermaidSequence(diagram: ExtractedDiagram): string {
 
 export interface Definition {
   nodes: Array<{ id: string; label?: string; kind?: string }>;
-  edges?: Array<{ from: string; to: string; label?: string; style?: string }>;
+  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: EdgeCardinality }>;
   groups?: Array<{ id?: string; label: string; nodes: string[] }>;
   /** True when the definition came from Mermaid: dashed and dotted are then the same line. */
   looseStyle?: boolean;
@@ -299,7 +351,7 @@ export interface DiagramDiff {
   missingEdges: Array<{ from: string; to: string; label?: string }>;
   extraEdges: Array<{ from: string; to: string; label?: string; element: string }>;
   reversedEdges: Array<{ from: string; to: string }>;
-  changedEdges: Array<{ from: string; to: string; what: 'label' | 'style'; defined: string; canvas: string }>;
+  changedEdges: Array<{ from: string; to: string; what: 'label' | 'style' | 'cardinality'; defined: string; canvas: string }>;
   changedGroups: Array<{ label: string; missing: string[]; extra: string[] }>;
   missingGroups: string[];
   extraGroups: string[];
@@ -351,6 +403,10 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
     const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
     if (edge) {
       if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label, canvas: edge.label ?? '' });
+      for (const end of ['from', 'to'] as const) {
+        const [defined, drawn] = [wanted.cardinality?.[end], edge.cardinality?.[end]];
+        if (defined && drawn && defined !== drawn) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'cardinality', defined: `${end}: ${defined}`, canvas: `${end}: ${drawn}` });
+      }
       if (!sameStyle(wanted.style, edge.style, !!definition.looseStyle)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
       continue;
     }

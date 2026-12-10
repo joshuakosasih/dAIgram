@@ -41,7 +41,7 @@
     "test:bulk": "npm run build:server && node scripts/check-bulk-ops.mjs",
     "test:routing": "npm run build:server && node scripts/check-arrow-routing.mjs",
     "test:layout": "npm run build:server && node scripts/check-layout.mjs",
-    "test:diagram": "npm run build:server && node scripts/check-diagram.mjs && node scripts/check-diagram-extract.mjs && node scripts/check-diagram-update.mjs && node scripts/check-sequence.mjs && node scripts/check-converted-intent.mjs",
+    "test:diagram": "npm run build:server && node scripts/check-diagram.mjs && node scripts/check-diagram-extract.mjs && node scripts/check-diagram-update.mjs && node scripts/check-sequence.mjs && node scripts/check-converted-intent.mjs && node scripts/check-er.mjs",
     "test:skill": "npm run build:server && node scripts/check-install-skill.mjs",
     "test:ai": "npm run build:server && node scripts/check-ai.mjs && node scripts/check-ai-api.mjs",
     "type-check": "npx tsc --noEmit"

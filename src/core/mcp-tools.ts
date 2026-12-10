@@ -1,5 +1,9 @@
 import type { Tool } from '@modelcontextprotocol/server';
 import { EXCALIDRAW_ELEMENT_TYPES } from '../types.js';
+import { CARDINALITIES } from './diagram-layout.js';
+
+// The cardinality of an ER edge, shared by the tools that take one.
+const CARDINALITY = { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: [...CARDINALITIES] }, to: { type: 'string', enum: [...CARDINALITIES] } } };
 
 // Shared by export_to_image and get_canvas_screenshot. Rendering happens
 // headless inside the canvas server by default; no browser tab is needed.
@@ -148,7 +152,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'layout_diagram',
-    description: 'Draw a whole diagram from a description of what it contains, without choosing any coordinates: the shapes are placed in layers, sized to their labels, and joined by right-angled arrows that go round the other shapes. Use it for flowcharts, architecture diagrams, ER diagrams, process flows and decision trees, and put what you want to say in nodes, edges and groups. For a sequence diagram set type "sequence": the nodes are the participants and the edges are the messages, drawn top to bottom in the order given, each attached to the lifelines of the two participants it joins (dashed for a reply); groups, kinds and direction do not apply. Node kinds: box (default), decision (diamond), terminator (start/end), database, note, and cards: table (title + rows of {name, value: type, marker: PK/FK}), step (title + rows like {name: "Reads", value: "orders"}, optional number) and json (title + a json value shown as text). Edges join node ids and can have a label and a solid, dashed or dotted style (solid for data relationships, dashed for what the code decides at run time). Groups draw a labelled zone around their nodes. What cannot be drawn (an edge to an unknown node, a repeated edge) is left out and listed in `warnings`. The reply gives each node\'s shape id and any layout problems found. Without x/y or a frame the diagram goes to the right of what is there. If an id is already on the canvas, a prefix is put in front of every id and returned as `idPrefix`.',
+    description: 'Draw a whole diagram from a description of what it contains, without choosing any coordinates: the shapes are placed in layers, sized to their labels, and joined by right-angled arrows that go round the other shapes. Use it for flowcharts, architecture diagrams, ER diagrams, process flows and decision trees, and put what you want to say in nodes, edges and groups. For a sequence diagram set type "sequence": the nodes are the participants and the edges are the messages, drawn top to bottom in the order given, each attached to the lifelines of the two participants it joins (dashed for a reply); groups, kinds and direction do not apply. Node kinds: box (default), decision (diamond), terminator (start/end), database, note, and cards: table (title + rows of {name, value: type, marker: PK/FK}), step (title + rows like {name: "Reads", value: "orders"}, optional number) and json (title + a json value shown as text). Edges join node ids and can have a label and a solid, dashed or dotted style (solid for data relationships, dashed for what the code decides at run time). An ER relationship takes a cardinality at each end (one, zero-or-one, one-or-many, zero-or-many), drawn as crow\'s feet (an optional end is drawn as the plain one; Excalidraw has no zero). Groups draw a labelled zone around their nodes. What cannot be drawn (an edge to an unknown node, a repeated edge) is left out and listed in `warnings`. The reply gives each node\'s shape id and any layout problems found. Without x/y or a frame the diagram goes to the right of what is there. If an id is already on the canvas, a prefix is put in front of every id and returned as `idPrefix`.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -169,7 +173,7 @@ export const tools: Tool[] = [
             required: ['id']
           }
         },
-        edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } },
+        edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY }, required: ['from', 'to'] } },
         groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
         direction: { type: 'string', enum: ['right', 'down'], description: 'Default down' },
         spacing: { type: 'number', minimum: 20, maximum: 200, description: 'Space between shapes, 20 to 200 (default 60)' },
@@ -199,7 +203,7 @@ export const tools: Tool[] = [
           type: 'object',
           properties: {
             nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {} }, required: ['id'] } },
-            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } }
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY }, required: ['from', 'to'] } }
           }
         },
         change: {
@@ -239,7 +243,7 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string' } }, required: ['id'] } },
-        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } },
+        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY }, required: ['from', 'to'] } },
         groups: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['label', 'nodes'] } },
         mermaid: { type: 'string', description: 'A Mermaid flowchart or sequenceDiagram instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
         frame: { type: 'string', description: 'Frame name or id: compare against this frame only' }

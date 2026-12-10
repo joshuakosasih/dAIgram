@@ -1,12 +1,10 @@
+import { br, FRONT_MATTER, isDiagram } from './mermaid-common.js';
 import type { ParsedFlowchart } from './mermaid-flowchart.js';
 
 // The part of a Mermaid sequence diagram that says who sends what to whom: participants (with their display names) and
 // messages in order, with dashed arrows for replies. Activations, notes, loops and the like are reported and skipped.
 
-const br = (text: string): string => text.replace(/<br\s*\/?>/gi, '\n');
-const FRONT_MATTER = /^\s*---[\s\S]*?\n---\s*\n/;
-/** Whether the text is a sequence diagram (not a flowchart), after any front matter and comments. */
-export const isSequence = (source: string): boolean => /^\s*(?:%%.*\n\s*)*sequenceDiagram\b/.test(source.replace(FRONT_MATTER, ''));
+export const isSequence = (source: string): boolean => isDiagram(source, 'sequenceDiagram');
 
 const PARTICIPANT = /^(?:participant|actor)\s+([^\s]+?)(?:\s+as\s+(.+))?$/i;
 const MESSAGE = /^(?<from>[^\s-]+?)\s*(?<arrow>--?>>|--?>|--?x|--?\))\s*[+-]?(?<to>[^\s:]+?)\s*(?::\s*(?<text>.*))?$/;

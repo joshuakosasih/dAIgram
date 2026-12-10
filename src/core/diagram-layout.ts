@@ -16,7 +16,14 @@ export interface DiagramNode {
   /** A step's number, shown before its title. */
   number?: number | string;
 }
-export interface DiagramEdge { from: string; to: string; label?: string; style?: 'solid' | 'dashed' | 'dotted' }
+export const CARDINALITIES = ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] as const;
+export type Cardinality = typeof CARDINALITIES[number];
+export type EdgeCardinality = { from?: Cardinality; to?: Cardinality };
+export interface DiagramEdge {
+  from: string; to: string; label?: string; style?: 'solid' | 'dashed' | 'dotted';
+  /** How many of the node at each end take part (an ER relationship), drawn as a crow's foot at that end. */
+  cardinality?: EdgeCardinality;
+}
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
   nodes: DiagramNode[];
@@ -67,6 +74,16 @@ export const intent = (record: Record<string, string>): { customData: { intent: 
 
 const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
 const linesOf = (text: string): string[] => text.split('\n');
+
+// Excalidraw has no crow's foot with a zero, so an optional end is drawn as the plain one; the exact value is kept on the arrow.
+const CROWFOOT: Record<Cardinality, string> = { 'one': 'crowfoot_one', 'zero-or-one': 'crowfoot_one', 'one-or-many': 'crowfoot_one_or_many', 'zero-or-many': 'crowfoot_many' };
+
+/** The arrowheads of an edge: an arrow at its end, or the crow's feet of its cardinality. */
+export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality'>): Record<string, unknown> {
+  const { from, to } = edge.cardinality ?? {};
+  if (!from && !to) return { endArrowhead: 'arrow' };
+  return { startArrowhead: from ? CROWFOOT[from] : null, endArrowhead: to ? CROWFOOT[to] : null, ...intent({ ...(from ? { cardinalityFrom: from } : {}), ...(to ? { cardinalityTo: to } : {}) }) };
+}
 
 export interface Sized { width: number; height: number; build(x: number, y: number): DiagramElement[] }
 
@@ -289,7 +306,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   for (const child of graph.children ?? []) place(child, 0, 0);
 
   const arrows = drawn.edges.map((edge): DiagramElement => ({
-    type: 'arrow', x: 0, y: 0, startElementId: `${prefix}${edge.from}`, endElementId: `${prefix}${edge.to}`, elbowed: true, endArrowhead: 'arrow',
+    type: 'arrow', x: 0, y: 0, startElementId: `${prefix}${edge.from}`, endElementId: `${prefix}${edge.to}`, elbowed: true, ...edgeHeads(edge),
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
