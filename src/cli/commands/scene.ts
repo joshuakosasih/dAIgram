@@ -140,7 +140,7 @@ export async function mermaid(argv: string[]): Promise<void> {
   await ensureCanvasRunning();
   // Converted in the canvas server; open tabs just receive the new elements.
   const result = await importMermaid(diagram);
-  printJson({ success: result.success ?? true, count: result.count, elementIds: result.elementIds, message: result.message });
+  printJson({ success: result.success ?? true, count: result.count, elementIds: result.elementIds, shapes: result.shapes, warnings: result.warnings, message: result.message });
 }
 
 export async function share(argv: string[]): Promise<void> {

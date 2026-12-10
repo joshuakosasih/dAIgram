@@ -124,6 +124,22 @@ try {
     assert.deepEqual(extracted.edges.map(e => [e.from, e.to, e.label, e.style]), [['C', 'API', 'POST /orders', undefined], ['API', 'C', '201 Created', 'dashed']]);
   });
 
+  await check('create_from_mermaid copes with long labels, odd ids, config and diagrams it cannot draw', async () => {
+    await clear();
+    const long = 'x'.repeat(80);
+    const a = `${'p'.repeat(54)}a_`, b = `${'p'.repeat(54)}aé`;
+    const result = await tool('create_from_mermaid', { mermaidDiagram: `sequenceDiagram\n  participant ${a}\n  participant ${b}\n  ${a}->>${b}: ${long}`, config: { elbow: true } });
+    assert.equal(result.success, true);
+    assert.ok(result.warnings.some(w => /config does not apply/.test(w)));
+    assert.ok(result.warnings.some(w => /1 label was shortened/.test(w)));
+    const extracted = await tool('extract_diagram', {});
+    assert.equal(extracted.nodes.length, 2);
+    assert.equal(extracted.edges[0].label.length, 60);
+    await assert.rejects(() => tool('create_from_mermaid', { mermaidDiagram: 'sequenceDiagram\n' }), /no participants/);
+    const many = Array.from({ length: 101 }, (_, i) => `  participant P${i}`).join('\n');
+    await assert.rejects(() => tool('create_from_mermaid', { mermaidDiagram: `sequenceDiagram\n${many}` }), /at most 100 participants/);
+  });
+
   await check('a message to an unknown participant or to itself is left out and reported', async () => {
     await clear();
     const result = await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'hi' }, { from: 'a', to: 'zzz' }, { from: 'b', to: 'b' }] });
