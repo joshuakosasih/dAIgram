@@ -720,7 +720,7 @@ Yes — that's the core feature. `describe` returns a structured text summary (i
 
 ### Do I need a browser open?
 
-No. Screenshots and PNG/SVG exports render headless inside the canvas server (see [Headless Rendering](#headless-rendering)), and everything else — creating, querying, updating elements, `.excalidraw` files — never needed one. Only viewport control (it moves a camera) still needs an open tab, plus the optional `--renderer browser` screenshot path. Mermaid conversion runs in the canvas server. The CLI exits with code `4` and tells you when that is the case. Opening the URL is still the way for a human to watch the agent draw.
+No. Screenshots and PNG/SVG exports render headless inside the canvas server (see [Headless Rendering](#headless-rendering)), and everything else — creating, querying, updating elements, `.excalidraw` files — never needed one. Only viewport control (it moves a camera) still needs an open tab, plus the optional `--renderer browser` screenshot path. The CLI exits with code `4` and tells you when that is the case. Mermaid conversion needs no tab: it runs in the canvas server. Opening the URL is still the way for a human to watch the agent draw.
 
 ### Are my diagrams persistent?
 
