@@ -142,7 +142,7 @@ export async function updateDiagram(args: unknown) {
   });
 
   // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
-  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {})])]);
+  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {}), ...(node.contents ?? [])])]);
   const remaining = all.filter(e => !gone.has(e.id));
   const zones = new Map(remaining.filter(e => e.customData?.intent?.group).map(e => [e.id, boxOf(e)]));
   const obstacles: Box[] = remaining
@@ -203,6 +203,7 @@ export async function updateDiagram(args: unknown) {
   };
   const fit: string[] = [];
   for (const { node, label } of labelChanges) {
+    if (node.labelElement) { await updateElementStrict({ id: node.labelElement, text: label, originalText: label } as never); continue; }
     const target = byElement.get(node.parts ? node.parts.header ?? node.element : node.element)!;
     await retext(target, node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label);
     if (!node.parts) fit.push(target.id);
