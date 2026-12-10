@@ -1,6 +1,6 @@
 {
   "name": "daigram",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Whiteboard for humans and AI agents, drawing on the same live canvas: each sees, comments on and refines the other's work. CLI, MCP server and agent skill with auto-layout, arrow routing, layout checks and a built-in AI chat.",
   "main": "dist/index.js",
   "type": "module",
