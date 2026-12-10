@@ -81,6 +81,19 @@ try {
     assert.ok(after.length < before - 3, `Dog's box, text, dividers and arrow are gone (${before} -> ${after.length})`);
     assert.ok(after.some(e => e.text === '+eat()'), 'Animal is untouched');
   });
+  await check('renaming a box that is named by free text changes that text and leaves no old text behind', async () => {
+    await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+    const batch = await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ elements: [{ id: 'r', type: 'rectangle', x: 0, y: 0, width: 200, height: 100 }, { id: 't', type: 'text', x: 20, y: 30, width: 60, height: 20, text: 'Login' }] }) });
+    assert.ok(batch.ok);
+    const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'update_diagram', arguments: { change: { nodes: [{ node: 'Login', label: 'Sign in' }] } } } }) });
+    const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+    assert.ok(!result.isError, result.content[0].text);
+    const after = (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
+    assert.deepEqual(after.filter(e => e.type === 'text').map(e => e.text), ['Sign in']);
+    assert.equal(after.length, 2);
+  });
 } finally {
   child.kill('SIGTERM');
 }

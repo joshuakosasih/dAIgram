@@ -29,6 +29,8 @@ export interface ExtractedNode {
   element: string;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
+  /** The free text a label was read from, when the shape has no text of its own: a rename changes this text. */
+  labelText?: string;
   /** What else is drawn inside the node (a class's dividers and member lines), which goes with it. */
   contents?: string[];
   frame?: string;
@@ -182,8 +184,8 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       else rows.push([text]);
     }
     const lines = rows.map(row => row.sort((a, b) => a.x - b.x).map(t => String(t.text).trim()).join(' '));
-    // A box with no label of its own is named by its first line.
-    if (!node.label) node.label = lines.shift()!;
+    // A box with no label of its own is named by its first line, when that is one piece of text.
+    if (!node.label && rows[0]!.length === 1) { node.label = lines.shift()!; node.labelText = rows[0]![0]!.id; }
     if (lines.length) node.body = lines;
     contents.set(node, [...(contents.get(node) ?? []), ...texts.map(t => t.id)]);
   }
