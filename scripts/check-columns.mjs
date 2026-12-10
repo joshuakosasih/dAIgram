@@ -72,28 +72,11 @@ try {
   await check('labels are drawn at the size and in the font their shape asks for', async () => {
     await clear();
     await tool('layout_diagram', schema);
-    const res = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format: 'svg' }) });
-    const { data } = await res.json();
-    const svg = data.startsWith('<') ? data : Buffer.from(data, 'base64').toString('utf8');
-    const used = name => [...svg.matchAll(new RegExp(`${name}="([^"]*)"`, 'g'))].map(m => m[1]);
-    assert.ok(used('font-size').every(size => size === '14px' || size === '16px'), `sizes ${[...new Set(used('font-size'))]}`);
-    assert.ok(used('font-family').some(family => family.startsWith('Cascadia Code')), 'the rows are monospace');
-  });
-
-  await check('a label keeps its shape\'s font when the text or the font is changed', async () => {
-    await clear();
-    const svgFonts = async () => {
-      const { data } = await (await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format: 'svg' }) })).json();
-      const svg = data.startsWith('<') ? data : Buffer.from(data, 'base64').toString('utf8');
-      return [...svg.matchAll(/font-family="([^"]*)" font-size="([^"]*)"|font-size="([^"]*)"[^>]*font-family="([^"]*)"/g)].map(m => (m[1] ? `${m[1]} ${m[2]}` : `${m[4]} ${m[3]}`));
-    };
-    const post = (path, method, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    await post('/api/elements', 'POST', { id: 'r', type: 'rectangle', x: 0, y: 0, width: 300, height: 100, label: { text: 'Hi' }, fontSize: 28, fontFamily: 'Cascadia' });
-    assert.deepEqual(await svgFonts(), ['Cascadia Code, Segoe UI Emoji 28px']);
-    await post('/api/elements/r', 'PUT', { label: { text: 'Hi again' } });
-    assert.deepEqual(await svgFonts(), ['Cascadia Code, Segoe UI Emoji 28px']);
-    await post('/api/elements/r', 'PUT', { fontSize: 18 });
-    assert.deepEqual(await svgFonts(), ['Cascadia Code, Segoe UI Emoji 18px']);
+    const { data } = await (await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format: 'svg' }) })).json();
+    const texts = (data.startsWith('<') ? data : Buffer.from(data, 'base64').toString('utf8')).split('<text').slice(1);
+    const attribute = (text, name) => text.match(new RegExp(`${name}="([^"]*)"`))?.[1];
+    assert.deepEqual([...new Set(texts.map(t => attribute(t, 'font-size')))].sort(), ['14px', '16px']);
+    assert.ok(texts.some(t => attribute(t, 'font-family').startsWith('Cascadia Code')), 'the rows are monospace');
   });
 
   await check('a diagram with no column edge keeps its tables as before', async () => {

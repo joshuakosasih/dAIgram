@@ -823,8 +823,7 @@ function computeEdgePoint(
   }
 }
 
-// A label does not inherit its shape's font (it would be drawn at the default size and family), so it carries a copy, kept
-// in step with the shape whenever one is made or changed.
+// A label does not inherit its shape's font (it renders at the default size and family), so it carries a copy.
 function withLabelFont(element: ServerElement): ServerElement {
   if (!element.label) return element;
   return {

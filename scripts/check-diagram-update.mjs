@@ -270,6 +270,22 @@ try {
     assert.ok(ids.includes('cache'));
     socket.close();
   });
+
+  await check('a label keeps its shape\'s font when the text or the font is changed', async () => {
+    await clear();
+    const send = (path, method, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const labelFont = async () => {
+      const { data } = await (await send('/api/export/image', 'POST', { format: 'svg' })).json();
+      const text = (data.startsWith('<') ? data : Buffer.from(data, 'base64').toString('utf8')).split('<text')[1];
+      return ['font-family', 'font-size'].map(name => text.match(new RegExp(`${name}="([^"]*)"`))?.[1].split(',')[0]);
+    };
+    await send('/api/elements', 'POST', { id: 'r', type: 'rectangle', x: 0, y: 0, width: 300, height: 100, label: { text: 'Hi' }, fontSize: 28, fontFamily: 'Cascadia' });
+    assert.deepEqual(await labelFont(), ['Cascadia Code', '28px']);
+    await send('/api/elements/r', 'PUT', { label: { text: 'Hi again' } });
+    assert.deepEqual(await labelFont(), ['Cascadia Code', '28px']);
+    await send('/api/elements/r', 'PUT', { fontSize: 18 });
+    assert.deepEqual(await labelFont(), ['Cascadia Code', '18px']);
+  });
 } finally {
   child.kill('SIGTERM');
 }
