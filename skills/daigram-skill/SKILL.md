@@ -305,6 +305,8 @@ Kinds: `box` (default), `decision`, `terminator`, `database`, `note`, and cards 
 
 For a sequence diagram add `"type":"sequence"`: the nodes are the participants (each gets a dashed lifeline) and the edges are the messages, drawn top to bottom in the order given, each attached to both lifelines and dashed for a reply, e.g. `{"type":"sequence","nodes":[{"id":"client"},{"id":"api"}],"edges":[{"from":"client","to":"api","label":"POST /orders"},{"from":"api","to":"client","label":"201","style":"dashed"}]}`. Do not draw lifelines and messages by hand: an arrow cannot attach to a line. `update_diagram` does not change sequence diagrams yet; draw it again.
 
+For an ER diagram use `table` nodes and give each edge a `cardinality` at each end: `{"from":"users","to":"posts","label":"writes","cardinality":{"from":"one","to":"zero-or-many"}}` (`one`, `zero-or-one`, `one-or-many`, `zero-or-many`; the crow's foot sits at the end of the node it describes). `create_from_mermaid` with `erDiagram` text draws the same.
+
 ## Workflow: Change a drawn diagram
 
 To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do.

@@ -5,7 +5,8 @@ import {
 } from './canvas-client.js';
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
-import { buildNode, PALETTE } from './diagram-layout.js';
+import { CardinalitySchema } from './diagram-ops.js';
+import { buildNode, edgeHeads, PALETTE } from './diagram-layout.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -23,7 +24,7 @@ const NewNode = DiagramArgs.shape.nodes.element.extend({ group: z.string().max(8
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional() })).max(60).optional()
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional() })).max(60).optional()
   }).optional(),
   change: z.object({
     nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional() })).max(60).optional(),
@@ -226,7 +227,7 @@ export async function updateDiagram(args: unknown) {
   const elements = [
     ...[...placed.values()].flatMap(p => p.sized.build(p.box.x, p.box.y)),
     ...newEdges.map(edge => ({
-      type: 'arrow', x: 0, y: 0, startElementId: shapeOf(edge.from), endElementId: shapeOf(edge.to), elbowed: true, endArrowhead: 'arrow',
+      type: 'arrow', x: 0, y: 0, startElementId: shapeOf(edge.from), endElementId: shapeOf(edge.to), elbowed: true, ...edgeHeads(edge),
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
       ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
     }))
