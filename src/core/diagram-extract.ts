@@ -219,7 +219,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     // Two rows with one name: the column is the first, and both stay in the body.
     (owner.columns ??= {})[column] ??= row.id;
     (owner.contents ??= []).push(row.id);
-    rowsOfNode.set(owner, [...(rowsOfNode.get(owner) ?? []), row]);
+    (rowsOfNode.get(owner) ?? rowsOfNode.set(owner, []).get(owner)!).push(row);
   }
   for (const [node, rows] of rowsOfNode) node.body = rows.sort((a, b) => a.y - b.y).map(row => textOf(row).replace(/\s+/g, ' '));
 

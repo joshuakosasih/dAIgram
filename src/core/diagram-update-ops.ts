@@ -5,8 +5,8 @@ import {
 } from './canvas-client.js';
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
-import { CardinalitySchema } from './diagram-ops.js';
-import { buildNode, edgeHeads, PALETTE } from './diagram-layout.js';
+import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
+import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -24,7 +24,7 @@ const NewNode = DiagramArgs.shape.nodes.element.extend({ group: z.string().max(8
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), fromColumn: z.string().max(80).optional(), toColumn: z.string().max(80).optional() })).max(60).optional()
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(60).optional()
   }).optional(),
   change: z.object({
     nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional() })).max(60).optional(),
@@ -118,8 +118,9 @@ export async function updateDiagram(args: unknown) {
   // New nodes are built now, so a clash of ids (with the canvas, with each other, with a card's parts) is found before any write.
   const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
+  const newIds = new Set(newNodes.map(n => n.id));
   // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
-  const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newNodes.some(n => n.id === e.from)) || (e.toColumn && newNodes.some(n => n.id === e.to)));
+  const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newIds.has(e.from)) || (e.toColumn && newIds.has(e.to)));
   const built = new Map<string, Sized>();
   for (const node of newNodes) {
     if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
@@ -136,11 +137,15 @@ export async function updateDiagram(args: unknown) {
   // The shape an arrow joins: the node, or the row of a column of a table that is drawn with its columns as shapes.
   const shapeOf = (end: End, column?: string): string => {
     if (column === undefined) return end.fresh ? end.id : end.node!.element;
-    const fresh = end.fresh ? newNodes.find(n => n.id === end.id) : undefined;
-    const names = fresh ? (fresh.kind === 'table' ? (fresh.rows ?? []).map(row => row.name) : []) : Object.keys(end.node?.columns ?? {});
-    const at = names.indexOf(column);
-    if (at < 0 || (!fresh && !end.node?.columns)) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: ${names.length ? `its columns are ${names.join(', ')}` : 'it is not a table drawn with its columns, so an arrow can only join the table'}`);
-    return fresh ? `${fresh.id}:row-${at + 1}` : end.node!.columns![column]!;
+    if (end.fresh) {
+      const names = (newNodes.find(n => n.id === end.id)?.rows ?? []).map(row => row.name);
+      if (!names.includes(column)) throw new Error(`${labelOf(end)} has no column "${column}": its columns are ${names.join(', ') || 'none'}`);
+      return rowId(end.id, names.indexOf(column));
+    }
+    const columns = end.node!.columns;
+    if (!columns) throw new Error(`${labelOf(end)} is not a table drawn with its columns, so an arrow can only join the table`);
+    if (!columns[column]) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: its columns are ${Object.keys(columns).join(', ')}`);
+    return columns[column];
   };
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
