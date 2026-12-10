@@ -69,6 +69,17 @@ try {
     assert.ok(typo, 'the edge with the unknown column joins the table');
   });
 
+  await check('labels are drawn at the size and in the font their shape asks for', async () => {
+    await clear();
+    await tool('layout_diagram', schema);
+    const res = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format: 'svg' }) });
+    const { data } = await res.json();
+    const svg = data.startsWith('<') ? data : Buffer.from(data, 'base64').toString('utf8');
+    const used = name => [...svg.matchAll(new RegExp(`${name}="([^"]*)"`, 'g'))].map(m => m[1]);
+    assert.ok(used('font-size').every(size => size === '14px' || size === '16px'), `sizes ${[...new Set(used('font-size'))]}`);
+    assert.ok(used('font-family').some(family => family.startsWith('Cascadia Code')), 'the rows are monospace');
+  });
+
   await check('a diagram with no column edge keeps its tables as before', async () => {
     await clear();
     await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
