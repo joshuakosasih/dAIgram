@@ -1,5 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { MermaidConfigSchema } from './mermaid-config.js';
 import fs from 'fs';
 import logger from '../utils/logger.js';
 import {
@@ -7,7 +8,6 @@ import {
   ServerElement,
   ExcalidrawElementType
 } from '../types.js';
-import { EXPRESS_SERVER_URL } from './config.js';
 import {
   updateElementOnCanvas,
   deleteElementOnCanvas,
@@ -28,9 +28,7 @@ import {
   setViewport,
   saveSnapshot,
   getSnapshot,
-  sendMermaid,
   ApiResponse,
-  canvasPath,
 } from './canvas-client.js';
 import { sanitizeFilePath, SCENE_FILE_EXTENSIONS, prepareElement, prepareElementUpdate } from './normalize.js';
 import {
@@ -45,7 +43,7 @@ import { wrapSceneAsObsidianMd } from './obsidian-md.js';
 import { describeScene } from './describe.js';
 import { compactElement, pageOf } from './compact.js';
 import { checkLayout } from './layout-check.js';
-import { diffAgainstCanvas, drawDiagram, extractFromCanvas } from './diagram-ops.js';
+import { diffAgainstCanvas, drawDiagram, extractFromCanvas, importMermaid } from './diagram-ops.js';
 import { updateDiagram } from './diagram-update-ops.js';
 import { addFrameAround, cloneElements, fitToText, sceneSummary, deleteElements, moveElements, moveElementsToFrame, reorderElements } from './bulk-ops.js';
 import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame } from './frame-ops.js';
@@ -416,17 +414,7 @@ export async function callExcalidrawTool(
       case 'create_from_mermaid': {
         const params = z.object({
           mermaidDiagram: z.string(),
-          config: z.object({
-            startOnLoad: z.boolean().optional(),
-            flowchart: z.object({
-              curve: z.enum(['linear', 'basis']).optional()
-            }).optional(),
-            themeVariables: z.object({
-              fontSize: z.string().optional()
-            }).optional(),
-            maxEdges: z.number().optional(),
-            maxTextSize: z.number().optional()
-          }).optional()
+          config: MermaidConfigSchema.optional()
         }).parse(args);
 
         logger.info('Creating Excalidraw elements from Mermaid diagram via MCP', {
@@ -435,18 +423,17 @@ export async function callExcalidrawTool(
         });
 
         try {
-          // Send the Mermaid diagram to the frontend via the API
-          // The frontend will use mermaid-to-excalidraw to convert it
-          const result = await sendMermaid(params.mermaidDiagram, params.config);
+          const result = await importMermaid(params.mermaidDiagram, params.config);
 
-          logger.info('Mermaid diagram sent to frontend for conversion', {
-            success: result.success
+          logger.info('Mermaid diagram converted', {
+            success: result.success,
+            count: result.count
           });
 
           return {
             content: [{
               type: 'text',
-              text: `Mermaid diagram sent for conversion!\n\n${JSON.stringify(result, null, 2)}\n\n⚠️  Note: The actual conversion happens in the frontend canvas with DOM access. Open the canvas at ${EXPRESS_SERVER_URL}${canvasPath()} to see the diagram rendered.`
+              text: JSON.stringify(result, null, 2)
             }]
           };
         } catch (error) {

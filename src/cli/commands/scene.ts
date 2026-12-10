@@ -7,9 +7,9 @@ import { ensureCanvasRunning } from '../../core/spawn.js';
 import {
   getElements,
   clearCanvas,
-  exportImage,
-  sendMermaid
+  exportImage
 } from '../../core/canvas-client.js';
+import { importMermaid } from '../../core/diagram-ops.js';
 import { buildSceneFile, importScene } from '../../core/scene-io.js';
 import { decodeSceneInput } from '../../core/scene-input.js';
 import { wrapSceneAsObsidianMd } from '../../core/obsidian-md.js';
@@ -17,8 +17,6 @@ import { describeScene } from '../../core/describe.js';
 import { findFrame, listFrames } from '../../core/frames.js';
 import { describeFrameScene } from '../../core/frame-ops.js';
 import { exportToExcalidrawUrl } from '../../core/share-url.js';
-import { EXPRESS_SERVER_URL } from '../../core/config.js';
-import { canvasPath } from '../../core/canvas-client.js';
 import { IMAGE_FLAG_SPEC, imageFormatFromFlags, imageOptionsFromFlags } from '../image-options.js';
 
 async function readFileOrStdin(inputPath: string | undefined): Promise<Buffer> {
@@ -140,12 +138,8 @@ export async function mermaid(argv: string[]): Promise<void> {
   }
 
   await ensureCanvasRunning();
-  // Conversion happens in the browser (mermaid-to-excalidraw needs DOM access)
-  await requireBrowserClient('mermaid conversion');
-
-  const result = await sendMermaid(diagram);
-  note(`Conversion happens in the open canvas tab at ${EXPRESS_SERVER_URL}${canvasPath()}.`);
-  printJson({ success: result.success ?? true, message: result.message });
+  const result = await importMermaid(diagram);
+  printJson(result);
 }
 
 export async function share(argv: string[]): Promise<void> {
