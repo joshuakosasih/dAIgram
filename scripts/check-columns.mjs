@@ -126,6 +126,21 @@ try {
     assert.ok((await scene()).filter(e => e.type === 'arrow').every(a => a.start?.id === 's' && a.end?.id === 'b'));
   });
 
+  await check('a table added to a diagram with columns is drawn with columns too, and an edge can join its columns in the same call', async () => {
+    await clear();
+    await tool('layout_diagram', schema);
+    await tool('update_diagram', {
+      add: {
+        nodes: [{ id: 'payments', kind: 'table', label: 'payments', rows: rows(['id', 'uuid', 'PK'], ['order_id', 'uuid', 'FK']) }],
+        edges: [{ from: 'payments', to: 'orders', fromColumn: 'order_id', toColumn: 'id' }]
+      }
+    });
+    const diagram = await tool('extract_diagram', {});
+    assert.deepEqual(Object.keys(diagram.nodes.find(n => n.id === 'payments').columns), ['id', 'order_id']);
+    assert.ok(diagram.edges.some(e => e.from === 'payments' && e.fromColumn === 'order_id' && e.to === 'orders' && e.toColumn === 'id'));
+    await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'x', kind: 'table', rows: rows(['a'])  }], edges: [{ from: 'x', to: 'orders', fromColumn: 'zzz', toColumn: 'id' }] } }), /its columns are a/);
+  });
+
   await check('a column on a table that is not drawn with columns is refused with a message', async () => {
     await clear();
     await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });

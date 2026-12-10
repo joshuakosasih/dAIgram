@@ -94,14 +94,14 @@ export interface Sized { width: number; height: number; build(x: number, y: numb
 export interface Parts { header: string; body: string }
 
 /** One node sized to its label, to add to a diagram that is already drawn. The ids of a card's parts avoid `taken`. */
-export function buildNode(node: DiagramNode, taken: ReadonlySet<string>): Sized {
+export function buildNode(node: DiagramNode, taken: ReadonlySet<string>, columns = false): Sized {
   const unique = (wanted: string): string => {
     let id = wanted;
     for (let n = 2; taken.has(id); n++) id = `${wanted}-${n}`;
     return id;
   };
   const kind = node.kind ?? 'box';
-  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined);
+  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined, columns);
 }
 
 export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, columns = false): Sized {

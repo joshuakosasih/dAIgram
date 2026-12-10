@@ -118,13 +118,15 @@ export async function updateDiagram(args: unknown) {
   // New nodes are built now, so a clash of ids (with the canvas, with each other, with a card's parts) is found before any write.
   const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
+  // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
+  const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newNodes.some(n => n.id === e.from)) || (e.toColumn && newNodes.some(n => n.id === e.to)));
   const built = new Map<string, Sized>();
   for (const node of newNodes) {
     if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
     const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
     if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
     const { group: _group, ...spec } = node;
-    const sized = buildNode(spec, takenIds);
+    const sized = buildNode(spec, takenIds, columnLevel);
     built.set(node.id, sized);
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);
@@ -134,9 +136,11 @@ export async function updateDiagram(args: unknown) {
   // The shape an arrow joins: the node, or the row of a column of a table that is drawn with its columns as shapes.
   const shapeOf = (end: End, column?: string): string => {
     if (column === undefined) return end.fresh ? end.id : end.node!.element;
-    const row = end.node?.columns?.[column];
-    if (!row) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: ${end.node?.columns ? `its columns are ${Object.keys(end.node.columns).join(', ')}` : 'it is not a table drawn with its columns, so an arrow can only join the table'}`);
-    return row;
+    const fresh = end.fresh ? newNodes.find(n => n.id === end.id) : undefined;
+    const names = fresh ? (fresh.kind === 'table' ? (fresh.rows ?? []).map(row => row.name) : []) : Object.keys(end.node?.columns ?? {});
+    const at = names.indexOf(column);
+    if (at < 0 || (!fresh && !end.node?.columns)) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: ${names.length ? `its columns are ${names.join(', ')}` : 'it is not a table drawn with its columns, so an arrow can only join the table'}`);
+    return fresh ? `${fresh.id}:row-${at + 1}` : end.node!.columns![column]!;
   };
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
