@@ -10,9 +10,12 @@ export interface RouteOptions {
   gap?: number;
   /** What a bend costs, in the units of length (default 30): fewer bends are preferred over a slightly shorter path. */
   bendCost?: number;
+  /** The sides an end may use (default all): a row inside a table card is joined on its left or right only. */
+  fromSides?: readonly Side[];
+  toSides?: readonly Side[];
 }
 
-type Side = 0 | 1 | 2 | 3; // top, right, bottom, left
+export type Side = 0 | 1 | 2 | 3; // top, right, bottom, left
 const DIRECTION: readonly Point[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const REACH = 150;
 const MAX_NODES = 40_000;
@@ -164,30 +167,32 @@ const length = (points: readonly Point[]): number => points.slice(1).reduce((sum
  * `obstacles` are the shapes in the way. One that contains either end is a backdrop, not an obstacle, and is ignored.
  */
 export function routeOrthogonal(from: Rect, to: Rect, obstacles: readonly Rect[], options: RouteOptions = {}): Point[] | null {
-  const { margin = 16, gap = 8, bendCost = 30 } = options;
+  const { margin = 16, gap = 8, bendCost = 30, fromSides = ALL_SIDES, toSides = ALL_SIDES } = options;
   const solid = obstacles.filter(o => !contains(o, from) && !contains(o, to));
   // The last stretch before a shape is straight and long enough to carry an arrowhead; between shapes close together
   // it is as short as the margin allows.
-  return bestRoute(from, to, solid, 30, { margin, gap, bendCost }) ?? bestRoute(from, to, solid, margin, { margin, gap, bendCost });
+  return bestRoute(from, to, solid, 30, { margin, gap, bendCost, fromSides, toSides }) ?? bestRoute(from, to, solid, margin, { margin, gap, bendCost, fromSides, toSides });
 }
 
 // Leaving a shape on the side that faces the other, and arriving on the side that faces back, reads as a flow; any other
 // pair costs this much extra, so it is chosen only when it is clearly shorter.
 const SIDE_PENALTY = 40;
+const ALL_SIDES: readonly Side[] = [0, 1, 2, 3];
+const SIDES_OF_A_ROW: readonly Side[] = [1, 3];
 function facingSides(from: Rect, to: Rect): [Side, Side] {
   const [dx, dy] = [to.x + to.width / 2 - (from.x + from.width / 2), to.y + to.height / 2 - (from.y + from.height / 2)];
   const out: Side = Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 2 : 0) : (dx >= 0 ? 1 : 3);
   return [out, ((out + 2) % 4) as Side];
 }
 
-function bestRoute(from: Rect, to: Rect, solid: readonly Rect[], stub: number, { margin, gap, bendCost }: Required<RouteOptions>): Point[] | null {
+function bestRoute(from: Rect, to: Rect, solid: readonly Rect[], stub: number, { margin, gap, bendCost, fromSides, toSides }: Required<RouteOptions>): Point[] | null {
   const everything = [from, to, ...solid];
   const [facingOut, facingIn] = facingSides(from, to);
   const grown = (r: Rect): Rect => ({ x: r.x - margin, y: r.y - margin, width: r.width + 2 * margin, height: r.height + 2 * margin });
 
   // Every side pair, cheapest possible first: a pair can cost no less than the distance between its two ends, so the
   // search stops as soon as that exceeds the best path found (usually after the first one or two).
-  const pairs = ([0, 1, 2, 3] as Side[]).flatMap(a => ([0, 1, 2, 3] as Side[]).map(b => {
+  const pairs = fromSides.flatMap(a => toSides.map(b => {
     const [pa, pb] = [port(from, a, to), port(to, b, from)];
     const p0: Point = [pa[0] + DIRECTION[a]![0] * gap, pa[1] + DIRECTION[a]![1] * gap];
     const p3: Point = [pb[0] + DIRECTION[b]![0] * gap, pb[1] + DIRECTION[b]![1] * gap];
@@ -245,7 +250,8 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
     if (contains(rectOf(start), box) || contains(rectOf(end), box)) continue;
     obstacles.push(box);
   }
-  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles);
+  const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
+  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: sidesOf(start), toSides: sidesOf(end) });
   if (!path) return false;
   const [x, y] = path[0]!;
   const points = path.map(([px, py]): Point => [px - x, py - y]);

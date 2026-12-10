@@ -17,7 +17,7 @@ const cardinalityOf = (recorded: string | undefined, head: string | null | undef
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { id?: string; kind?: string; part?: string; group?: string; cardinalityFrom?: string; cardinalityTo?: string }
+interface Intent { id?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -38,6 +38,8 @@ export interface ExtractedNode {
   parts?: { header?: string; body?: string };
   /** The id of the free text a label was read from, when the shape has no text of its own: a rename changes this text. */
   labelElement?: string;
+  /** The row shape of each column of a table drawn with its columns as shapes, by the column's name. */
+  columns?: Record<string, string>;
   /** What else is drawn inside the node (a class's dividers and member lines), which goes with it. */
   contents?: string[];
   frame?: string;
@@ -48,6 +50,8 @@ export interface ExtractedEdge {
   heads?: { from?: string; to?: string };
   /** How many of the node at each end take part (an ER relationship). */
   cardinality?: EdgeCardinality;
+  /** The column of the table at each end, when the arrow joins a row and not the table. */
+  fromColumn?: string; toColumn?: string;
 }
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
 export interface ExtractedDiagram {
@@ -151,7 +155,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ...(number === undefined ? {} : { number }),
       ...(body ? { body } : {}),
       element: element.id,
-      ...(card && (card.header || card.body) ? { parts: { header: card.header?.id, body: card.body?.id } } : {}),
+      ...(card && (card.header || card.body) ? { parts: { ...(card.header ? { header: card.header.id } : {}), ...(card.body ? { body: card.body.id } : {}) } } : {}),
       ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {})
     };
     nodes.push(node);
@@ -203,6 +207,22 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (!node.label && !node.body && !isMarker(byElement.get(node.element) as Loose)) warnings.push(`The ${byElement.get(node.element)!.type} ${node.element} has no text, so it is a node with an empty label`);
   }
 
+  // A row of a table drawn with its columns as shapes stands for its table; its text is one line of the table's body.
+  const columnOfRow = new Map<string, string>();
+  const rowsOfNode = new Map<ExtractedNode, Loose[]>();
+  for (const row of elements.filter(e => intentOf(e).part === 'row')) {
+    const owner = nodes.find(node => intentOf(byElement.get(node.element)!).id === intentOf(row).id && holds(byElement.get(node.element)!, row));
+    if (!owner) continue;
+    const column = intentOf(row).column ?? '';
+    nodeOfElement.set(row.id, owner.id);
+    columnOfRow.set(row.id, column);
+    // Two rows with one name: the column is the first, and both stay in the body.
+    (owner.columns ??= {})[column] ??= row.id;
+    (owner.contents ??= []).push(row.id);
+    (rowsOfNode.get(owner) ?? rowsOfNode.set(owner, []).get(owner)!).push(row);
+  }
+  for (const [node, rows] of rowsOfNode) node.body = rows.sort((a, b) => a.y - b.y).map(row => textOf(row).replace(/\s+/g, ' '));
+
   const edges: ExtractedEdge[] = [];
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
@@ -219,6 +239,9 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     // An ER end with a cardinality at one end only is not a reversed arrow: its head is not an arrowhead.
     const crowsFeet = !!(recorded.cardinalityFrom || recorded.cardinalityTo) || [arrow.startArrowhead, arrow.endArrowhead].some(head => head && /^(crowfoot|cardinality)_/.test(head));
     const reversed = heads.start && !heads.end && !crowsFeet;
+    const [startColumn, endColumn] = [start && columnOfRow.get(start), end && columnOfRow.get(end)];
+    const [fromColumn, toColumn] = reversed ? [endColumn, startColumn] : [startColumn, endColumn];
+    const columns = { ...(fromColumn ? { fromColumn } : {}), ...(toColumn ? { toColumn } : {}) };
     const [fromHead, toHead] = reversed ? [arrow.endArrowhead, arrow.startArrowhead] : [arrow.startArrowhead, arrow.endArrowhead];
     const [fromCardinality, toCardinality] = reversed
       ? [cardinalityOf(recorded.cardinalityTo, fromHead), cardinalityOf(recorded.cardinalityFrom, toHead)]
@@ -227,6 +250,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const special = { ...(fromHead && !PLAIN_HEADS.has(fromHead) ? { from: fromHead } : {}), ...(toHead && !PLAIN_HEADS.has(toHead) ? { to: toHead } : {}) };
     edges.push({
       ...(reversed ? { from: to, to: from } : { from, to }),
+      ...columns,
       ...(label ? { label } : {}),
       ...(arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? { style: arrow.strokeStyle } : {}),
       ...(heads.start && heads.end && !Object.keys(cardinality).length ? { both: true } : {}),
@@ -336,7 +360,7 @@ function toMermaidSequence(diagram: ExtractedDiagram): string {
 
 export interface Definition {
   nodes: Array<{ id: string; label?: string; kind?: string }>;
-  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: EdgeCardinality }>;
+  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: EdgeCardinality; fromColumn?: string; toColumn?: string }>;
   groups?: Array<{ id?: string; label: string; nodes: string[] }>;
   /** True when the definition came from Mermaid: dashed and dotted are then the same line. */
   looseStyle?: boolean;
@@ -351,7 +375,7 @@ export interface DiagramDiff {
   missingEdges: Array<{ from: string; to: string; label?: string }>;
   extraEdges: Array<{ from: string; to: string; label?: string; element: string }>;
   reversedEdges: Array<{ from: string; to: string }>;
-  changedEdges: Array<{ from: string; to: string; what: 'label' | 'style' | 'cardinality'; defined: string; canvas: string }>;
+  changedEdges: Array<{ from: string; to: string; what: 'label' | 'style' | 'cardinality' | 'column'; defined: string; canvas: string }>;
   changedGroups: Array<{ label: string; missing: string[]; extra: string[] }>;
   missingGroups: string[];
   extraGroups: string[];
@@ -403,6 +427,10 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
     const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
     if (edge) {
       if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label, canvas: edge.label ?? '' });
+      for (const end of ['from', 'to'] as const) {
+        const [definedColumn, drawnColumn] = [wanted[`${end}Column`], edge[`${end}Column`]];
+        if (definedColumn !== undefined && definedColumn !== (drawnColumn ?? '')) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'column', defined: `${end}: ${definedColumn}`, canvas: `${end}: ${drawnColumn ?? 'the table'}` });
+      }
       for (const end of ['from', 'to'] as const) {
         const [defined, drawn] = [wanted.cardinality?.[end], edge.cardinality?.[end]];
         if (defined && drawn && defined !== drawn) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'cardinality', defined: `${end}: ${defined}`, canvas: `${end}: ${drawn}` });

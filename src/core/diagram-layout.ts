@@ -23,6 +23,8 @@ export interface DiagramEdge {
   from: string; to: string; label?: string; style?: 'solid' | 'dashed' | 'dotted';
   /** How many of the node at each end take part (an ER relationship), drawn as a crow's foot at that end. */
   cardinality?: EdgeCardinality;
+  /** A column of a table node: the arrow joins that row of the table, not the table. */
+  fromColumn?: string; toColumn?: string;
 }
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
@@ -67,6 +69,10 @@ const MONO = 3;
 const MAX_JSON_LINES = 40;
 const MONO_EM = 0.6;
 const LINE_EM = 1.25;
+// A table drawn with its columns as shapes: one row each, so an arrow can join a column.
+const ROW_H = Math.ceil(SMALL * LINE_EM + 16);
+/** The id of the shape for a table's row (counting from 0) in the table with this shape id. */
+export const rowId = (table: string, index: number): string => `${table}:row-${index + 1}`;
 const GROUP_PAD = { top: 44, side: 24, bottom: 24 };
 
 // What a shape means, kept on it so it can be read back (see diagram-extract.ts); the position and look stay the layout's.
@@ -90,17 +96,17 @@ export interface Sized { width: number; height: number; build(x: number, y: numb
 export interface Parts { header: string; body: string }
 
 /** One node sized to its label, to add to a diagram that is already drawn. The ids of a card's parts avoid `taken`. */
-export function buildNode(node: DiagramNode, taken: ReadonlySet<string>): Sized {
+export function buildNode(node: DiagramNode, taken: ReadonlySet<string>, rowShapes = false): Sized {
   const unique = (wanted: string): string => {
     let id = wanted;
     for (let n = 2; taken.has(id); n++) id = `${wanted}-${n}`;
     return id;
   };
   const kind = node.kind ?? 'box';
-  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined);
+  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined, rowShapes);
 }
 
-export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
+export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowShapes = false): Sized {
   const id = `${prefix}${node.id}`;
   const kind = node.kind ?? 'box';
   const color = PALETTE[node.color ?? DEFAULT_COLOR[kind]];
@@ -114,8 +120,24 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     const title = kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
     const body = kind === 'json' ? jsonLines(node.json) : (node.rows ?? []).map(row => rowLine(kind, row, node.rows ?? []));
     const bodyW = widest(body) * SMALL * MONO_EM;
-    const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + 32));
+    // A label is wrapped to its shape's width less a margin, so rows are wider than their text.
+    const asRows = rowShapes && kind === 'table' && body.length > 0;
+    const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + (asRows ? 56 : 32)));
     const header = Math.ceil(linesOf(title).length * FONT * LINE_EM + 20);
+    if (asRows) {
+      const lane = [`${id}:card`];
+      const longest = widest(body);
+      const height = header + body.length * ROW_H;
+      // The lines are padded to one length, so the centred labels of the rows line up in the monospace font.
+      return {
+        width, height,
+        build: (x, y) => [
+          { id, type: 'rectangle', x, y, width, height, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, groupIds: lane, ...intent({ id: node.id, kind }) },
+          { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'header' }) },
+          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, text: line.padEnd(longest), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) }))
+        ]
+      };
+    }
     const bodyH = body.length ? Math.ceil(body.length * SMALL * LINE_EM + 20) : 0;
     return {
       width, height: header + bodyH,
@@ -183,6 +205,8 @@ interface Plan {
   edges: DiagramEdge[];
   groups: Array<DiagramGroup & { zone: string; zoneLabel: string }>;
   parts: Map<string, Parts>;
+  /** Whether the tables are drawn with a shape for each column, because an edge joins one. */
+  rowShapes: boolean;
   warnings: string[];
   /** Every element id the diagram will make, before any prefix. */
   ids: string[];
@@ -199,15 +223,28 @@ function plan(spec: DiagramSpec): Plan {
     nodes.push(node);
   }
   const drawnEdges = new Set<string>();
-  const edges = (spec.edges ?? []).filter(edge => {
-    const missing = [edge.from, edge.to].find(end => !known.has(end));
-    if (missing) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: "${missing}" is not a node`); return false; }
-    if (edge.from === edge.to) { warnings.push(`An edge from "${edge.from}" to itself was left out`); return false; }
-    const key = JSON.stringify([edge.from, edge.to, edge.label ?? '']);
-    if (drawnEdges.has(key)) { warnings.push(`The edge from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return false; }
+  // A column that is not a row of its table is dropped (reported), and the edge joins the table.
+  const columnOf = (end: string, column: string | undefined): string | undefined => {
+    const node = nodes.find(n => n.id === end);
+    const named = node?.kind === 'table' ? (node.rows ?? []).filter(row => row.name === column).length : 0;
+    if (column === undefined || named === 1) return column;
+    if (named > 1) { warnings.push(`The table "${end}" has ${named} rows named "${column}"; the edge joins the first`); return column; }
+    warnings.push(`The column "${column}" is not a row of the table "${end}", so the edge joins the table`);
+    return undefined;
+  };
+  const edges = (spec.edges ?? []).flatMap((given): DiagramEdge[] => {
+    const missing = [given.from, given.to].find(end => !known.has(end));
+    if (missing) { warnings.push(`An edge from "${given.from}" to "${given.to}" was left out: "${missing}" is not a node`); return []; }
+    const [fromColumn, toColumn] = [columnOf(given.from, given.fromColumn), columnOf(given.to, given.toColumn)];
+    const edge: DiagramEdge = { ...given, fromColumn, toColumn };
+    // Two columns of one table (a reference to itself) can be joined; the table to itself cannot.
+    if (edge.from === edge.to && !(fromColumn && toColumn && fromColumn !== toColumn)) { warnings.push(`An edge from "${edge.from}" to itself was left out`); return []; }
+    const key = JSON.stringify([edge.from, edge.to, edge.label ?? '', fromColumn ?? '', toColumn ?? '']);
+    if (drawnEdges.has(key)) { warnings.push(`The edge from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return []; }
     drawnEdges.add(key);
-    return true;
+    return [edge];
   });
+  const rowShapes = edges.some(edge => edge.fromColumn || edge.toColumn);
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
   // already in use: they get a number added.
   const taken = new Set(known);
@@ -232,8 +269,9 @@ function plan(spec: DiagramSpec): Plan {
     const zone = unique(group.id ?? `group-${i + 1}`);
     groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
   });
-  const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...groups.flatMap(g => [g.zone, g.zoneLabel])];
-  return { nodes, edges, groups, parts, warnings, ids };
+  const rowIds = rowShapes ? nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : [])) : [];
+  const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...rowIds, ...groups.flatMap(g => [g.zone, g.zoneLabel])];
+  return { nodes, edges, groups, parts, rowShapes, warnings, ids };
 }
 
 /** The prefix to put in front of every id: the one asked for, or one that makes none of `ids` clash with what is on the canvas. */
@@ -257,7 +295,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const prefix = choosePrefix(drawn.ids, taken, spec.idPrefix, warnings);
   const grouped = new Map<string, string>();
   for (const group of drawn.groups) for (const member of group.nodes) grouped.set(member, group.zone);
-  const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id))]));
+  const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id), drawn.rowShapes)]));
   const spacing = spec.spacing ?? 60;
   // An arrow's label sits on it, so side-by-side layers need room for the longest one.
   const labelRoom = spec.direction === 'right' ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
@@ -281,7 +319,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       'elk.edgeRouting': 'ORTHOGONAL'
     },
     children,
-    edges: drawn.edges.map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
+    // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
+    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
   });
 
   const elements: DiagramElement[] = [];
@@ -305,8 +344,11 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   };
   for (const child of graph.children ?? []) place(child, 0, 0);
 
+  // The shape an arrow joins: the table, or the row of the column.
+  const endOf = (node: string, column: string | undefined): string =>
+    column === undefined ? `${prefix}${node}` : rowId(`${prefix}${node}`, drawn.nodes.find(n => n.id === node)!.rows!.findIndex(row => row.name === column));
   const arrows = drawn.edges.map((edge): DiagramElement => ({
-    type: 'arrow', x: 0, y: 0, startElementId: `${prefix}${edge.from}`, endElementId: `${prefix}${edge.to}`, elbowed: true, ...edgeHeads(edge),
+    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: true, ...edgeHeads(edge),
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));

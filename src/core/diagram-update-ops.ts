@@ -5,8 +5,8 @@ import {
 } from './canvas-client.js';
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
-import { CardinalitySchema } from './diagram-ops.js';
-import { buildNode, edgeHeads, PALETTE } from './diagram-layout.js';
+import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
+import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -24,7 +24,7 @@ const NewNode = DiagramArgs.shape.nodes.element.extend({ group: z.string().max(8
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional() })).max(60).optional()
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(60).optional()
   }).optional(),
   change: z.object({
     nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional() })).max(60).optional(),
@@ -80,7 +80,7 @@ export async function updateDiagram(args: unknown) {
   for (const ref of remove?.nodes ?? []) { const node = findNode(canvas, ref); removedNodes.set(node.id, node); }
   const removedArrows = new Set<string>();
   for (const node of removedNodes.values()) {
-    const owned = new Set([node.element, ...Object.values(node.parts ?? {})]);
+    const owned = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(node.columns ?? {})]);
     const attached = all.filter(e => e.type === 'arrow' && arrowEnds(e).some(end => end && owned.has(end))).map(e => e.id);
     const outside = attached.find(id => !inScope.has(id));
     if (outside) throw new Error(`${named(node)} has an arrow that is not on this frame, so it cannot be removed from here`);
@@ -118,28 +118,45 @@ export async function updateDiagram(args: unknown) {
   // New nodes are built now, so a clash of ids (with the canvas, with each other, with a card's parts) is found before any write.
   const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
+  const newIds = new Set(newNodes.map(n => n.id));
+  // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
+  const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newIds.has(e.from)) || (e.toColumn && newIds.has(e.to)));
   const built = new Map<string, Sized>();
   for (const node of newNodes) {
     if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
     const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
     if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
     const { group: _group, ...spec } = node;
-    const sized = buildNode(spec, takenIds);
+    const sized = buildNode(spec, takenIds, columnLevel);
     built.set(node.id, sized);
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);
   }
   const endOf = (ref: string): End => (built.has(ref) ? { id: ref, fresh: true } : { id: live(ref).id, fresh: false, node: live(ref) });
   const labelOf = (end: End): string => (end.node ? named(end.node) : `"${newNodes.find(n => n.id === end.id)?.label ?? end.id}"`);
+  // The shape an arrow joins: the node, or the row of a column of a table that is drawn with its columns as shapes.
+  const shapeOf = (end: End, column?: string): string => {
+    if (column === undefined) return end.fresh ? end.id : end.node!.element;
+    if (end.fresh) {
+      const names = (newNodes.find(n => n.id === end.id)?.rows ?? []).map(row => row.name);
+      if (!names.includes(column)) throw new Error(`${labelOf(end)} has no column "${column}": its columns are ${names.join(', ') || 'none'}`);
+      return rowId(end.id, names.indexOf(column));
+    }
+    const columns = end.node!.columns;
+    if (!columns) throw new Error(`${labelOf(end)} is not a table drawn with its columns, so an arrow can only join the table`);
+    if (!columns[column]) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: its columns are ${Object.keys(columns).join(', ')}`);
+    return columns[column];
+  };
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
-    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label));
+    const [fromShape, toShape] = [shapeOf(from, edge.fromColumn), shapeOf(to, edge.toColumn)];
+    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label) && (e.fromColumn ?? '') === (edge.fromColumn ?? '') && (e.toColumn ?? '') === (edge.toColumn ?? ''));
     if (!from.fresh && !to.fresh && there) {
       warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
     }
     summary.push(`Connected ${labelOf(from)} → ${labelOf(to)}${edge.label ? ` ("${edge.label}")` : ''}`);
-    return [{ ...edge, from, to }];
+    return [{ ...edge, from, to, fromShape, toShape }];
   });
 
   // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
@@ -223,11 +240,10 @@ export async function updateDiagram(args: unknown) {
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.
-  const shapeOf = (end: End): string => (end.fresh ? end.id : end.node!.element);
   const elements = [
     ...[...placed.values()].flatMap(p => p.sized.build(p.box.x, p.box.y)),
     ...newEdges.map(edge => ({
-      type: 'arrow', x: 0, y: 0, startElementId: shapeOf(edge.from), endElementId: shapeOf(edge.to), elbowed: true, ...edgeHeads(edge),
+      type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...edgeHeads(edge),
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
       ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
     }))
