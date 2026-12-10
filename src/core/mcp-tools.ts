@@ -239,7 +239,7 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string' } }, required: ['id'] } },
-        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } },
+        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] }, to: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] } } } }, required: ['from', 'to'] } },
         groups: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['label', 'nodes'] } },
         mermaid: { type: 'string', description: 'A Mermaid flowchart or sequenceDiagram instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
         frame: { type: 'string', description: 'Frame name or id: compare against this frame only' }

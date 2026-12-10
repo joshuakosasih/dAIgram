@@ -79,7 +79,7 @@ export async function extractFromCanvas(args: unknown) {
 
 const DefinitionArgs = z.object({
   nodes: z.array(z.object({ id: z.string().max(80), label: z.string().max(200).optional(), kind: z.string().max(30).optional() })).max(300).optional(),
-  edges: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(100).optional(), style: z.string().max(10).optional() })).max(600).optional(),
+  edges: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(100).optional(), style: z.string().max(10).optional(), cardinality: CardinalitySchema.optional() })).max(600).optional(),
   groups: z.array(z.object({ id: z.string().max(80).optional(), label: z.string().max(100), nodes: z.array(z.string().max(80)).max(300) })).max(40).optional(),
   mermaid: z.string().max(100000).optional(),
   frame: z.string().optional()

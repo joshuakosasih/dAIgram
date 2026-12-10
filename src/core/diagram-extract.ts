@@ -10,7 +10,7 @@ const SHAPES = new Set(['rectangle', 'diamond', 'ellipse']);
 const CARD_KINDS = new Set(['table', 'step', 'json']);
 const PLAIN_HEADS = new Set(['arrow', 'triangle']);
 // What the Mermaid converter writes for an ER end; an arrow drawn by layout_diagram records its own in customData.intent.
-const CONVERTED_CARDINALITY: Record<string, Cardinality> = { cardinality_exactly_one: 'one', cardinality_zero_or_one: 'zero-or-one', cardinality_one_or_many: 'one-or-many', cardinality_zero_or_many: 'zero-or-many' };
+const CONVERTED_CARDINALITY: Record<string, Cardinality> = { cardinality_one: 'one', cardinality_exactly_one: 'one', cardinality_zero_or_one: 'zero-or-one', cardinality_one_or_many: 'one-or-many', cardinality_zero_or_many: 'zero-or-many' };
 const cardinalityOf = (recorded: string | undefined, head: string | null | undefined): Cardinality | undefined =>
   CARDINALITIES.find(c => c === recorded) ?? (head ? CONVERTED_CARDINALITY[head] : undefined);
 // A start or end marker of a state diagram is a small ellipse with no text.
@@ -214,9 +214,11 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     }
     const heads = { start: !!arrow.startArrowhead, end: !!arrow.endArrowhead };
     const label = textOf(arrow);
-    const reversed = heads.start && !heads.end;
-    const [fromHead, toHead] = reversed ? [arrow.endArrowhead, arrow.startArrowhead] : [arrow.startArrowhead, arrow.endArrowhead];
     const recorded = intentOf(arrow);
+    // An ER end with a cardinality at one end only is not a reversed arrow: its head is not an arrowhead.
+    const crowsFeet = !!(recorded.cardinalityFrom || recorded.cardinalityTo) || [arrow.startArrowhead, arrow.endArrowhead].some(head => head && /^(crowfoot|cardinality)_/.test(head));
+    const reversed = heads.start && !heads.end && !crowsFeet;
+    const [fromHead, toHead] = reversed ? [arrow.endArrowhead, arrow.startArrowhead] : [arrow.startArrowhead, arrow.endArrowhead];
     const [fromCardinality, toCardinality] = reversed
       ? [cardinalityOf(recorded.cardinalityTo, fromHead), cardinalityOf(recorded.cardinalityFrom, toHead)]
       : [cardinalityOf(recorded.cardinalityFrom, fromHead), cardinalityOf(recorded.cardinalityTo, toHead)];
@@ -304,7 +306,15 @@ function attribute(line: string, kind: string): string {
 }
 
 function toMermaidEr(diagram: ExtractedDiagram): string {
-  const names = new Map(diagram.nodes.map(node => [node.id, node.id.replace(/[^A-Za-z0-9_]/g, '_')]));
+  const names = new Map<string, string>();
+  const used = new Set<string>();
+  for (const node of diagram.nodes) {
+    const wanted = node.id.replace(/[^A-Za-z0-9_]/g, '_');
+    let name = wanted;
+    for (let n = 2; used.has(name); n++) name = `${wanted}_${n}`;
+    used.add(name);
+    names.set(node.id, name);
+  }
   const lines = ['erDiagram'];
   for (const node of diagram.nodes) {
     const name = names.get(node.id)!;

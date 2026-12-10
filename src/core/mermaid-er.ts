@@ -13,13 +13,13 @@ export interface ParsedEr extends Definition {
   warnings: string[];
 }
 
-// What the symbol beside an entity says about how many of that entity take part.
-const LEFT: Record<string, Cardinality> = { '||': 'one', '|o': 'zero-or-one', '}|': 'one-or-many', '}o': 'zero-or-many' };
-const RIGHT: Record<string, Cardinality> = { '||': 'one', 'o|': 'zero-or-one', '|{': 'one-or-many', 'o{': 'zero-or-many' };
+// What the symbol beside an entity says about how many of that entity take part; Mermaid accepts either spelling on either side.
+const CARDINALITY: Record<string, Cardinality> = { '||': 'one', '|o': 'zero-or-one', 'o|': 'zero-or-one', '}|': 'one-or-many', '|{': 'one-or-many', '}o': 'zero-or-many', 'o{': 'zero-or-many' };
+const SYMBOL = '\\|\\||\\|o|o\\||\\}\\||\\|\\{|\\}o|o\\{';
 
 const NAME = '"[^"]+"|[^\\s{\\["]+';
-const RELATION = new RegExp(`^(?<a>${NAME})\\s+(?<left>\\|o|\\|\\||\\}o|\\}\\|)(?<line>--|\\.\\.)(?<right>o\\||\\|\\||o\\{|\\|\\{)\\s+(?<b>${NAME})(?:\\s*:\\s*(?<label>.*))?$`);
-const BLOCK = new RegExp(`^(?<name>${NAME})(?:\\["(?<alias>[^"]*)"\\])?\\s*\\{$`);
+const RELATION = new RegExp(`^(?<a>${NAME})\\s+(?<left>${SYMBOL})(?<line>--|\\.\\.|\\.-|-\\.)(?<right>${SYMBOL})\\s+(?<b>${NAME})(?:\\s*:\\s*(?<label>.*))?$`);
+const BLOCK = new RegExp(`^(?<name>${NAME})(?:\\[(?<alias>"[^"]*"|[^\\]]*)\\])?\\s*\\{$`);
 const ATTRIBUTE = /^(?<type>\S+)\s+(?<name>\S+?)(?:\s+(?<keys>(?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*))?(?:\s+"[^"]*")?$/;
 
 const unquote = (name: string): string => name.replace(/^"(.*)"$/, '$1');
@@ -36,7 +36,7 @@ export function parseEr(source: string): ParsedEr {
     return node;
   };
   let open: ParsedEr['nodes'][number] | undefined;
-  for (const raw of source.replace(FRONT_MATTER, '').split(/\r?\n|;/)) {
+  for (const raw of source.replace(FRONT_MATTER, '').split(/\r?\n/)) {
     const line = raw.replace(/%%.*$/, '').trim();
     if (!line || /^erDiagram\b/.test(line)) continue;
     if (open) {
@@ -47,12 +47,12 @@ export function parseEr(source: string): ParsedEr {
       continue;
     }
     const block = BLOCK.exec(line)?.groups;
-    if (block) { open = entity(block.name!, block.alias); continue; }
+    if (block) { open = entity(block.name!, block.alias?.replace(/^"(.*)"$/, '$1')); continue; }
     const relation = RELATION.exec(line)?.groups;
     if (relation) {
       const [from, to] = [entity(relation.a!), entity(relation.b!)];
       const label = relation.label?.trim().replace(/^"(.*)"$/, '$1');
-      edges.push({ from: from.id, to: to.id, ...(label ? { label } : {}), ...(relation.line === '..' ? { style: 'dashed' as const } : {}), cardinality: { from: LEFT[relation.left!]!, to: RIGHT[relation.right!]! } });
+      edges.push({ from: from.id, to: to.id, ...(label ? { label } : {}), ...(relation.line === '--' ? {} : { style: 'dashed' as const }), cardinality: { from: CARDINALITY[relation.left!]!, to: CARDINALITY[relation.right!]! } });
       continue;
     }
     if (/^("[^"]+"|[^\s{["]+)$/.test(line)) { entity(line); continue; }

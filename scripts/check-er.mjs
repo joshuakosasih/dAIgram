@@ -45,6 +45,12 @@ await check('a Mermaid ER diagram is read: entities with attributes and keys, re
   assert.deepEqual(read.warnings, []);
 });
 
+await check('Mermaid spellings of the ER symbols are read on either side, with an unquoted alias, other dashed lines and a semicolon in a label', () => {
+  const read = parseEr('erDiagram\n  A o|--|{ B : x\n  A }o.-o| C : "x;y"\n  p[Person] {\n    int id PK\n  }');
+  assert.deepEqual(read.edges.map(e => [e.cardinality.from, e.cardinality.to, e.style, e.label]), [['zero-or-one', 'one-or-many', undefined, 'x'], ['zero-or-many', 'zero-or-one', 'dashed', 'x;y']]);
+  assert.deepEqual([read.nodes.find(n => n.id === 'p').label, read.warnings], ['Person', []]);
+});
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
@@ -109,6 +115,22 @@ try {
     await tool('update_diagram', { add: { nodes: [{ id: 'tags', kind: 'table', label: 'tags' }], edges: [{ from: 'posts', to: 'tags', cardinality: { from: 'zero-or-many', to: 'zero-or-many' } }] } });
     const diagram = await tool('extract_diagram', {});
     assert.deepEqual(diagram.edges.map(e => [e.from, e.to, e.cardinality.from, e.cardinality.to]), [['users', 'posts', 'one', 'zero-or-many'], ['posts', 'tags', 'zero-or-many', 'zero-or-many']]);
+  });
+
+  await check('an edge with a cardinality at one end stays in its direction, and names that sanitise alike stay apart in the Mermaid text', async () => {
+    await clear();
+    await tool('layout_diagram', {
+      nodes: [{ id: 'order-item', kind: 'table', label: 'order-item' }, { id: 'order_item', kind: 'table', label: 'order_item' }],
+      edges: [{ from: 'order-item', to: 'order_item', cardinality: { from: 'one' } }]
+    });
+    const diagram = await tool('extract_diagram', {});
+    assert.equal(diagram.type, 'er');
+    assert.deepEqual([diagram.edges[0].from, diagram.edges[0].to, diagram.edges[0].cardinality], ['order-item', 'order_item', { from: 'one' }]);
+    const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
+    assert.match(mermaid, /order_item_2/);
+    assert.equal((await tool('diff_diagram', { nodes: [{ id: 'order-item' }, { id: 'order_item' }], edges: [{ from: 'order-item', to: 'order_item', cardinality: { from: 'one' } }] })).same, true);
+    const changed = await tool('diff_diagram', { nodes: [{ id: 'order-item' }, { id: 'order_item' }], edges: [{ from: 'order-item', to: 'order_item', cardinality: { from: 'one-or-many' } }] });
+    assert.deepEqual(changed.changedEdges.map(e => e.what), ['cardinality']);
   });
 
   await check('an ER diagram with too many attributes or no entities is shortened or refused with a message', async () => {
