@@ -11,8 +11,8 @@ import { prepareElement } from './normalize.js';
 
 const COLORS = z.enum(['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray']);
 const NAME = z.string().regex(/^[A-Za-z0-9_.-]+$/).max(60);
-const MAX_PARTICIPANTS = 100;
-const MAX_MESSAGES = 200;
+const MAX_NODES = 100;
+const MAX_EDGES = 200;
 const MAX_NODE_LABEL = 200;
 const MAX_EDGE_LABEL = 60;
 const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)));
@@ -28,8 +28,8 @@ export const DiagramArgs = z.object({
     json: z.unknown().optional(),
     color: COLORS.optional(),
     number: z.union([z.number(), z.string().max(10)]).optional()
-  })).min(1).max(MAX_PARTICIPANTS),
-  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional() })).max(MAX_MESSAGES).optional(),
+  })).min(1).max(MAX_NODES),
+  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional() })).max(MAX_EDGES).optional(),
   groups: z.array(z.object({ id: NAME.optional(), label: z.string().max(80), nodes: z.array(z.string().max(60)).min(1).max(100), color: COLORS.optional() })).max(20).optional(),
   direction: z.enum(['right', 'down']).optional(),
   spacing: z.number().min(20).max(200).optional(),
@@ -95,12 +95,12 @@ export async function diffAgainstCanvas(args: unknown) {
 const safeId = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 54) || 'p';
 
 /** Mermaid text onto the canvas: a sequence diagram gets our own layout (its messages stay attached), anything else is converted by the server. */
-export async function importMermaid(mermaidDiagram: string, config?: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (!isSequence(mermaidDiagram)) return { ...(await sendMermaid(mermaidDiagram, config)) };
+export async function importMermaid(mermaidDiagram: string, config?: Record<string, unknown>) {
+  if (!isSequence(mermaidDiagram)) return sendMermaid(mermaidDiagram, config);
   const parsed = parseSequence(mermaidDiagram);
   const edges = parsed.edges ?? [];
   if (parsed.nodes.length === 0) throw new Error('The sequence diagram has no participants');
-  if (parsed.nodes.length > MAX_PARTICIPANTS || edges.length > MAX_MESSAGES) throw new Error(`A sequence diagram can have at most ${MAX_PARTICIPANTS} participants and ${MAX_MESSAGES} messages (this one has ${parsed.nodes.length} and ${edges.length})`);
+  if (parsed.nodes.length > MAX_NODES || edges.length > MAX_EDGES) throw new Error(`A sequence diagram can have at most ${MAX_NODES} participants and ${MAX_EDGES} messages (this one has ${parsed.nodes.length} and ${edges.length})`);
   const warnings = [...parsed.warnings];
   if (config && Object.keys(config).length > 0) warnings.push('config does not apply to a sequence diagram and was ignored');
   let shortened = 0;
@@ -123,6 +123,6 @@ export async function importMermaid(mermaidDiagram: string, config?: Record<stri
     edges: edges.map(edge => ({ ...edge, from: ids.get(edge.from)!, to: ids.get(edge.to)!, ...(edge.label ? { label: clamp(edge.label, MAX_EDGE_LABEL) } : {}) }))
   });
   if (shortened) warnings.push(`${shortened} label${shortened === 1 ? ' was' : 's were'} shortened to fit`);
-  warnings.push(...((drawn.warnings as string[] | undefined) ?? []));
+  warnings.push(...(drawn.warnings ?? []));
   return { success: true, count: drawn.count, shapes: drawn.shapes, ...(warnings.length ? { warnings } : {}), message: 'Drew the sequence diagram with its own layout, so every message stays attached to its lifelines.' };
 }

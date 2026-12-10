@@ -237,8 +237,6 @@ test('successful Mermaid import and SVG export retain the frame scene', async ({
   });
   await page.goto('/');
   await expect(syncButton(page)).toBeEnabled();
-  // The server converts the diagram itself; the open tab only receives the
-  // resulting elements over the WebSocket.
   const imported = await request.post('/api/elements/from-mermaid', { data: { mermaidDiagram: 'flowchart LR; A[One]-->B[Two]' } });
   expect(imported.ok()).toBeTruthy();
   const { count } = await imported.json();

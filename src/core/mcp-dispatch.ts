@@ -29,7 +29,6 @@ import {
   saveSnapshot,
   getSnapshot,
   ApiResponse,
-  canvasPath,
 } from './canvas-client.js';
 import { sanitizeFilePath, SCENE_FILE_EXTENSIONS, prepareElement, prepareElementUpdate } from './normalize.js';
 import {
@@ -424,7 +423,6 @@ export async function callExcalidrawTool(
         });
 
         try {
-          // The canvas server converts the diagram in Node (a sequence diagram is drawn by our own layout); no browser tab is needed.
           const result = await importMermaid(params.mermaidDiagram, params.config);
 
           logger.info('Mermaid diagram converted', {
