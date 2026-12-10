@@ -223,7 +223,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'extract_diagram',
-    description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
+    description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Text written inside a shape (a class\'s members, an ER table\'s rows) is that node\'s body, and an arrowhead that is more than a plain arrow (inheritance, ER cardinality) is reported as heads on the edge. This also reads diagrams made by create_from_mermaid. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
     inputSchema: {
       type: 'object',
       properties: {

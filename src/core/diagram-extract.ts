@@ -6,6 +6,9 @@ import { arrowEnds } from './layout-check.js';
 
 const SHAPES = new Set(['rectangle', 'diamond', 'ellipse']);
 const CARD_KINDS = new Set(['table', 'step', 'json']);
+const PLAIN_HEADS = new Set(['arrow', 'triangle']);
+// A start or end marker of a state diagram is a small ellipse with no text.
+const MARKER_SIZE = 40;
 
 interface Intent { id?: string; kind?: string; part?: string; group?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
@@ -26,9 +29,15 @@ export interface ExtractedNode {
   element: string;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
+  /** What else is drawn inside the node (a class's dividers and member lines), which goes with it. */
+  contents?: string[];
   frame?: string;
 }
-export interface ExtractedEdge { from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string }
+export interface ExtractedEdge {
+  from: string; to: string; label?: string; style?: 'dashed' | 'dotted'; both?: boolean; element: string;
+  /** An arrowhead that is more than a plain arrow (a class diagram's inheritance triangle, an ER end), by the end it is on. */
+  heads?: { from?: string; to?: string };
+}
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
 export interface ExtractedDiagram {
   /** A sequence diagram has participants and its edges are messages, in order from the top. */
@@ -46,6 +55,8 @@ export interface ExtractedDiagram {
 const slug = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '-').replace(/^-+|-+$/g, '') || 'node';
 
 const inferKind = (shape: ServerElement): string => (shape.type === 'diamond' ? 'decision' : shape.type === 'ellipse' ? 'terminator' : 'box');
+
+const area = (element: ServerElement): number => (element.width ?? 0) * (element.height ?? 0);
 
 const box = (element: ServerElement): { x0: number; y0: number; x1: number; y1: number } =>
   ({ x0: element.x, y0: element.y, x1: element.x + (element.width ?? 0), y1: element.y + (element.height ?? 0) });
@@ -77,24 +88,39 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     return id;
   };
 
+  const arrowStarts = new Set<string>();
+  const arrowStops = new Set<string>();
+  for (const arrow of elements) {
+    if (arrow.type !== 'arrow') continue;
+    const [start, end] = arrowEnds(arrow);
+    if (start) arrowStarts.add(start);
+    if (end) arrowStops.add(end);
+  }
+  const isMarker = (e: Loose): boolean => e.type === 'ellipse' && !textOf(e) && (e.width ?? 0) <= MARKER_SIZE && (e.height ?? 0) <= MARKER_SIZE;
+  const markers = elements.filter(isMarker);
+
   const nodes: ExtractedNode[] = [];
   const nodeOfElement = new Map<string, string>();
   const zones: Loose[] = [];
   const notes: ExtractedDiagram['notes'] = [];
+  const loose: Loose[] = [];
 
   for (const element of elements) {
     const intent = intentOf(element);
     if (intent.part) continue;
     if (SHAPES.has(element.type) && intent.group) { zones.push(element); continue; }
     if (element.type === 'text') {
-      if (!element.containerId && String(element.text ?? '').trim()) notes.push({ id: element.id, text: String(element.text).trim() });
+      if (!element.containerId && String(element.text ?? '').trim()) loose.push(element);
       continue;
     }
     if (!SHAPES.has(element.type)) continue;
 
+    // The end marker is two ellipses, one inside the other, and only the outer one has the arrow.
+    if (isMarker(element) && !arrowStarts.has(element.id) && !arrowStops.has(element.id) && markers.some(m => m !== element && holds(m, element))) continue;
     const kind = intent.kind ?? inferKind(element);
     const card = CARD_KINDS.has(kind) ? { header: partOf(element, 'header', 'id'), body: partOf(element, 'body', 'id') } : undefined;
     let label = card?.header ? textOf(card.header) : textOf(element);
+    if (!label && isMarker(element)) label = arrowStarts.has(element.id) && !arrowStops.has(element.id) ? 'start' : arrowStops.has(element.id) && !arrowStarts.has(element.id) ? 'end' : '';
     let number: number | undefined;
     if (kind === 'step') {
       const numbered = /^(\d+)\.\s+(.*)$/s.exec(label);
@@ -127,6 +153,36 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (owner) nodeOfElement.set(port.id, owner.id);
   }
 
+  // Text written inside a shape (a class's members, an ER table's rows) is that shape's body; texts on one line make one row.
+  const rowsOf = new Map<ExtractedNode, Loose[]>();
+  for (const text of loose) {
+    const owner = nodes.filter(n => !n.body && holds(byElement.get(n.element)!, text)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
+    if (owner) rowsOf.set(owner, [...(rowsOf.get(owner) ?? []), text]);
+    else notes.push({ id: text.id, text: String(text.text).trim() });
+  }
+  const contents = new Map<ExtractedNode, string[]>();
+  const innermost = (inner: ServerElement): ExtractedNode | undefined =>
+    nodes.filter(n => holds(byElement.get(n.element)!, inner)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
+  for (const element of elements) {
+    const intent = intentOf(element);
+    if (intent.part || intent.group || nodeOfElement.has(element.id) || (element.type !== 'line' && !SHAPES.has(element.type))) continue;
+    const owner = innermost(element);
+    if (owner) contents.set(owner, [...(contents.get(owner) ?? []), element.id]);
+  }
+  for (const [node, texts] of rowsOf) {
+    const rows: Loose[][] = [];
+    for (const text of [...texts].sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const row = rows.at(-1);
+      if (row && Math.abs(text.y + (text.height ?? 0) / 2 - (row[0]!.y + (row[0]!.height ?? 0) / 2)) < (row[0]!.height ?? 0) / 2) row.push(text);
+      else rows.push([text]);
+    }
+    node.body = rows.map(row => row.sort((a, b) => a.x - b.x).map(t => String(t.text).trim()).join(' '));
+    contents.set(node, [...(contents.get(node) ?? []), ...texts.map(t => t.id)]);
+  }
+  for (const [node, ids] of contents) {
+    node.contents = ids;
+  }
+
   const edges: ExtractedEdge[] = [];
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
@@ -139,11 +195,15 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     }
     const heads = { start: !!arrow.startArrowhead, end: !!arrow.endArrowhead };
     const label = textOf(arrow);
+    const reversed = heads.start && !heads.end;
+    const [fromHead, toHead] = reversed ? [arrow.endArrowhead, arrow.startArrowhead] : [arrow.startArrowhead, arrow.endArrowhead];
+    const special = (head: string | null | undefined): head is string => !!head && !PLAIN_HEADS.has(head);
     edges.push({
-      ...(heads.start && !heads.end ? { from: to, to: from } : { from, to }),
+      ...(reversed ? { from: to, to: from } : { from, to }),
       ...(label ? { label } : {}),
       ...(arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? { style: arrow.strokeStyle } : {}),
       ...(heads.start && heads.end ? { both: true } : {}),
+      ...(special(fromHead) || special(toHead) ? { heads: { ...(special(fromHead) ? { from: fromHead } : {}), ...(special(toHead) ? { to: toHead } : {}) } } : {}),
       element: arrow.id
     });
   }

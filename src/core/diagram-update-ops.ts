@@ -142,7 +142,7 @@ export async function updateDiagram(args: unknown) {
   });
 
   // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
-  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {})])]);
+  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {}), ...(node.contents ?? [])])]);
   const remaining = all.filter(e => !gone.has(e.id));
   const zones = new Map(remaining.filter(e => e.customData?.intent?.group).map(e => [e.id, boxOf(e)]));
   const obstacles: Box[] = remaining
