@@ -29,8 +29,8 @@ export interface ExtractedNode {
   element: string;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
-  /** The free text a label was read from, when the shape has no text of its own: a rename changes this text. */
-  labelText?: string;
+  /** The id of the free text a label was read from, when the shape has no text of its own: a rename changes this text. */
+  labelElement?: string;
   /** What else is drawn inside the node (a class's dividers and member lines), which goes with it. */
   contents?: string[];
   frame?: string;
@@ -58,6 +58,7 @@ const slug = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '-').replace
 
 const inferKind = (shape: ServerElement): string => (shape.type === 'diamond' ? 'decision' : shape.type === 'ellipse' ? 'terminator' : 'box');
 
+const midY = (element: ServerElement): number => element.y + (element.height ?? 0) / 2;
 const area = (element: ServerElement): number => (element.width ?? 0) * (element.height ?? 0);
 
 const box = (element: ServerElement): { x0: number; y0: number; x1: number; y1: number } =>
@@ -127,7 +128,8 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const kind = intent.kind ?? inferKind(element);
     const card = CARD_KINDS.has(kind) ? { header: partOf(element, 'header', 'id'), body: partOf(element, 'body', 'id') } : undefined;
     let label = card?.header ? textOf(card.header) : textOf(element);
-    const marker = isMarker(element) ? (arrowStarts.has(element.id) && !arrowStops.has(element.id) ? 'start' : arrowStops.has(element.id) && !arrowStarts.has(element.id) ? 'end' : undefined) : undefined;
+    const [starts, stops] = [arrowStarts.has(element.id), arrowStops.has(element.id)];
+    const marker = isMarker(element) && starts !== stops ? (starts ? 'start' : 'end') : undefined;
     let number: number | undefined;
     if (kind === 'step') {
       const numbered = /^(\d+)\.\s+(.*)$/s.exec(label);
@@ -169,27 +171,25 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (owner && !owner.body) rowsOf.set(owner, [...(rowsOf.get(owner) ?? []), text]);
     else notes.push({ id: text.id, text: String(text.text).trim() });
   }
-  const contents = new Map<ExtractedNode, string[]>();
   for (const element of elements) {
     const intent = intentOf(element);
     if (intent.part || intent.group || nodeOfElement.has(element.id) || (element.type !== 'line' && !SHAPES.has(element.type))) continue;
     const owner = innermost(element, encloses);
-    if (owner) contents.set(owner, [...(contents.get(owner) ?? []), element.id]);
+    if (owner) (owner.contents ??= []).push(element.id);
   }
   for (const [node, texts] of rowsOf) {
     const rows: Loose[][] = [];
     for (const text of [...texts].sort((a, b) => a.y - b.y || a.x - b.x)) {
       const row = rows.at(-1);
-      if (row && Math.abs(text.y + (text.height ?? 0) / 2 - (row[0]!.y + (row[0]!.height ?? 0) / 2)) < (row[0]!.height ?? 0) / 2) row.push(text);
+      if (row && Math.abs(midY(text) - midY(row[0]!)) < (row[0]!.height ?? 0) / 2) row.push(text);
       else rows.push([text]);
     }
     const lines = rows.map(row => row.sort((a, b) => a.x - b.x).map(t => String(t.text).trim()).join(' '));
     // A box with no label of its own is named by its first line, when that is one piece of text.
-    if (!node.label && rows[0]!.length === 1) { node.label = lines.shift()!; node.labelText = rows[0]![0]!.id; }
+    if (!node.label && rows[0]!.length === 1) { node.label = lines.shift()!; node.labelElement = rows[0]![0]!.id; }
     if (lines.length) node.body = lines;
-    contents.set(node, [...(contents.get(node) ?? []), ...texts.map(t => t.id)]);
+    (node.contents ??= []).push(...texts.map(t => t.id));
   }
-  for (const [node, ids] of contents) node.contents = ids;
   for (const node of nodes) {
     if (!node.label && !node.body && !isMarker(byElement.get(node.element) as Loose)) warnings.push(`The ${byElement.get(node.element)!.type} ${node.element} has no text, so it is a node with an empty label`);
   }
@@ -208,13 +208,13 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const label = textOf(arrow);
     const reversed = heads.start && !heads.end;
     const [fromHead, toHead] = reversed ? [arrow.endArrowhead, arrow.startArrowhead] : [arrow.startArrowhead, arrow.endArrowhead];
-    const special = (head: string | null | undefined): head is string => !!head && !PLAIN_HEADS.has(head);
+    const special = { ...(fromHead && !PLAIN_HEADS.has(fromHead) ? { from: fromHead } : {}), ...(toHead && !PLAIN_HEADS.has(toHead) ? { to: toHead } : {}) };
     edges.push({
       ...(reversed ? { from: to, to: from } : { from, to }),
       ...(label ? { label } : {}),
       ...(arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? { style: arrow.strokeStyle } : {}),
       ...(heads.start && heads.end ? { both: true } : {}),
-      ...(special(fromHead) || special(toHead) ? { heads: { ...(special(fromHead) ? { from: fromHead } : {}), ...(special(toHead) ? { to: toHead } : {}) } } : {}),
+      ...(Object.keys(special).length ? { heads: special } : {}),
       element: arrow.id
     });
   }

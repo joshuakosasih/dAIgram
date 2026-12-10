@@ -18,14 +18,20 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const child = spawn('node', [join(root, 'dist', 'server.js')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' }, stdio: 'ignore' });
+const mcp = async (name, args) => {
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+  assert.ok(!result.isError, result.content[0].text);
+  const text = result.content[0].text;
+  return text.includes('{') ? JSON.parse(text.slice(text.indexOf('{'))) : text;
+};
+const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
 const convert = async mermaidDiagram => {
   await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
   const res = await fetch(`${base}/api/elements/from-mermaid`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mermaidDiagram }) });
   assert.equal(res.status, 200);
-  const result = await (await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'extract_diagram', arguments: {} } }) }).then(r => r.text()));
-  const text = JSON.parse(result.split('\n').find(l => l.startsWith('data: ')).slice(6)).result.content[0].text;
-  return JSON.parse(text.slice(text.indexOf('{')));
+  return mcp('extract_diagram', {});
 };
 
 try {
@@ -64,13 +70,6 @@ try {
     assert.deepEqual(diagram.edges[0].heads, { from: 'cardinality_exactly_one', to: 'cardinality_zero_or_many' });
   });
   await check('update_diagram renames and adds on a converted diagram, and removing a class takes its dividers and members with it', async () => {
-    const mcp = async (name, args) => {
-      const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
-      const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
-      assert.ok(!result.isError, result.content[0].text);
-    };
-    const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
     await convert('stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: start');
     await mcp('update_diagram', { change: { nodes: [{ node: 'Idle', label: 'Waiting' }] }, add: { nodes: [{ id: 'failed', label: 'Failed' }], edges: [{ from: 'Running', to: 'failed', label: 'error' }] } });
     await convert('classDiagram\n  class Animal {\n    +eat()\n  }\n  class Dog {\n    +bark()\n  }\n  Animal <|-- Dog');
@@ -86,11 +85,8 @@ try {
     const batch = await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ elements: [{ id: 'r', type: 'rectangle', x: 0, y: 0, width: 200, height: 100 }, { id: 't', type: 'text', x: 20, y: 30, width: 60, height: 20, text: 'Login' }] }) });
     assert.ok(batch.ok);
-    const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'update_diagram', arguments: { change: { nodes: [{ node: 'Login', label: 'Sign in' }] } } } }) });
-    const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
-    assert.ok(!result.isError, result.content[0].text);
-    const after = (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
+    await mcp('update_diagram', { change: { nodes: [{ node: 'Login', label: 'Sign in' }] } });
+    const after = await scene();
     assert.deepEqual(after.filter(e => e.type === 'text').map(e => e.text), ['Sign in']);
     assert.equal(after.length, 2);
   });

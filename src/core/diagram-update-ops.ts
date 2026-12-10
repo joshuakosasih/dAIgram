@@ -203,7 +203,7 @@ export async function updateDiagram(args: unknown) {
   };
   const fit: string[] = [];
   for (const { node, label } of labelChanges) {
-    if (node.labelText) { await updateElementStrict({ id: node.labelText, text: label, originalText: label } as never); continue; }
+    if (node.labelElement) { await updateElementStrict({ id: node.labelElement, text: label, originalText: label } as never); continue; }
     const target = byElement.get(node.parts ? node.parts.header ?? node.element : node.element)!;
     await retext(target, node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label);
     if (!node.parts) fit.push(target.id);
