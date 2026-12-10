@@ -223,7 +223,10 @@ function plan(spec: DiagramSpec): Plan {
   const drawnEdges = new Set<string>();
   // A column that is not a row of its table is dropped (reported), and the edge joins the table.
   const columnOf = (end: string, column: string | undefined): string | undefined => {
-    if (column === undefined || nodes.find(n => n.id === end)?.rows?.some(row => row.name === column)) return column;
+    const node = nodes.find(n => n.id === end);
+    const named = node?.kind === 'table' ? (node.rows ?? []).filter(row => row.name === column).length : 0;
+    if (column === undefined || named === 1) return column;
+    if (named > 1) { warnings.push(`The table "${end}" has ${named} rows named "${column}"; the edge joins the first`); return column; }
     warnings.push(`The column "${column}" is not a row of the table "${end}", so the edge joins the table`);
     return undefined;
   };

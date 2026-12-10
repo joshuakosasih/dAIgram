@@ -209,19 +209,19 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
 
   // A row of a table drawn with its columns as shapes stands for its table; its text is one line of the table's body.
   const columnOfRow = new Map<string, string>();
+  const rowsOfNode = new Map<ExtractedNode, Loose[]>();
   for (const row of elements.filter(e => intentOf(e).part === 'row')) {
     const owner = nodes.find(node => intentOf(byElement.get(node.element)!).id === intentOf(row).id && holds(byElement.get(node.element)!, row));
     if (!owner) continue;
+    const column = intentOf(row).column ?? '';
     nodeOfElement.set(row.id, owner.id);
-    columnOfRow.set(row.id, intentOf(row).column ?? '');
-    (owner.columns ??= {})[intentOf(row).column ?? ''] = row.id;
+    columnOfRow.set(row.id, column);
+    // Two rows with one name: the column is the first, and both stay in the body.
+    (owner.columns ??= {})[column] ??= row.id;
     (owner.contents ??= []).push(row.id);
+    rowsOfNode.set(owner, [...(rowsOfNode.get(owner) ?? []), row]);
   }
-  for (const node of nodes) {
-    if (!node.columns) continue;
-    const rows = Object.values(node.columns).map(id => byElement.get(id)!).sort((a, b) => a.y - b.y);
-    node.body = rows.map(row => textOf(row as Loose).replace(/\s+/g, ' '));
-  }
+  for (const [node, rows] of rowsOfNode) node.body = rows.sort((a, b) => a.y - b.y).map(row => textOf(row).replace(/\s+/g, ' '));
 
   const edges: ExtractedEdge[] = [];
   for (const arrow of elements) {

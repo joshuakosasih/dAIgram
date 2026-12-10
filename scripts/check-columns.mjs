@@ -107,6 +107,25 @@ try {
     assert.equal(left.filter(e => e.customData?.intent?.id === 'users' && e.customData.intent.part === 'row').length, 3);
   });
 
+  await check('removing a table removes the arrows joined to its rows, and a repeated row name keeps every row in the body', async () => {
+    await clear();
+    await tool('layout_diagram', schema);
+    const result = await tool('update_diagram', { remove: { nodes: ['users'] } });
+    assert.match(result.summary[0], /Removed "users" and its 3 arrows/);
+    assert.equal((await scene()).filter(e => e.type === 'arrow').length, 0);
+    await clear();
+    const twice = await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'id' }, { name: 'id' }, { name: 'x' }] }, { id: 'u', kind: 'table', rows: [{ name: 'id' }] }], edges: [{ from: 't', to: 'u', fromColumn: 'id', toColumn: 'id' }, { from: 't', to: 'u', fromColumn: 'x', toColumn: 'id', label: 'x' }, { from: 'u', to: 'u', fromColumn: 'id' }] });
+    assert.ok(twice.warnings.some(w => /has 2 rows named "id"/.test(w)));
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 't').body.length, 3);
+  });
+
+  await check('a column on a node that is not a table is dropped with a warning, not left unattached', async () => {
+    await clear();
+    const result = await tool('layout_diagram', { nodes: [{ id: 's', kind: 'step', label: 'Step', rows: [{ name: 'Reads', value: 'a' }] }, { id: 'b', label: 'B' }], edges: [{ from: 's', to: 'b', fromColumn: 'Reads' }] });
+    assert.ok(result.warnings.some(w => /not a row of the table "s"/.test(w)));
+    assert.ok((await scene()).filter(e => e.type === 'arrow').every(a => a.start?.id === 's' && a.end?.id === 'b'));
+  });
+
   await check('a column on a table that is not drawn with columns is refused with a message', async () => {
     await clear();
     await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
