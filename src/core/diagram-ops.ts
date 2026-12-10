@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { batchCreateElementsStrict, getElements, sendMermaid } from './canvas-client.js';
 import { CARDINALITIES, layoutDiagram } from './diagram-layout.js';
-import type { Cardinality } from './diagram-layout.js';
+import type { EdgeCardinality } from './diagram-layout.js';
 import { layoutSequence } from './sequence-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
 import { checkLayout } from './layout-check.js';
@@ -18,6 +18,9 @@ const MAX_NODES = 100;
 const MAX_EDGES = 200;
 const MAX_NODE_LABEL = 200;
 const MAX_ROWS = 60;
+const MAX_ROW_NAME = 80;
+const MAX_ROW_VALUE = 120;
+const MAX_MARKER = 8;
 const MAX_EDGE_LABEL = 60;
 const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)));
 
@@ -28,7 +31,7 @@ export const DiagramArgs = z.object({
     id: NAME,
     label: z.string().max(MAX_NODE_LABEL).optional(),
     kind: z.enum(['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json']).optional(),
-    rows: z.array(z.object({ name: z.string().max(80), value: z.string().max(120).optional(), marker: z.string().max(8).optional() })).max(60).optional(),
+    rows: z.array(z.object({ name: z.string().max(MAX_ROW_NAME), value: z.string().max(MAX_ROW_VALUE).optional(), marker: z.string().max(MAX_MARKER).optional() })).max(MAX_ROWS).optional(),
     json: z.unknown().optional(),
     color: COLORS.optional(),
     number: z.union([z.number(), z.string().max(10)]).optional()
@@ -88,9 +91,10 @@ const DefinitionArgs = z.object({
 /** What differs between a definition of the diagram and what the canvas shows: missing, extra, changed, reversed. */
 export async function diffAgainstCanvas(args: unknown) {
   const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
-  const parsed = mermaid === undefined ? undefined : isSequence(mermaid) ? parseSequence(mermaid) : isEr(mermaid) ? parseEr(mermaid) : parseFlowchart(mermaid);
+  const er = mermaid !== undefined && isEr(mermaid);
+  const parsed = mermaid === undefined ? undefined : isSequence(mermaid) ? parseSequence(mermaid) : er ? parseEr(mermaid) : parseFlowchart(mermaid);
   // An ER diagram on the canvas may be drawn by the converter, whose entities are plain boxes: kinds are not compared.
-  const definition = parsed ? { ...parsed, looseStyle: true, ...(mermaid !== undefined && isEr(mermaid) ? { nodes: parsed.nodes.map(({ id, label }) => ({ id, label })) } : {}) } : { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
+  const definition = parsed ? { ...parsed, looseStyle: true, ...(er ? { nodes: parsed.nodes.map(({ id, label }) => ({ id, label })) } : {}) } : { nodes: given.nodes ?? [], edges: given.edges, groups: given.groups };
   const canvas = extractDiagram(await canvasElements(frameRef));
   const warnings = [...(parsed?.warnings ?? []), ...canvas.warnings];
   return { ...diffDiagram(canvas, definition), ...(warnings.length ? { warnings } : {}) };
@@ -101,12 +105,12 @@ const safeId = (id: string): string => id.replace(/[^A-Za-z0-9_.-]/g, '_').slice
 
 interface Parsed {
   nodes: Array<{ id: string; label?: string; rows?: Array<{ name: string; value?: string; marker?: string }> }>;
-  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: { from?: Cardinality; to?: Cardinality } }>;
+  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: EdgeCardinality }>;
   warnings: string[];
 }
 
 // Draws what a Mermaid reader found with our own layout, within the layout's limits: what does not fit is shortened (and reported) or refused.
-async function drawParsed(type: 'sequence' | 'flow', parsed: Parsed, config: Record<string, unknown> | undefined, what: { name: string; nodes: string; edges: string; done: string }) {
+async function drawParsed(type: 'sequence' | 'flow', parsed: Parsed, config: Record<string, unknown> | undefined, what: { name: string; nodes: string; edges: string }) {
   const edges = parsed.edges ?? [];
   if (parsed.nodes.length === 0) throw new Error(`The ${what.name} has no ${what.nodes}`);
   if (parsed.nodes.length > MAX_NODES || edges.length > MAX_EDGES) throw new Error(`A ${what.name} can have at most ${MAX_NODES} ${what.nodes} and ${MAX_EDGES} ${what.edges} (this one has ${parsed.nodes.length} and ${edges.length})`);
@@ -130,7 +134,7 @@ async function drawParsed(type: 'sequence' | 'flow', parsed: Parsed, config: Rec
     type,
     nodes: parsed.nodes.map(node => ({
       id: ids.get(node.id)!, label: clamp(node.label ?? node.id, MAX_NODE_LABEL),
-      ...(node.rows ? { kind: 'table', rows: node.rows.slice(0, MAX_ROWS).map(row => ({ name: clamp(row.name, 80), ...(row.value ? { value: clamp(row.value, 120) } : {}), ...(row.marker ? { marker: row.marker.slice(0, 8) } : {}) })) } : {})
+      ...(node.rows ? { kind: 'table', rows: node.rows.slice(0, MAX_ROWS).map(row => ({ name: clamp(row.name, MAX_ROW_NAME), ...(row.value ? { value: clamp(row.value, MAX_ROW_VALUE) } : {}), ...(row.marker ? { marker: row.marker.slice(0, MAX_MARKER) } : {}) })) } : {})
     })),
     edges: edges.map(edge => ({ ...edge, from: ids.get(edge.from)!, to: ids.get(edge.to)!, ...(edge.label ? { label: clamp(edge.label, MAX_EDGE_LABEL) } : {}) }))
   });
@@ -138,16 +142,22 @@ async function drawParsed(type: 'sequence' | 'flow', parsed: Parsed, config: Rec
   if (overRows) warnings.push(`${overRows} table${overRows === 1 ? ' has' : 's have'} more than ${MAX_ROWS} attributes; the rest are left out`);
   if (shortened) warnings.push(`${shortened} label${shortened === 1 ? ' was' : 's were'} shortened to fit`);
   warnings.push(...(drawn.warnings ?? []));
-  return { success: true, count: drawn.count, shapes: drawn.shapes, ...(warnings.length ? { warnings } : {}), message: what.done };
+  return { success: true, count: drawn.count, shapes: drawn.shapes, ...(warnings.length ? { warnings } : {}) };
 }
 
 /** Mermaid text onto the canvas: a sequence or ER diagram gets our own layout (messages stay attached, relationships get crow's feet), anything else is converted by the server. */
 export async function importMermaid(mermaidDiagram: string, config?: Record<string, unknown>) {
   if (isSequence(mermaidDiagram)) {
-    return drawParsed('sequence', parseSequence(mermaidDiagram), config, { name: 'sequence diagram', nodes: 'participants', edges: 'messages', done: 'Drew the sequence diagram with its own layout, so every message stays attached to its lifelines.' });
+    return {
+      ...await drawParsed('sequence', parseSequence(mermaidDiagram), config, { name: 'sequence diagram', nodes: 'participants', edges: 'messages' }),
+      message: 'Drew the sequence diagram with its own layout, so every message stays attached to its lifelines.'
+    };
   }
   if (isEr(mermaidDiagram)) {
-    return drawParsed('flow', parseEr(mermaidDiagram), config, { name: 'ER diagram', nodes: 'entities', edges: 'relationships', done: 'Drew the ER diagram as tables with its own layout; each relationship has a crow\'s foot for its cardinality.' });
+    return {
+      ...await drawParsed('flow', parseEr(mermaidDiagram), config, { name: 'ER diagram', nodes: 'entities', edges: 'relationships' }),
+      message: 'Drew the ER diagram as tables with its own layout; each relationship has a crow\'s foot for its cardinality.'
+    };
   }
   return sendMermaid(mermaidDiagram, config);
 }

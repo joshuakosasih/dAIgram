@@ -1,5 +1,9 @@
 import type { Tool } from '@modelcontextprotocol/server';
 import { EXCALIDRAW_ELEMENT_TYPES } from '../types.js';
+import { CARDINALITIES } from './diagram-layout.js';
+
+// The cardinality of an ER edge, shared by the tools that take one.
+const CARDINALITY = { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: [...CARDINALITIES] }, to: { type: 'string', enum: [...CARDINALITIES] } } };
 
 // Shared by export_to_image and get_canvas_screenshot. Rendering happens
 // headless inside the canvas server by default; no browser tab is needed.
@@ -169,7 +173,7 @@ export const tools: Tool[] = [
             required: ['id']
           }
         },
-        edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] }, to: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] } } } }, required: ['from', 'to'] } },
+        edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY }, required: ['from', 'to'] } },
         groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
         direction: { type: 'string', enum: ['right', 'down'], description: 'Default down' },
         spacing: { type: 'number', minimum: 20, maximum: 200, description: 'Space between shapes, 20 to 200 (default 60)' },
@@ -199,7 +203,7 @@ export const tools: Tool[] = [
           type: 'object',
           properties: {
             nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {} }, required: ['id'] } },
-            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] }, to: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] } } } }, required: ['from', 'to'] } }
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY }, required: ['from', 'to'] } }
           }
         },
         change: {
@@ -239,7 +243,7 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string' } }, required: ['id'] } },
-        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] }, to: { type: 'string', enum: ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] } } } }, required: ['from', 'to'] } },
+        edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY }, required: ['from', 'to'] } },
         groups: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['label', 'nodes'] } },
         mermaid: { type: 'string', description: 'A Mermaid flowchart or sequenceDiagram instead of nodes/edges/groups: nodes, edges, labels, dashed lines and subgraphs are read; styling is ignored' },
         frame: { type: 'string', description: 'Frame name or id: compare against this frame only' }

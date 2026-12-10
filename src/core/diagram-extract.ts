@@ -1,6 +1,7 @@
 import type { ServerElement } from '../types.js';
 import { CARDINALITIES } from './diagram-layout.js';
-import type { Cardinality } from './diagram-layout.js';
+import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
+import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
@@ -46,7 +47,7 @@ export interface ExtractedEdge {
   /** An arrowhead that is more than a plain arrow (a class diagram's inheritance triangle, an ER end), by the end it is on. */
   heads?: { from?: string; to?: string };
   /** How many of the node at each end take part (an ER relationship). */
-  cardinality?: { from?: Cardinality; to?: Cardinality };
+  cardinality?: EdgeCardinality;
 }
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
 export interface ExtractedDiagram {
@@ -255,18 +256,25 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
 
 const quote = (text: string): string => `"${text.replace(/"/g, '#quot;').replace(/\n/g, '<br/>')}"`;
 
+// A name that Mermaid can use for each node, with no two alike (or equal to a reserved word).
+function mermaidIds(nodes: readonly ExtractedNode[], reserved: readonly string[] = []): Map<string, string> {
+  const ids = new Map<string, string>();
+  const used = new Set<string>(reserved);
+  for (const node of nodes) {
+    const wanted = node.id.replace(/[^A-Za-z0-9_]/g, '_');
+    let id = wanted;
+    for (let n = 2; used.has(id); n++) id = `${wanted}_${n}`;
+    used.add(id);
+    ids.set(node.id, id);
+  }
+  return ids;
+}
+
 /** The Intent as a Mermaid flowchart, to read or to keep next to the code. Kinds with no Mermaid shape are drawn as boxes. */
 export function toMermaid(diagram: ExtractedDiagram): string {
   if (diagram.type === 'sequence') return toMermaidSequence(diagram);
   if (diagram.type === 'er') return toMermaidEr(diagram);
-  const ids = new Map<string, string>();
-  const used = new Set<string>();
-  for (const node of diagram.nodes) {
-    let id = node.id.replace(/[^A-Za-z0-9_]/g, '_');
-    for (let n = 2; used.has(id) || id === 'end'; n++) id = `${node.id.replace(/[^A-Za-z0-9_]/g, '_')}_${n}`;
-    used.add(id);
-    ids.set(node.id, id);
-  }
+  const ids = mermaidIds(diagram.nodes, ['end']);
   const shape = (node: ExtractedNode): string => {
     const id = ids.get(node.id)!;
     const text = quote(node.number === undefined ? node.label || node.id : `${node.number}. ${node.label}`);
@@ -294,8 +302,6 @@ export function toMermaid(diagram: ExtractedDiagram): string {
 }
 
 const KEYS = /^(?:PK|FK|UK)(?:,(?:PK|FK|UK))*$/;
-const LEFT_SYMBOL: Record<Cardinality, string> = { 'one': '||', 'zero-or-one': '|o', 'one-or-many': '}|', 'zero-or-many': '}o' };
-const RIGHT_SYMBOL: Record<Cardinality, string> = { 'one': '||', 'zero-or-one': 'o|', 'one-or-many': '|{', 'zero-or-many': 'o{' };
 
 // A card's row is "KEY name  type" (a table drawn by layout_diagram) or "type name KEY" (read off the converter's drawing).
 function attribute(line: string, kind: string): string {
@@ -306,15 +312,7 @@ function attribute(line: string, kind: string): string {
 }
 
 function toMermaidEr(diagram: ExtractedDiagram): string {
-  const names = new Map<string, string>();
-  const used = new Set<string>();
-  for (const node of diagram.nodes) {
-    const wanted = node.id.replace(/[^A-Za-z0-9_]/g, '_');
-    let name = wanted;
-    for (let n = 2; used.has(name); n++) name = `${wanted}_${n}`;
-    used.add(name);
-    names.set(node.id, name);
-  }
+  const names = mermaidIds(diagram.nodes);
   const lines = ['erDiagram'];
   for (const node of diagram.nodes) {
     const name = names.get(node.id)!;
@@ -330,7 +328,7 @@ function toMermaidEr(diagram: ExtractedDiagram): string {
 }
 
 function toMermaidSequence(diagram: ExtractedDiagram): string {
-  const ids = new Map(diagram.nodes.map(node => [node.id, node.id.replace(/[^A-Za-z0-9_]/g, '_')]));
+  const ids = mermaidIds(diagram.nodes);
   const lines = ['sequenceDiagram', ...diagram.nodes.map(node => `  participant ${ids.get(node.id)} as ${node.label.replace(/\n/g, '<br/>') || node.id}`)];
   for (const edge of diagram.edges) lines.push(`  ${ids.get(edge.from)}${edge.style ? '-->>' : '->>'}${ids.get(edge.to)}: ${edge.label ?? ''}`.trimEnd());
   return lines.join('\n');
@@ -338,7 +336,7 @@ function toMermaidSequence(diagram: ExtractedDiagram): string {
 
 export interface Definition {
   nodes: Array<{ id: string; label?: string; kind?: string }>;
-  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: { from?: Cardinality; to?: Cardinality } }>;
+  edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: EdgeCardinality }>;
   groups?: Array<{ id?: string; label: string; nodes: string[] }>;
   /** True when the definition came from Mermaid: dashed and dotted are then the same line. */
   looseStyle?: boolean;

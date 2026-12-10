@@ -18,10 +18,11 @@ export interface DiagramNode {
 }
 export const CARDINALITIES = ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] as const;
 export type Cardinality = typeof CARDINALITIES[number];
+export type EdgeCardinality = { from?: Cardinality; to?: Cardinality };
 export interface DiagramEdge {
   from: string; to: string; label?: string; style?: 'solid' | 'dashed' | 'dotted';
   /** How many of the node at each end take part (an ER relationship), drawn as a crow's foot at that end. */
-  cardinality?: { from?: Cardinality; to?: Cardinality };
+  cardinality?: EdgeCardinality;
 }
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
