@@ -24,7 +24,7 @@ const NewNode = DiagramArgs.shape.nodes.element.extend({ group: z.string().max(8
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional() })).max(60).optional()
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), fromColumn: z.string().max(80).optional(), toColumn: z.string().max(80).optional() })).max(60).optional()
   }).optional(),
   change: z.object({
     nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional() })).max(60).optional(),
@@ -131,15 +131,23 @@ export async function updateDiagram(args: unknown) {
   }
   const endOf = (ref: string): End => (built.has(ref) ? { id: ref, fresh: true } : { id: live(ref).id, fresh: false, node: live(ref) });
   const labelOf = (end: End): string => (end.node ? named(end.node) : `"${newNodes.find(n => n.id === end.id)?.label ?? end.id}"`);
+  // The shape an arrow joins: the node, or the row of a column of a table that is drawn with its columns as shapes.
+  const shapeOf = (end: End, column?: string): string => {
+    if (column === undefined) return end.fresh ? end.id : end.node!.element;
+    const row = end.node?.columns?.[column];
+    if (!row) throw new Error(`${labelOf(end)} has no column "${column}" drawn as a row: ${end.node?.columns ? `its columns are ${Object.keys(end.node.columns).join(', ')}` : 'it is not a table drawn with its columns, so an arrow can only join the table'}`);
+    return row;
+  };
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
-    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label));
+    const [fromShape, toShape] = [shapeOf(from, edge.fromColumn), shapeOf(to, edge.toColumn)];
+    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label) && (e.fromColumn ?? '') === (edge.fromColumn ?? '') && (e.toColumn ?? '') === (edge.toColumn ?? ''));
     if (!from.fresh && !to.fresh && there) {
       warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
     }
     summary.push(`Connected ${labelOf(from)} → ${labelOf(to)}${edge.label ? ` ("${edge.label}")` : ''}`);
-    return [{ ...edge, from, to }];
+    return [{ ...edge, from, to, fromShape, toShape }];
   });
 
   // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
@@ -223,11 +231,10 @@ export async function updateDiagram(args: unknown) {
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.
-  const shapeOf = (end: End): string => (end.fresh ? end.id : end.node!.element);
   const elements = [
     ...[...placed.values()].flatMap(p => p.sized.build(p.box.x, p.box.y)),
     ...newEdges.map(edge => ({
-      type: 'arrow', x: 0, y: 0, startElementId: shapeOf(edge.from), endElementId: shapeOf(edge.to), elbowed: true, ...edgeHeads(edge),
+      type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...edgeHeads(edge),
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
       ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
     }))

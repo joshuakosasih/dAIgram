@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Column-level references: an edge joins a row of a table, which is then drawn with a shape for each column.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const port = await freePort();
+const base = `http://127.0.0.1:${port}`;
+const child = spawn('node', [join(root, 'dist', 'server.js')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' }, stdio: 'ignore' });
+const tool = async (name, args) => {
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+  if (result.isError) throw new Error(result.content[0].text);
+  const text = result.content[0].text;
+  return text.includes('{') ? JSON.parse(text.slice(text.indexOf('{'))) : text;
+};
+const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
+const clear = () => fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+
+const rows = (...list) => list.map(([name, value, marker]) => ({ name, value, ...(marker ? { marker } : {}) }));
+const schema = {
+  nodes: [
+    { id: 'users', kind: 'table', label: 'users', rows: rows(['id', 'uuid', 'PK'], ['email', 'text'], ['manager_id', 'uuid', 'FK']) },
+    { id: 'orders', kind: 'table', label: 'orders', rows: rows(['id', 'uuid', 'PK'], ['user_id', 'uuid', 'FK'], ['total', 'numeric']) }
+  ],
+  edges: [
+    { from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id', cardinality: { from: 'zero-or-many', to: 'one' } },
+    { from: 'users', to: 'users', fromColumn: 'manager_id', toColumn: 'id', label: 'reports to' },
+    { from: 'orders', to: 'users', fromColumn: 'nope', toColumn: 'id', label: 'typo' }
+  ]
+};
+
+try {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  await check('with a column edge every table is drawn with a shape per column, grouped with its card, and the arrows join the rows', async () => {
+    await clear();
+    const result = await tool('layout_diagram', schema);
+    assert.equal(result.issues, undefined);
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0], /"nope" is not a row of the table "orders"/);
+    const all = await scene();
+    const rowsOf = id => all.filter(e => e.customData?.intent?.part === 'row' && e.customData.intent.id === id);
+    assert.deepEqual(rowsOf('users').map(r => r.customData.intent.column), ['id', 'email', 'manager_id']);
+    const card = all.find(e => e.id === 'users');
+    assert.ok([...rowsOf('users'), all.find(e => e.id === 'users-header')].every(e => e.groupIds[0] === card.groupIds[0]));
+    const arrows = all.filter(e => e.type === 'arrow');
+    assert.equal(arrows.length, 3);
+    const byColumn = (from, to) => arrows.find(a => all.find(e => e.id === a.start.id).customData.intent.column === from && all.find(e => e.id === a.end.id).customData.intent.column === to);
+    assert.ok(byColumn('user_id', 'id') && byColumn('manager_id', 'id'));
+    const typo = arrows.find(a => a.start.id === 'orders' || a.end.id === 'orders');
+    assert.ok(typo, 'the edge with the unknown column joins the table');
+  });
+
+  await check('a diagram with no column edge keeps its tables as before', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
+    assert.equal((await scene()).filter(e => e.customData?.intent?.part === 'row').length, 0);
+  });
+
+  await check('extract_diagram reads the columns: rows as the body, the row of each column, and the column at each end of an edge', async () => {
+    await clear();
+    await tool('layout_diagram', schema);
+    const diagram = await tool('extract_diagram', {});
+    const users = diagram.nodes.find(n => n.id === 'users');
+    assert.deepEqual(users.body, ['PK id uuid', 'email text', 'FK manager_id uuid']);
+    assert.deepEqual(Object.keys(users.columns), ['id', 'email', 'manager_id']);
+    assert.deepEqual(diagram.edges.filter(e => e.fromColumn).map(e => [e.from, e.fromColumn, e.to, e.toColumn]).sort(), [['orders', 'user_id', 'users', 'id'], ['users', 'manager_id', 'users', 'id']]);
+    assert.deepEqual(diagram.warnings, []);
+  });
+
+  await check('diff_diagram compares the columns', async () => {
+    const same = await tool('diff_diagram', { nodes: [{ id: 'users' }, { id: 'orders' }], edges: [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id' }, { from: 'users', to: 'users', fromColumn: 'manager_id', toColumn: 'id', label: 'reports to' }, { from: 'orders', to: 'users', label: 'typo' }] });
+    assert.deepEqual(same.changedEdges, []);
+    const changed = await tool('diff_diagram', { nodes: [{ id: 'users' }, { id: 'orders' }], edges: [{ from: 'orders', to: 'users', fromColumn: 'total', toColumn: 'id' }] });
+    assert.deepEqual(changed.changedEdges.map(e => [e.what, e.defined, e.canvas]), [['column', 'from: total', 'from: user_id']]);
+  });
+
+  await check('update_diagram joins two columns of tables already drawn with columns, refuses an unknown column, and removing a table removes its rows', async () => {
+    await clear();
+    await tool('layout_diagram', schema);
+    await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'orders', to: 'users', fromColumn: 'zzz', toColumn: 'email' }] } }), /no column "zzz" drawn as a row: its columns are id, user_id, total/);
+    const result = await tool('update_diagram', { add: { edges: [{ from: 'orders', to: 'users', fromColumn: 'total', toColumn: 'email', label: 'priced for' }] } });
+    assert.equal(result.success, true);
+    const diagram = await tool('extract_diagram', {});
+    assert.ok(diagram.edges.some(e => e.label === 'priced for' && e.fromColumn === 'total' && e.toColumn === 'email'));
+    await tool('update_diagram', { remove: { nodes: ['orders'] } });
+    const left = await scene();
+    assert.equal(left.filter(e => e.customData?.intent?.id === 'orders').length, 0);
+    assert.equal(left.filter(e => e.customData?.intent?.id === 'users' && e.customData.intent.part === 'row').length, 3);
+  });
+
+  await check('a column on a table that is not drawn with columns is refused with a message', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
+    await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id', label: 'x' }] } }), /not a table drawn with its columns/);
+  });
+} finally {
+  child.kill('SIGTERM');
+}
+process.exit(failed ? 1 : 0);

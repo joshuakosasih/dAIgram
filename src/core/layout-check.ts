@@ -177,7 +177,9 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
   for (let i = 0; i < shapes.length; i++) {
     for (let j = i + 1; j < shapes.length; j++) {
       const [a, b] = [boxOf(shapes[i]!), boxOf(shapes[j]!)];
-      if (overlapOf(a, b) || shapes[i]!.frameId !== shapes[j]!.frameId) continue;
+      // The rows and header of one table touch by design.
+      const [ia, ib] = [shapes[i]!.customData?.intent?.id, shapes[j]!.customData?.intent?.id];
+      if (overlapOf(a, b) || shapes[i]!.frameId !== shapes[j]!.frameId || (ia !== undefined && ia === ib)) continue;
       const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
       const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
       const sideBySide = gapX >= 0 && gapY < 0;
