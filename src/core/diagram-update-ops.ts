@@ -7,9 +7,9 @@ import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
-import { linkTargets, linkTo, resolveLink } from './links.js';
+import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import type { ColorName, Sized } from './diagram-layout.js';
-import { extractDiagram, norm } from './diagram-extract.js';
+import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
 import { findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
@@ -107,13 +107,12 @@ export async function updateDiagram(args: unknown) {
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
   const targets = linkTargets(all);
-  // A link names a node, a frame or an element (see resolveLink); an empty one takes the link away. Nodes added in this request count.
+  // An empty link takes it away; nodes added in this request can be linked to.
   const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
   // This frame's nodes come first, as for an arrow's ends; those on other frames only when it has none of that name.
   const targetOf = (ref: string): string => {
     const here = [...canvas.nodes, ...addedNodes];
-    const elsewhere = whole.nodes.filter(n => !canvas.nodes.some(c => c.element === n.element));
-    const id = resolveLink(ref, here, targets) ?? resolveLink(ref, [...here, ...elsewhere], targets);
+    const id = resolveLink(ref, here, targets) ?? resolveLink(ref, whole.nodes, targets);
     if (!id) throw new Error(`There is no node, frame or element "${ref}" to link to`);
     return id;
   };

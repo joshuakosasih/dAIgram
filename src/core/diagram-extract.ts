@@ -4,7 +4,6 @@ import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
 import { linkedElement, norm } from './links.js';
-export { norm };
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
 // always comes from its binding, and an element with no record is inferred from its shape.

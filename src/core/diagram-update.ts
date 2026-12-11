@@ -1,4 +1,4 @@
-import { norm } from './diagram-extract.js';
+import { norm } from './links.js';
 import type { ExtractedDiagram, ExtractedNode } from './diagram-extract.js';
 
 // Where a node added to a diagram that is already drawn should go. Nothing that is already there moves: the new node goes
@@ -77,9 +77,6 @@ export function placeNode(
 export const SEQUENCE_UNSUPPORTED = 'update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools';
 
 /** A node of the canvas by its id, or by its label when only one has it. A miss says what is there. */
-/** Whether a node is named by `ref`, by its id or its label (findNode then says which, or that it is more than one). */
-export const mentions = (canvas: ExtractedDiagram, ref: string): boolean => canvas.nodes.some(node => node.id === ref || norm(node.label) === norm(ref));
-
 export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
   const byLabel = canvas.nodes.filter(node => norm(node.label) === norm(ref));
   const found = canvas.nodes.find(node => node.id === ref) ?? (byLabel.length === 1 ? byLabel[0] : undefined);
@@ -92,3 +89,6 @@ export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
   if (byLabel.length > 1) throw new Error(`"${ref}" is more than one node: ${list(byLabel)}. Use the id.`);
   throw new Error(`There is no node "${ref}" on the canvas. It has: ${list(canvas.nodes)}${canvas.nodes.length > 12 ? ', …' : ''}`);
 }
+
+/** Whether a node is named by `ref`, by its id or its label (findNode then says which, or that it is more than one). */
+export const mentions = (canvas: ExtractedDiagram, ref: string): boolean => canvas.nodes.some(node => node.id === ref || norm(node.label) === norm(ref));
