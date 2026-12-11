@@ -229,6 +229,14 @@ const SHAPE_TYPES = new Set(['rectangle', 'diamond', 'ellipse']);
 
 const rectOf = (e: ServerElement): Rect => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
 
+// Puts an arrow on a path given in canvas coordinates: its position is the first point, the points are relative to it.
+function setPath(arrow: ServerElement, path: readonly Point[]): void {
+  const [x, y] = path[0]!;
+  const points = path.map(([px, py]): Point => [px - x, py - y]);
+  const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
+  Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+}
+
 /**
  * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
  * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
@@ -253,11 +261,7 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
   const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
   const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: sidesOf(start), toSides: sidesOf(end) });
   if (!path) return false;
-  const [x, y] = path[0]!;
-  const points = path.map(([px, py]): Point => [px - x, py - y]);
-  const xs = points.map(p => p[0]);
-  const ys = points.map(p => p[1]);
-  Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+  setPath(arrow, path);
   return true;
 }
 
@@ -273,7 +277,7 @@ const SPREAD_MIN_RUN = 6;
 interface Run { arrow: number; at: number; lo: number; hi: number; vertical: boolean; from: number; side: number }
 
 /** Moves apart the middle runs of arrows that lie on one another, for arrows routed in the same call. */
-export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GAP): void {
+export function spreadParallel(arrows: readonly ServerElement[]): void {
   const paths = arrows.map(arrow => ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]));
   const runs: Run[] = [];
   paths.forEach((path, arrow) => {
@@ -286,22 +290,26 @@ export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GA
   });
 
   // Runs of different arrows on one line, overlapping, form a group; a run that overlaps one of a group joins it.
-  const group = runs.map((_, i) => i);
-  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  const parent = runs.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
   for (let i = 0; i < runs.length; i++) {
     for (let j = i + 1; j < runs.length; j++) {
       const [a, b] = [runs[i]!, runs[j]!];
-      if (a.arrow !== b.arrow && a.vertical === b.vertical && Math.abs(a.at - b.at) < 1 && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= SPREAD_MIN_OVERLAP) group[root(j)] = root(i);
+      if (a.arrow !== b.arrow && a.vertical === b.vertical && Math.abs(a.at - b.at) < 1 && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= SPREAD_MIN_OVERLAP) parent[root(j)] = root(i);
     }
   }
   const shift = paths.map(path => path.map((): Point => [0, 0]));
   const members = new Map<number, Run[]>();
-  runs.forEach((run, i) => members.set(root(i), [...(members.get(root(i)) ?? []), run]));
-  for (const group of members.values()) {
-    if (group.length < 2) continue;
-    const step = Math.min(gap, (2 * SPREAD_REACH) / (group.length - 1));
-    group.sort((a, b) => a.side - b.side || a.arrow - b.arrow).forEach((run, i) => {
-      const offset = (i - (group.length - 1) / 2) * step;
+  runs.forEach((run, i) => {
+    const at = root(i);
+    if (!members.has(at)) members.set(at, []);
+    members.get(at)!.push(run);
+  });
+  for (const fan of members.values()) {
+    if (fan.length < 2) continue;
+    const step = Math.min(SPREAD_GAP, (2 * SPREAD_REACH) / (fan.length - 1));
+    fan.sort((a, b) => a.side - b.side || a.arrow - b.arrow).forEach((run, i) => {
+      const offset = (i - (fan.length - 1) / 2) * step;
       for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += offset;
     });
   }
@@ -309,11 +317,7 @@ export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GA
   arrows.forEach((arrow, i) => {
     if (!shift[i]!.some(([dx, dy]) => dx !== 0 || dy !== 0)) return;
     const moved = paths[i]!.map(([x, y], k): Point => [x + shift[i]![k]![0], y + shift[i]![k]![1]]);
-    if (!keepsShape(paths[i]!, moved)) return;
-    const [x, y] = moved[0]!;
-    const points = moved.map(([px, py]): Point => [px - x, py - y]);
-    const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
-    Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+    if (keepsShape(paths[i]!, moved)) setPath(arrow, moved);
   });
 }
 

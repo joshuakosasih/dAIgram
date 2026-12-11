@@ -18,7 +18,6 @@ check('two arrows sharing a vertical run are moved apart, and their ends and fir
   const [a, b] = [arrow('a', [0, 0], [100, 0], [100, 200], [150, 200]), arrow('b', [0, 100], [100, 100], [100, 200], [150, 200])];
   spreadParallel([a, b]);
   const [pa, pb] = [absolute(a), absolute(b)];
-  assert.notEqual(pa[1][0], pb[1][0]);
   assert.equal(Math.abs(pa[1][0] - pb[1][0]), 10);
   assert.deepEqual([pa[0], pa.at(-1), pb[0], pb.at(-1)], [[0, 0], [150, 200], [0, 100], [150, 200]]);
   assert.ok(pa.every((p, i) => i === 0 || i === pa.length - 1 || p[0] === pa[1][0] || p[1] === pa[i - 1][1] || p[1] === pa[i + 1]?.[1]), 'still right-angled');
