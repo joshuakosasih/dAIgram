@@ -22,6 +22,8 @@ import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
 import { FrameTabs } from './components/FrameTabs'
+import { linkAt, linkedId } from './utils/links'
+import type { View } from './utils/links'
 import { activeFrameId, frameFromHash, hashForFrame, listFrames, nextFrameRect, ownsHash, uniqueFrameName } from './utils/frames'
 import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
@@ -611,6 +613,29 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   const goToFrame = (target: ExcalidrawElement): void => {
     excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true })
+  }
+
+  // A link jumps like a tab does; the views it left are kept, so Back (or Alt+Left) returns to them one by one.
+  const [trail, setTrail] = useState<View[]>([])
+  const followLink = (link: string | null | undefined): boolean => {
+    const api = excalidrawAPIRef.current
+    const id = linkedId(link)
+    const target = id === undefined ? undefined : api?.getSceneElements().find((e) => e.id === id && !e.isDeleted)
+    if (!api || !target) return false
+    const { scrollX, scrollY, zoom } = api.getAppState()
+    setTrail((views) => [...views.slice(-49), { scrollX, scrollY, zoom: zoom.value }])
+    // Not animated: Back right after a jump would otherwise be undone by the animation still running.
+    api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false })
+    return true
+  }
+  const goBack = (): void => {
+    const view = trail[trail.length - 1]
+    if (!view) return
+    setTrail(trail.slice(0, -1))
+    excalidrawAPIRef.current?.updateScene({
+      appState: { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: view.zoom as never } },
+      captureUpdate: CaptureUpdateAction.NEVER
+    })
   }
 
   const [locationHash, setLocationHash] = useState(() => window.location.hash)
@@ -1398,8 +1423,19 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         {canvasPanelOpen && <CanvasPanel currentId={canvasId} onHide={toggleCanvasPanel} onSwitch={(id) => void switchCanvas(id)} />}
         <div className="canvas-stage">
         <div
-          onPointerDownCapture={() => {
+          onPointerDownCapture={(event) => {
             userInteractedRef.current = true
+            const api = excalidrawAPIRef.current
+            if (api && event.button === 0 && (event.ctrlKey || event.metaKey)) {
+              const { zoom, scrollX, scrollY } = api.getAppState()
+              const box = event.currentTarget.getBoundingClientRect()
+              const link = linkAt(api.getSceneElements(), { x: (event.clientX - box.left) / zoom.value - scrollX, y: (event.clientY - box.top) / zoom.value - scrollY })
+              if (followLink(link)) {
+                event.preventDefault()
+                event.stopPropagation()
+                return
+              }
+            }
             setOpenCommentId(null)
             setCommentDraft(null)
           }}
@@ -1412,8 +1448,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             excalidrawAPIRef.current?.updateScene({ appState: { cursorButton: 'up' }, captureUpdate: CaptureUpdateAction.NEVER })
             startCommentDraft(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
           }}
-          onKeyDownCapture={() => {
+          onKeyDownCapture={(event) => {
             userInteractedRef.current = true
+            const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
+            if (event.altKey && event.key === 'ArrowLeft' && trail.length > 0 && !typing) {
+              event.preventDefault()
+              event.stopPropagation()
+              goBack()
+            }
           }}
           style={{ width: '100%', height: '100%' }}
         >
@@ -1424,6 +1466,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             UIOptions={UI_OPTIONS}
             viewModeEnabled={sceneLoadStatus !== 'ready' || locked}
             excalidrawAPI={(api: ExcalidrawAPIRefValue) => setExcalidrawAPI(api)}
+            onLinkOpen={(element, event) => { if (followLink(element.link)) event.preventDefault() }}
             onChange={(changedElements, appState) => {
               if (appState?.theme && appState.theme !== theme) {
                 setTheme(appState.theme)
@@ -1491,6 +1534,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </div>
           )
         })()}
+        {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left)">← Back</button>}
         <FrameTabs
           frames={frames}
           activeId={activeFrame}

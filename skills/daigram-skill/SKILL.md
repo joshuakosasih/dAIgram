@@ -309,6 +309,8 @@ For an ER diagram use `table` nodes and give each edge a `cardinality` at each e
 
 To join exact columns (a foreign key from its column to the column it references) give the edge `fromColumn` and `toColumn`, the names of rows of the two tables: `{"from":"orders","to":"users","fromColumn":"user_id","toColumn":"id"}`. Every table of that diagram is then drawn with a shape for each column, an edge may join two columns of one table, and `update_diagram` can add such an edge to tables drawn this way (`extract_diagram` lists their `columns`). A column that is not a row of its table is reported and the edge joins the table.
 
+To drill down, give a node a `link`: another node of the diagram, a frame by its name, or an element id. Ctrl+click (Cmd+click on a Mac) on the node in the editor jumps there and Alt+Left comes back. `update-diagram` sets one with `change.nodes[].link` (an empty string takes it away), and `extract` reads it back.
+
 ## Workflow: Change a drawn diagram
 
 To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do.

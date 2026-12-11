@@ -7,6 +7,7 @@ import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
+import { linkTargets, linkTo } from './links.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -27,7 +28,7 @@ const UpdateArgs = z.object({
     edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(60).optional()
   }).optional(),
   change: z.object({
-    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional() })).max(60).optional(),
+    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), link: z.string().max(80).optional() })).max(60).optional(),
     edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional() })).max(60).optional()
   }).optional(),
   remove: z.object({
@@ -101,10 +102,22 @@ export async function updateDiagram(args: unknown) {
   };
   const labelChanges: Array<{ node: ExtractedNode; label: string }> = [];
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
+  const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
+  const targets = linkTargets(all);
+  // A link names a node (by id or label), a frame (by name) or an element (by id); an empty one takes the link away.
+  const targetOf = (ref: string): string => {
+    const id = canvas.nodes.find(n => n.id === ref || norm(n.label) === norm(ref))?.element ?? targets.get(ref);
+    if (!id) throw new Error(`There is no node, frame or element "${ref}" to link to`);
+    return id;
+  };
   for (const edit of change?.nodes ?? []) {
     const node = live(edit.node);
     if (edit.label !== undefined && edit.label !== node.label) { labelChanges.push({ node, label: edit.label }); summary.push(`Renamed ${named(node)} to "${edit.label}"`); }
     if (edit.color) { colourChanges.push({ node, color: edit.color }); summary.push(`Made ${named(node)} ${edit.color}`); }
+    if (edit.link !== undefined) {
+      linkChanges.push({ node, link: edit.link === '' ? null : linkTo(targetOf(edit.link)) });
+      summary.push(edit.link === '' ? `Took the link off ${named(node)}` : `Linked ${named(node)} to "${edit.link}"`);
+    }
   }
   const edgeChanges: Array<{ edge: ExtractedEdge; label?: string; style?: 'solid' | 'dashed' | 'dotted' }> = [];
   for (const edit of change?.edges ?? []) {
@@ -119,6 +132,7 @@ export async function updateDiagram(args: unknown) {
   const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
   const newIds = new Set(newNodes.map(n => n.id));
+  const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(newIds.has(n.link) ? n.link : targetOf(n.link))] as const])));
   // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
   const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newIds.has(e.from)) || (e.toColumn && newIds.has(e.to)));
   const built = new Map<string, Sized>();
@@ -233,6 +247,7 @@ export async function updateDiagram(args: unknown) {
       await updateElementStrict({ id: node.element, strokeColor: stroke } as never);
     } else await updateElementStrict({ id: node.element, strokeColor: stroke, backgroundColor: fill } as never);
   }
+  for (const { node, link } of linkChanges) await updateElementStrict({ id: node.element, link } as never);
   for (const { edge, label, style } of edgeChanges) {
     if (label) await retext(byElement.get(edge.element)!, label);
     if (style) await updateElementStrict({ id: edge.element, strokeStyle: style } as never);
@@ -241,7 +256,11 @@ export async function updateDiagram(args: unknown) {
 
   // The new nodes and their arrows are created in one request.
   const elements = [
-    ...[...placed.values()].flatMap(p => p.sized.build(p.box.x, p.box.y)),
+    ...[...placed].flatMap(([id, p]) => {
+      const shapes = p.sized.build(p.box.x, p.box.y);
+      if (newLinks.has(id)) shapes.find(e => e.id === id)!.link = newLinks.get(id);
+      return shapes;
+    }),
     ...newEdges.map(edge => ({
       type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...edgeHeads(edge),
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),

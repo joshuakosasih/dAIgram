@@ -260,6 +260,22 @@ try {
     assert.ok((await scene()).some(e => e.id === 'two'), 'nothing was removed');
   });
 
+  await check('a node gets a link when it is added or changed, a frame is named by its name, and extract reads the link back', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Overview', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }] });
+    const frame = (await scene()).find(e => e.type === 'frame');
+    await tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'Overview' }] }, add: { nodes: [{ id: 'three', label: 'Three', link: 'Two' }], edges: [{ from: 'two', to: 'three' }] } });
+    assert.equal((await scene()).find(e => e.id === 'one').link, `?element=${frame.id}`);
+    assert.equal((await scene()).find(e => e.id === 'three').link, '?element=two');
+    const read = await tool('extract_diagram', {});
+    assert.equal(read.nodes.find(n => n.id === 'one').link, 'Overview');
+    assert.equal(read.nodes.find(n => n.id === 'three').link, 'two');
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'nope' }] } }), /no node, frame or element "nope"/);
+    await tool('update_diagram', { change: { nodes: [{ node: 'One', link: '' }] } });
+    assert.ok(!(await scene()).find(e => e.id === 'one').link, 'an empty link takes it away');
+  });
+
   await check('the open canvas is told to select what was added and changed', async () => {
     await fresh();
     const socket = new WebSocket(`ws://127.0.0.1:${port}`);

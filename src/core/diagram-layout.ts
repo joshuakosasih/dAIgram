@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { CHAR_EM } from './layout-check.js';
+import { linkTo } from './links.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -15,6 +16,8 @@ export interface DiagramNode {
   color?: ColorName;
   /** A step's number, shown before its title. */
   number?: number | string;
+  /** Where Ctrl or Cmd and a click on the node goes: another node of the diagram, or a frame (by name) or an element already on the canvas. */
+  link?: string;
 }
 export const CARDINALITIES = ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] as const;
 export type Cardinality = typeof CARDINALITIES[number];
@@ -311,7 +314,7 @@ function starOf(drawn: Plan, requested: DiagramSpec['direction']): { hub: string
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
-export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set()): Promise<LaidOutDiagram> {
+export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
   const drawn = plan(spec);
   const warnings = [...drawn.warnings];
   const prefix = choosePrefix(drawn.ids, taken, spec.idPrefix, warnings);
@@ -352,6 +355,12 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
   });
 
+  const linkOf = (node: DiagramNode): string | undefined => {
+    if (node.link === undefined) return undefined;
+    const id = drawn.nodes.some(n => n.id === node.link) ? `${prefix}${node.link}` : targets.get(node.link);
+    if (!id) warnings.push(`The link of "${node.id}" was left out: "${node.link}" is not a node of this diagram, a frame or an element on the canvas`);
+    return id && linkTo(id);
+  };
   const elements: DiagramElement[] = [];
   const shapes: Record<string, string> = {};
   const zones: DiagramElement[] = [];
@@ -368,6 +377,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       return;
     }
     const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
+    const link = linkOf(drawn.nodes.find(n => `${prefix}${n.id}` === node.id)!);
+    if (link) parts.find(e => e.id === node.id)!.link = link;
     elements.push(...parts);
     shapes[node.id.slice(prefix.length)] = node.id;
   };
