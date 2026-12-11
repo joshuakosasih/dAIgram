@@ -248,9 +248,8 @@ function plan(spec: DiagramSpec): Plan {
   const rowShapes = edges.some(edge => edge.fromColumn || edge.toColumn);
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
   // already in use: they get a number added.
-  const taken = new Set(known);
-  // A table drawn with a shape for each column takes ids for them (`<table>:row-<n>`), which nothing else may have.
-  if (rowShapes) for (const node of nodes) if (node.kind === 'table') (node.rows ?? []).forEach((_, i) => taken.add(rowId(node.id, i)));
+  // The ids groups are given are theirs: a default zone id or a card's part that would take one is numbered instead.
+  const taken = new Set([...known, ...groupNamed]);
   const unique = (id: string): string => {
     let out = id;
     for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;
@@ -261,6 +260,7 @@ function plan(spec: DiagramSpec): Plan {
   for (const node of nodes) if (node.kind === 'table' || node.kind === 'step' || node.kind === 'json') parts.set(node.id, { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) });
   const inGroup = new Set<string>();
   const groups: Plan['groups'] = [];
+  const zoned = new Set<string>();
   (spec.groups ?? []).forEach((group, i) => {
     const members = group.nodes.filter(member => {
       if (!known.has(member)) { warnings.push(`Group "${group.label}" left out "${member}": it is not a node`); return false; }
@@ -269,21 +269,18 @@ function plan(spec: DiagramSpec): Plan {
     });
     if (members.length === 0) { warnings.push(`Group "${group.label}" has no nodes and was left out`); return; }
     members.forEach(member => inGroup.add(member));
-    const zone = unique(group.id ?? `group-${i + 1}`);
+    const zone = group.id !== undefined && groupNamed.has(group.id) && !zoned.has(group.id) ? group.id : unique(group.id ?? `group-${i + 1}`);
+    zoned.add(zone);
     groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
   });
-  // A group's zone can be numbered apart from the id it was given (another id took it), so an edge's end is turned into its zone.
-  const zoneNamed = new Map<string, string>();
-  for (const g of groups) if (g.id !== undefined && groupNamed.has(g.id) && !zoneNamed.has(g.id)) zoneNamed.set(g.id, g.zone);
   const zones = new Set(groups.map(g => g.zone));
   const zoneOf = (end: string): string | undefined => (zones.has(end) ? end : groups.find(g => g.nodes.includes(end))?.zone);
   // ELK has no edge between a group and its own members.
-  const joinable = edges.flatMap((edge): DiagramEdge[] => {
-    const [from, to] = [edge.from, edge.to].map(end => (groupNamed.has(end) ? zoneNamed.get(end) : end));
-    const empty = [edge.from, edge.to].find((end, i) => (i === 0 ? from : to) === undefined && groupNamed.has(end));
-    if (empty !== undefined) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return []; }
-    if ((zones.has(from!) || zones.has(to!)) && zoneOf(from!) === zoneOf(to!)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return []; }
-    return [{ ...edge, from: from!, to: to! }];
+  const joinable = edges.filter(edge => {
+    const empty = [edge.from, edge.to].find(end => groupNamed.has(end) && !zones.has(end));
+    if (empty !== undefined) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return false; }
+    if ((zones.has(edge.from) || zones.has(edge.to)) && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
+    return true;
   });
   const rowIds = rowShapes ? nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : [])) : [];
   const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...rowIds, ...groups.flatMap(g => [g.zone, g.zoneLabel])];

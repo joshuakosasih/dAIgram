@@ -109,29 +109,18 @@ await check('an edge can end at a group, and one between a group and its own mem
   assert.ok(laid.elements.some(e => e.id === 'box') && laid.warnings.some(w => w.includes('own members')) && laid.warnings.some(w => w.includes('"none" has no nodes')));
 });
 
-await check('an edge to a group whose id was taken by another zone still joins that group', async () => {
+await check('a group keeps the id it was given, and an edge to it joins it, whatever else wanted that id', async () => {
   const laid = await layoutDiagram({
-    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
-    groups: [{ label: 'First', nodes: ['a'] }, { id: 'group-1', label: 'Second', nodes: ['b'] }],
-    edges: [{ from: 'c', to: 'group-1' }, { from: 'a', to: 'group-1' }, { from: 'b', to: 'group-1' }]
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'card', kind: 'table', rows: [{ name: 'id' }] }],
+    groups: [{ label: 'First', nodes: ['a'] }, { id: 'group-1', label: 'Second', nodes: ['b'] }, { id: 'card-header', label: 'Third', nodes: ['card'] }, { id: 'empty', label: 'Empty', nodes: ['nope'] }],
+    edges: [{ from: 'c', to: 'group-1' }, { from: 'a', to: 'group-1' }, { from: 'b', to: 'group-1' }, { from: 'c', to: 'card-header' }, { from: 'c', to: 'empty' }]
   });
-  const zone = laid.elements.find(e => e.type === 'text' && e.text === 'Second');
-  const second = laid.elements.find(e => e.id === zone.id.replace('-label', ''));
-  assert.equal(second.id, 'group-1-2');
-  assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1-2'], ['c', 'group-1-2']]);
-  assert.ok(laid.warnings.some(w => w.includes('own members')));
-});
-
-await check('a group id that is the id of a table row is numbered apart, and the edge joins the group', async () => {
-  const rows = names => names.map(name => ({ name }));
-  const laid = await layoutDiagram({
-    nodes: [{ id: 't', kind: 'table', rows: rows(['x', 'y']) }, { id: 'u', kind: 'table', rows: rows(['x']) }, { id: 'b' }, { id: 'c' }],
-    groups: [{ id: 't:row-1', label: 'G1', nodes: ['b'] }],
-    edges: [{ from: 'u', to: 't', fromColumn: 'x', toColumn: 'y' }, { from: 'c', to: 't:row-1' }]
-  });
-  const ids = laid.elements.flatMap(e => (e.id ? [e.id] : []));
-  assert.equal(new Set(ids).size, ids.length, 'no two elements share an id');
-  assert.ok(laid.elements.some(e => e.type === 'arrow' && e.startElementId === 'c' && e.endElementId === 't:row-1-2'));
+  const zoneOf = label => laid.elements.find(e => e.type === 'text' && e.text === label).id.replace(/-label$/, '');
+  assert.equal(zoneOf('Second'), 'group-1');
+  assert.equal(zoneOf('Third'), 'card-header');
+  assert.notEqual(zoneOf('First'), 'group-1');
+  assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1'], ['c', 'card-header'], ['c', 'group-1']]);
+  assert.ok(laid.warnings.some(w => w.includes('own members')) && laid.warnings.some(w => w.includes('"empty" has no nodes')));
 });
 
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
@@ -242,6 +231,7 @@ try {
     assert.equal(read.warnings?.length ?? 0, 0);
     const diff = await tool('diff_diagram', spec);
     assert.equal(diff.same, true, JSON.stringify(diff));
+    assert.match((await tool('extract_diagram', { format: 'mermaid' })).mermaid, /\bc -->\s+g1\b/, 'a subgraph is named in the Mermaid arrow');
   });
 } finally {
   child.kill('SIGTERM');

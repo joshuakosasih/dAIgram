@@ -321,9 +321,12 @@ export function toMermaid(diagram: ExtractedDiagram): string {
     for (const id of group.nodes) lines.push(`    ${shape(diagram.nodes.find(node => node.id === id)!)}`);
     lines.push('  end');
   });
+  // An edge can end at a subgraph, which is named by its position.
+  const subgraphs = new Map(diagram.groups.map((group, index) => [group.id, `g${index + 1}`]));
+  const named = (id: string): string | undefined => ids.get(id) ?? subgraphs.get(id);
   for (const edge of diagram.edges) {
     const arrow = edge.both ? '<-->' : edge.style ? '-.->' : '-->';
-    lines.push(`  ${ids.get(edge.from)} ${arrow}${edge.label ? `|${quote(edge.label)}|` : ''} ${ids.get(edge.to)}`);
+    lines.push(`  ${named(edge.from)} ${arrow}${edge.label ? `|${quote(edge.label)}|` : ''} ${named(edge.to)}`);
   }
   return lines.join('\n');
 }
