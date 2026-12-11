@@ -260,3 +260,55 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
   Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
   return true;
 }
+
+// Arrows that end at the same place run side by side over the last stretch. Their shared middle runs are fanned out so each
+// can be told from the others; the first and last runs, which touch the shapes, stay where they are.
+const SPREAD_GAP = 10;
+// A fanned run stays within the margin the router keeps clear of other shapes.
+const SPREAD_REACH = 16;
+const SPREAD_MIN_OVERLAP = 8;
+
+interface Run { arrow: number; at: number; lo: number; hi: number; vertical: boolean; from: number }
+
+/** Moves apart the middle runs of arrows that lie on one another, for arrows routed in the same call. */
+export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GAP): void {
+  const paths = arrows.map(arrow => ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]));
+  const runs: Run[] = [];
+  paths.forEach((path, arrow) => {
+    for (let k = 1; k < path.length - 2; k++) {
+      const [a, b] = [path[k]!, path[k + 1]!];
+      if (a[0] === b[0]) runs.push({ arrow, at: a[0], lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]), vertical: true, from: k });
+      else if (a[1] === b[1]) runs.push({ arrow, at: a[1], lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), vertical: false, from: k });
+    }
+  });
+
+  // Runs of different arrows on one line, overlapping, form a group; a run that overlaps one of a group joins it.
+  const group = runs.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let i = 0; i < runs.length; i++) {
+    for (let j = i + 1; j < runs.length; j++) {
+      const [a, b] = [runs[i]!, runs[j]!];
+      if (a.arrow !== b.arrow && a.vertical === b.vertical && Math.abs(a.at - b.at) < 1 && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= SPREAD_MIN_OVERLAP) group[root(j)] = root(i);
+    }
+  }
+  const shift = paths.map(path => path.map((): Point => [0, 0]));
+  const members = new Map<number, Run[]>();
+  runs.forEach((run, i) => members.set(root(i), [...(members.get(root(i)) ?? []), run]));
+  for (const group of members.values()) {
+    if (group.length < 2) continue;
+    const step = Math.min(gap, (2 * SPREAD_REACH) / (group.length - 1));
+    group.sort((a, b) => a.arrow - b.arrow).forEach((run, i) => {
+      const offset = (i - (group.length - 1) / 2) * step;
+      for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += offset;
+    });
+  }
+
+  arrows.forEach((arrow, i) => {
+    if (!shift[i]!.some(([dx, dy]) => dx !== 0 || dy !== 0)) return;
+    const moved = paths[i]!.map(([x, y], k): Point => [x + shift[i]![k]![0], y + shift[i]![k]![1]]);
+    const [x, y] = moved[0]!;
+    const points = moved.map(([px, py]): Point => [px - x, py - y]);
+    const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
+    Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+  });
+}
