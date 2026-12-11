@@ -160,8 +160,10 @@ export async function updateDiagram(args: unknown) {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
     if ((from.outside || to.outside) && (from.fresh || to.fresh || (from.outside && to.outside))) throw new Error(`An arrow to a node on another frame must join it to a node that is already on this frame (${labelOf(from)} → ${labelOf(to)})`);
     const [fromShape, toShape] = [shapeOf(from, edge.fromColumn), shapeOf(to, edge.toColumn)];
-    const there = whole.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label) && (e.fromColumn ?? '') === (edge.fromColumn ?? '') && (e.toColumn ?? '') === (edge.toColumn ?? ''));
-    if (!from.fresh && !to.fresh && there) {
+    // Ends are compared by their shapes: the same id can name two nodes on different frames, and `whole` numbers them apart.
+    const shapeOfNode = (id: string): string | undefined => whole.nodes.find(n => n.id === id)?.element;
+    const there = !from.fresh && !to.fresh && whole.edges.some(e => !removedArrows.has(e.element) && shapeOfNode(e.from) === from.node!.element && shapeOfNode(e.to) === to.node!.element && norm(e.label) === norm(edge.label) && (e.fromColumn ?? '') === (edge.fromColumn ?? '') && (e.toColumn ?? '') === (edge.toColumn ?? ''));
+    if (there) {
       warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
     }

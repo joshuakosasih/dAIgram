@@ -278,6 +278,18 @@ try {
     await assert.rejects(tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'Far', to: 'Near' }] } }), /already on this frame/);
   });
 
+  await check('the same node id on two frames is told apart by its shape when an arrow is checked for', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Left', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Right', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'api', label: 'Api' }, { id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }], frame: 'Right', idPrefix: 'r-' });
+    await tool('layout_diagram', { nodes: [{ id: 'api', label: 'Api' }], frame: 'Left', idPrefix: 'l-' });
+    const link = { frame: 'Left', add: { edges: [{ from: 'api', to: 'cache' }] } };
+    assert.equal((await tool('update_diagram', link)).warnings, undefined, 'not mistaken for the arrow on the other frame');
+    assert.ok((await tool('update_diagram', link)).warnings?.some(w => w.includes('already there')), 'a repeat is found');
+    assert.equal((await scene()).filter(e => e.type === 'arrow' && !e.frameId).length, 1);
+  });
+
   await check('the open canvas is told to select what was added and changed', async () => {
     await fresh();
     const socket = new WebSocket(`ws://127.0.0.1:${port}`);
