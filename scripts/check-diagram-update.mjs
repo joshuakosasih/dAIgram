@@ -288,6 +288,17 @@ try {
     assert.equal((await tool('update_diagram', link)).warnings, undefined, 'not mistaken for the arrow on the other frame');
     assert.ok((await tool('update_diagram', link)).warnings?.some(w => w.includes('already there')), 'a repeat is found');
     assert.equal((await scene()).filter(e => e.type === 'arrow' && !e.frameId).length, 1);
+  });
+
+  await check('on a frame a link can name a node on another frame, as an arrow can', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Left', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Right', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }], frame: 'Left', idPrefix: 'l-' });
+    await tool('layout_diagram', { nodes: [{ id: 'near', label: 'Near' }], frame: 'Right', idPrefix: 'r-' });
+    await tool('update_diagram', { frame: 'Left', change: { nodes: [{ node: 'One', link: 'Near' }] } });
+    assert.equal((await scene()).find(e => e.id === 'l-one').link, '?element=r-near');
+  });
 
   await check('a node gets a link when it is added or changed, a frame is named by its name, and extract reads the link back', async () => {
     await clear();

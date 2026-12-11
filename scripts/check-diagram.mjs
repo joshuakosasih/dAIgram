@@ -120,6 +120,7 @@ await check('a group keeps the id it was given, and an edge to it joins it, what
   assert.equal(zoneOf('Third'), 'card-header');
   assert.notEqual(zoneOf('First'), 'group-1');
   assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1'], ['c', 'card-header'], ['c', 'group-1']]);
+});
 
 await check('a node can link to another node of the diagram, a frame or an element on the canvas, and a link to nothing is reported', async () => {
   const laid = await layoutDiagram({
