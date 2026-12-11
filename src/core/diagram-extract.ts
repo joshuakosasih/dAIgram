@@ -430,7 +430,7 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
   const changedEdges: DiagramDiff['changedEdges'] = [];
   for (const wanted of definition.edges ?? []) {
     // A group (by its id) can be an end too.
-    const [from, to] = [wanted.from, wanted.to].map(end => canvasOf.get(end)?.id ?? canvas.groups.find(group => group.id === end)?.id);
+    const [from, to] = [wanted.from, wanted.to].map(end => canvasOf.get(end)?.id ?? (canvas.groups.some(group => group.id === end) ? end : undefined));
     const edge = from && to ? take(from, to, wanted.label) : undefined;
     if (edge) {
       if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label, canvas: edge.label ?? '' });

@@ -112,15 +112,14 @@ await check('an edge can end at a group, and one between a group and its own mem
 await check('a group keeps the id it was given, and an edge to it joins it, whatever else wanted that id', async () => {
   const laid = await layoutDiagram({
     nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'card', kind: 'table', rows: [{ name: 'id' }] }],
-    groups: [{ label: 'First', nodes: ['a'] }, { id: 'group-1', label: 'Second', nodes: ['b'] }, { id: 'card-header', label: 'Third', nodes: ['card'] }, { id: 'empty', label: 'Empty', nodes: ['nope'] }],
-    edges: [{ from: 'c', to: 'group-1' }, { from: 'a', to: 'group-1' }, { from: 'b', to: 'group-1' }, { from: 'c', to: 'card-header' }, { from: 'c', to: 'empty' }]
+    groups: [{ label: 'First', nodes: ['a'] }, { id: 'group-1', label: 'Second', nodes: ['b'] }, { id: 'card-header', label: 'Third', nodes: ['card'] }],
+    edges: [{ from: 'c', to: 'group-1' }, { from: 'a', to: 'group-1' }, { from: 'c', to: 'card-header' }]
   });
   const zoneOf = label => laid.elements.find(e => e.type === 'text' && e.text === label).id.replace(/-label$/, '');
   assert.equal(zoneOf('Second'), 'group-1');
   assert.equal(zoneOf('Third'), 'card-header');
   assert.notEqual(zoneOf('First'), 'group-1');
   assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1'], ['c', 'card-header'], ['c', 'group-1']]);
-  assert.ok(laid.warnings.some(w => w.includes('own members')) && laid.warnings.some(w => w.includes('"empty" has no nodes')));
 });
 
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {

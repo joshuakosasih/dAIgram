@@ -247,8 +247,7 @@ function plan(spec: DiagramSpec): Plan {
   });
   const rowShapes = edges.some(edge => edge.fromColumn || edge.toColumn);
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
-  // already in use: they get a number added.
-  // The ids groups are given are theirs: a default zone id or a card's part that would take one is numbered instead.
+  // already in use, and the ids groups were given count as in use: they get a number added.
   const taken = new Set([...known, ...groupNamed]);
   const unique = (id: string): string => {
     let out = id;
@@ -273,13 +272,12 @@ function plan(spec: DiagramSpec): Plan {
     zoned.add(zone);
     groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
   });
-  const zones = new Set(groups.map(g => g.zone));
-  const zoneOf = (end: string): string | undefined => (zones.has(end) ? end : groups.find(g => g.nodes.includes(end))?.zone);
+  const zoneOf = (end: string): string | undefined => (zoned.has(end) ? end : groups.find(g => g.nodes.includes(end))?.zone);
   // ELK has no edge between a group and its own members.
   const joinable = edges.filter(edge => {
-    const empty = [edge.from, edge.to].find(end => groupNamed.has(end) && !zones.has(end));
+    const empty = [edge.from, edge.to].find(end => groupNamed.has(end) && !zoned.has(end));
     if (empty !== undefined) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return false; }
-    if ((zones.has(edge.from) || zones.has(edge.to)) && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
+    if ((zoned.has(edge.from) || zoned.has(edge.to)) && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
     return true;
   });
   const rowIds = rowShapes ? nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : [])) : [];
@@ -303,14 +301,14 @@ export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>,
 // by height. This is looked for in each group, or in the whole diagram when it has none; a diagram with a direction asked for
 // keeps the layers. Returns the side of each such table: 0 and 2 for the sides, 1 for the hub.
 const MIN_SPOKES = 3;
-function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, number> | undefined {
+function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, 0 | 1 | 2> | undefined {
   if (requested) return undefined;
-  const sides = new Map<string, number>();
+  const sides = new Map<string, 0 | 1 | 2>();
   for (const scope of drawn.groups.length ? drawn.groups.map(g => g.nodes) : [drawn.nodes.map(n => n.id)]) {
     const members = drawn.nodes.filter(n => scope.includes(n.id));
     const links = drawn.edges.filter(e => e.from !== e.to && scope.includes(e.from) && scope.includes(e.to));
     const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
-    const hub = members.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best), members[0]!);
+    const hub = members.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best));
     const spokes = members.filter(n => n !== hub);
     if (members.some(n => n.kind !== 'table') || spokes.length < MIN_SPOKES || !links.every(e => e.from === hub.id || e.to === hub.id) || spokes.some(n => degree(n.id) === 0)) continue;
     const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
