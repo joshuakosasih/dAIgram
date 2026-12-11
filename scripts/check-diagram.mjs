@@ -109,6 +109,19 @@ await check('an edge can end at a group, and one between a group and its own mem
   assert.ok(laid.elements.some(e => e.id === 'box') && laid.warnings.some(w => w.includes('own members')) && laid.warnings.some(w => w.includes('"none" has no nodes')));
 });
 
+await check('an edge to a group whose id was taken by another zone still joins that group', async () => {
+  const laid = await layoutDiagram({
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    groups: [{ label: 'First', nodes: ['a'] }, { id: 'group-1', label: 'Second', nodes: ['b'] }],
+    edges: [{ from: 'c', to: 'group-1' }, { from: 'a', to: 'group-1' }, { from: 'b', to: 'group-1' }]
+  });
+  const zone = laid.elements.find(e => e.type === 'text' && e.text === 'Second');
+  const second = laid.elements.find(e => e.id === zone.id.replace('-label', ''));
+  assert.equal(second.id, 'group-1-2');
+  assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1-2'], ['c', 'group-1-2']]);
+  assert.ok(laid.warnings.some(w => w.includes('own members')));
+});
+
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
   for (const spec of [erd, flow]) {
     const laid = await layoutDiagram(spec);
