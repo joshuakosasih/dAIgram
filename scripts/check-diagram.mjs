@@ -122,6 +122,18 @@ await check('an edge to a group whose id was taken by another zone still joins t
   assert.ok(laid.warnings.some(w => w.includes('own members')));
 });
 
+await check('a group id that is the id of a table row is numbered apart, and the edge joins the group', async () => {
+  const rows = names => names.map(name => ({ name }));
+  const laid = await layoutDiagram({
+    nodes: [{ id: 't', kind: 'table', rows: rows(['x', 'y']) }, { id: 'u', kind: 'table', rows: rows(['x']) }, { id: 'b' }, { id: 'c' }],
+    groups: [{ id: 't:row-1', label: 'G1', nodes: ['b'] }],
+    edges: [{ from: 'u', to: 't', fromColumn: 'x', toColumn: 'y' }, { from: 'c', to: 't:row-1' }]
+  });
+  const ids = laid.elements.flatMap(e => (e.id ? [e.id] : []));
+  assert.equal(new Set(ids).size, ids.length, 'no two elements share an id');
+  assert.ok(laid.elements.some(e => e.type === 'arrow' && e.startElementId === 'c' && e.endElementId === 't:row-1-2'));
+});
+
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
   for (const spec of [erd, flow]) {
     const laid = await layoutDiagram(spec);
@@ -219,6 +231,17 @@ try {
     assert.equal((await scene()).length, before);
     const result = await tool('layout_diagram', { nodes: [{ id: 'x' }], edges: [{ from: 'x', to: 'nope' }], idPrefix: 'bad-' });
     assert.ok(result.warnings.some(w => w.includes('nope')));
+  });
+
+  await check('an arrow to a group is read back as an edge to its id, and a diff finds it', async () => {
+    const spec = { nodes: [{ id: 'a' }, { id: 'c' }], groups: [{ id: 'g', label: 'G', nodes: ['a'] }], edges: [{ from: 'c', to: 'g' }] };
+    await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+    await tool('layout_diagram', spec);
+    const read = await tool('extract_diagram', {});
+    assert.deepEqual(read.edges.map(e => [e.from, e.to]), [['c', 'g']]);
+    assert.equal(read.warnings?.length ?? 0, 0);
+    const diff = await tool('diff_diagram', spec);
+    assert.equal(diff.same, true, JSON.stringify(diff));
   });
 } finally {
   child.kill('SIGTERM');

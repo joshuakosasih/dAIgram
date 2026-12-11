@@ -249,6 +249,8 @@ function plan(spec: DiagramSpec): Plan {
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
   // already in use: they get a number added.
   const taken = new Set(known);
+  // A table drawn with a shape for each column takes ids for them (`<table>:row-<n>`), which nothing else may have.
+  if (rowShapes) for (const node of nodes) if (node.kind === 'table') (node.rows ?? []).forEach((_, i) => taken.add(rowId(node.id, i)));
   const unique = (id: string): string => {
     let out = id;
     for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;

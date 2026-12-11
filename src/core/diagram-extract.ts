@@ -224,10 +224,13 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   for (const [node, rows] of rowsOfNode) node.body = rows.sort((a, b) => a.y - b.y).map(row => textOf(row).replace(/\s+/g, ' '));
 
   const edges: ExtractedEdge[] = [];
+  // An arrow can end at a group's frame: that end is the group's id.
+  const groupOfZone = new Map(zones.map(zone => [zone.id, intentOf(zone).group!]));
+  const endOf = (shape: string | null | undefined): string | undefined => (shape ? nodeOfElement.get(shape) ?? groupOfZone.get(shape) : undefined);
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
     const [start, end] = arrowEnds(arrow);
-    const [from, to] = [start && nodeOfElement.get(start), end && nodeOfElement.get(end)];
+    const [from, to] = [endOf(start), endOf(end)];
     if (!from || !to) {
       const missing = !start || !end ? `is not attached at its ${!start && !end ? 'start or end' : !start ? 'start' : 'end'}` : 'joins something that is not a node';
       warnings.push(`The arrow ${arrow.id} ${missing}, so it is not an edge`);
@@ -423,8 +426,9 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
   const reversedEdges: DiagramDiff['reversedEdges'] = [];
   const changedEdges: DiagramDiff['changedEdges'] = [];
   for (const wanted of definition.edges ?? []) {
-    const [from, to] = [canvasOf.get(wanted.from), canvasOf.get(wanted.to)];
-    const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
+    // A group (by its id) can be an end too.
+    const [from, to] = [wanted.from, wanted.to].map(end => canvasOf.get(end)?.id ?? canvas.groups.find(group => group.id === end)?.id);
+    const edge = from && to ? take(from, to, wanted.label) : undefined;
     if (edge) {
       if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label, canvas: edge.label ?? '' });
       for (const end of ['from', 'to'] as const) {
@@ -438,7 +442,7 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
       if (!sameStyle(wanted.style, edge.style, !!definition.looseStyle)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
       continue;
     }
-    const back = from && to ? take(to.id, from.id, wanted.label) : undefined;
+    const back = from && to ? take(to, from, wanted.label) : undefined;
     if (back) reversedEdges.push({ from: wanted.from, to: wanted.to });
     else missingEdges.push({ from: wanted.from, to: wanted.to, ...(wanted.label ? { label: wanted.label } : {}) });
   }
