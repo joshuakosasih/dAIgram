@@ -285,6 +285,28 @@ export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>,
   return prefix;
 }
 
+// Tables that all point at one table (accounts, with their sessions, tokens and canvases) read best with that table in the
+// middle and the others on both sides, so their arrows come in from both sides, not all along one edge. The sides are balanced
+// by height. Anything else, and any diagram with groups or a direction asked for, keeps the layers.
+const MIN_SPOKES = 3;
+function starOf(drawn: Plan, requested: DiagramSpec['direction']): { hub: string; side: Map<string, 0 | 2> } | undefined {
+  if (requested || drawn.groups.length || drawn.nodes.some(n => n.kind !== 'table')) return undefined;
+  const links = drawn.edges.filter(e => e.from !== e.to);
+  const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
+  const hub = drawn.nodes.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best)).id;
+  const spokes = drawn.nodes.filter(n => n.id !== hub);
+  if (spokes.length < MIN_SPOKES || !links.every(e => e.from === hub || e.to === hub) || spokes.some(n => degree(n.id) === 0)) return undefined;
+  const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
+  const side = new Map<string, 0 | 2>();
+  const total = { 0: 0, 2: 0 };
+  for (const n of [...spokes].sort((a, b) => rowsOf(b) - rowsOf(a))) {
+    const to = total[0] <= total[2] ? 0 : 2;
+    side.set(n.id, to);
+    total[to] += rowsOf(n);
+  }
+  return { hub, side };
+}
+
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
@@ -298,7 +320,9 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id), drawn.rowShapes)]));
   const spacing = spec.spacing ?? 60;
   // An arrow's label sits on it, so side-by-side layers need room for the longest one.
-  const labelRoom = spec.direction === 'right' ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
+  const star = starOf(drawn, spec.direction);
+  const sideways = spec.direction === 'right' || !!star;
+  const labelRoom = sideways ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
   const spacingOptions = { 'elk.spacing.nodeNode': String(spacing), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.ceil(spacing + 30 + labelRoom)) };
   const toElk = (id: string): ElkNode => ({ id: `${prefix}${id}`, width: sized.get(id)!.width, height: sized.get(id)!.height });
   const groupIds = drawn.groups.map(g => `${prefix}${g.zone}`);
@@ -307,13 +331,18 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       id: groupIds[i]!, children: g.nodes.map(toElk),
       layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
     })),
-    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
+    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => {
+      const node = toElk(n.id);
+      // The partitions are the layers from left to right: one side, the hub, the other side.
+      return star ? { ...node, layoutOptions: { 'elk.partitioning.partition': String(n.id === star.hub ? 1 : star.side.get(n.id)) } } : node;
+    })
   ];
   const graph = await engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
-      'elk.direction': spec.direction === 'right' ? 'RIGHT' : 'DOWN',
+      'elk.direction': sideways ? 'RIGHT' : 'DOWN',
+      ...(star ? { 'elk.partitioning.activate': 'true' } : {}),
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       ...spacingOptions,
       'elk.edgeRouting': 'ORTHOGONAL'

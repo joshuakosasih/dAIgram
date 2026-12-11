@@ -268,13 +268,45 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
 // Arrows that end at the same place run side by side over the last stretch. Their shared middle runs are fanned out so each
 // can be told from the others; the first and last runs, which touch the shapes, stay where they are.
 const SPREAD_GAP = 10;
-// A fanned run stays within the margin the router keeps clear of other shapes.
+// The margin the router keeps clear of shapes: runs this close are fanned together, and none is moved further.
 const SPREAD_REACH = 16;
 const SPREAD_MIN_OVERLAP = 8;
 const SPREAD_MIN_RUN = 6;
 
-// `side` is which way the run's neighbours lie across it (negative: before it, positive: after it), to order a fan without crossings.
-interface Run { arrow: number; at: number; lo: number; hi: number; vertical: boolean; from: number; side: number }
+// `stubs` are the two places where the path turns off the run: how far along it, and the coordinate across it that the next
+// run goes to. They decide in which order a fan is laid out without crossing.
+interface Run { arrow: number; at: number; lo: number; hi: number; vertical: boolean; from: number; stubs: Array<{ at: number; to: number }> }
+
+// How many times the stubs of the runs of a fan, laid left to right (or top to bottom) in this order, cross the other runs.
+function crossings(order: readonly Run[]): number {
+  let count = 0;
+  order.forEach((a, i) => order.slice(i + 1).forEach(b => {
+    count += a.stubs.filter(stub => stub.to > a.at && stub.at >= b.lo && stub.at <= b.hi).length;
+    count += b.stubs.filter(stub => stub.to < b.at && stub.at >= a.lo && stub.at <= a.hi).length;
+  }));
+  return count;
+}
+
+function* permutations<T>(items: readonly T[]): Generator<T[]> {
+  if (items.length <= 1) { yield [...items]; return; }
+  for (let i = 0; i < items.length; i++) for (const rest of permutations([...items.slice(0, i), ...items.slice(i + 1)])) yield [items[i]!, ...rest];
+}
+
+// Breaks ties between orders with as few crossings, and orders fans too large to search: neighbours mostly on one side of a run.
+const bias = (run: Run): number => run.stubs[0]!.to + run.stubs[1]!.to - 2 * run.at;
+
+// The order with the fewest crossings, the first of them when several tie. A larger fan keeps the order it came in.
+const MAX_FAN_TO_ORDER = 6;
+function ordered(fan: Run[]): Run[] {
+  if (fan.length > MAX_FAN_TO_ORDER) return fan;
+  let best = fan;
+  let fewest = Infinity;
+  for (const order of permutations(fan)) {
+    const count = crossings(order);
+    if (count < fewest) { best = order; fewest = count; }
+  }
+  return best;
+}
 
 /** Moves apart the middle runs of arrows that lie on one another, for arrows routed in the same call. */
 export function spreadParallel(arrows: readonly ServerElement[]): void {
@@ -284,18 +316,18 @@ export function spreadParallel(arrows: readonly ServerElement[]): void {
     for (let k = 1; k < path.length - 2; k++) {
       const [a, b] = [path[k]!, path[k + 1]!];
       const [before, after] = [path[k - 1]!, path[k + 2]!];
-      if (a[0] === b[0]) runs.push({ arrow, at: a[0], lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]), vertical: true, from: k, side: before[0] + after[0] - 2 * a[0] });
-      else if (a[1] === b[1]) runs.push({ arrow, at: a[1], lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), vertical: false, from: k, side: before[1] + after[1] - 2 * a[1] });
+      if (a[0] === b[0]) runs.push({ arrow, at: a[0], lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]), vertical: true, from: k, stubs: [{ at: a[1], to: before[0] }, { at: b[1], to: after[0] }] });
+      else if (a[1] === b[1]) runs.push({ arrow, at: a[1], lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), vertical: false, from: k, stubs: [{ at: a[0], to: before[1] }, { at: b[0], to: after[1] }] });
     }
   });
 
-  // Runs of different arrows on one line, overlapping, form a group; a run that overlaps one of a group joins it.
+  // Runs of different arrows on or beside one line, overlapping, form a group; a run that overlaps one of a group joins it.
   const parent = runs.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
   for (let i = 0; i < runs.length; i++) {
     for (let j = i + 1; j < runs.length; j++) {
       const [a, b] = [runs[i]!, runs[j]!];
-      if (a.arrow !== b.arrow && a.vertical === b.vertical && Math.abs(a.at - b.at) < 1 && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= SPREAD_MIN_OVERLAP) parent[root(j)] = root(i);
+      if (a.arrow !== b.arrow && a.vertical === b.vertical && Math.abs(a.at - b.at) <= SPREAD_REACH && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) >= SPREAD_MIN_OVERLAP) parent[root(j)] = root(i);
     }
   }
   const shift = paths.map(path => path.map((): Point => [0, 0]));
@@ -306,11 +338,16 @@ export function spreadParallel(arrows: readonly ServerElement[]): void {
     members.get(at)!.push(run);
   });
   for (const fan of members.values()) {
-    if (fan.length < 2) continue;
-    const step = Math.min(SPREAD_GAP, (2 * SPREAD_REACH) / (fan.length - 1));
-    fan.sort((a, b) => a.side - b.side || a.arrow - b.arrow).forEach((run, i) => {
-      const offset = (i - (fan.length - 1) / 2) * step;
-      for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += offset;
+    const [lo, hi] = [Math.min(...fan.map(run => run.at)), Math.max(...fan.map(run => run.at))];
+    // Runs that only chain from one to the next, ending up more than the margin apart, are not stacked: leave them be.
+    if (fan.length < 2 || hi - lo > SPREAD_REACH) continue;
+    // Evenly about the middle of where they were, SPREAD_GAP apart when there is room.
+    const half = Math.max((hi - lo) / 2, Math.min(SPREAD_REACH, ((fan.length - 1) * SPREAD_GAP) / 2));
+    ordered(fan.sort((a, b) => bias(a) - bias(b) || a.arrow - b.arrow)).forEach((run, i) => {
+      const target = (lo + hi) / 2 + (i / (fan.length - 1) - 0.5) * 2 * half;
+      // No run moves further than the margin the router keeps between a path and a shape.
+      const move = Math.max(-SPREAD_REACH, Math.min(SPREAD_REACH, target - run.at));
+      for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += move;
     });
   }
 
