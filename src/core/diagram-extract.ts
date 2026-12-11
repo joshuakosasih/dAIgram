@@ -3,6 +3,7 @@ import { CARDINALITIES } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
+import { linkedElement, norm } from './links.js';
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
 // always comes from its binding, and an element with no record is inferred from its shape.
@@ -34,6 +35,8 @@ export interface ExtractedNode {
   body?: string[];
   /** The canvas element an arrow binds to. */
   element: string;
+  /** Where a click with Ctrl or Cmd goes: a node's id, a frame's name, or the id of another element. */
+  link?: string;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
   /** The id of the free text a label was read from, when the shape has no text of its own: a rename changes this text. */
@@ -163,6 +166,12 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (card?.header) nodeOfElement.set(card.header.id, node.id);
   }
 
+  // A link is read as what it points at, so it can be given back as it was written.
+  for (const node of nodes) {
+    const target = linkedElement(elements.find(e => e.id === node.element)?.link);
+    if (target) node.link = nodes.find(n => n.element === target)?.id ?? frameNames.get(target) ?? target;
+  }
+
   // A message lands on a port, a small shape on its participant's lifeline: the port stands for the participant it is grouped with.
   const byElement = new Map(elements.map(e => [e.id, e]));
   const participants = nodes.filter(node => node.kind === 'participant');
@@ -224,10 +233,13 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   for (const [node, rows] of rowsOfNode) node.body = rows.sort((a, b) => a.y - b.y).map(row => textOf(row).replace(/\s+/g, ' '));
 
   const edges: ExtractedEdge[] = [];
+  // An arrow can end at a group's frame: that end is the group's id.
+  const groupOfZone = new Map(zones.map(zone => [zone.id, intentOf(zone).group!]));
+  const endOf = (shape: string | null | undefined): string | undefined => (shape ? nodeOfElement.get(shape) ?? groupOfZone.get(shape) : undefined);
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
     const [start, end] = arrowEnds(arrow);
-    const [from, to] = [start && nodeOfElement.get(start), end && nodeOfElement.get(end)];
+    const [from, to] = [endOf(start), endOf(end)];
     if (!from || !to) {
       const missing = !start || !end ? `is not attached at its ${!start && !end ? 'start or end' : !start ? 'start' : 'end'}` : 'joins something that is not a node';
       warnings.push(`The arrow ${arrow.id} ${missing}, so it is not an edge`);
@@ -318,9 +330,12 @@ export function toMermaid(diagram: ExtractedDiagram): string {
     for (const id of group.nodes) lines.push(`    ${shape(diagram.nodes.find(node => node.id === id)!)}`);
     lines.push('  end');
   });
+  // An edge can end at a subgraph, which is named by its position.
+  const subgraphs = new Map(diagram.groups.map((group, index) => [group.id, `g${index + 1}`]));
+  const named = (id: string): string | undefined => ids.get(id) ?? subgraphs.get(id);
   for (const edge of diagram.edges) {
     const arrow = edge.both ? '<-->' : edge.style ? '-.->' : '-->';
-    lines.push(`  ${ids.get(edge.from)} ${arrow}${edge.label ? `|${quote(edge.label)}|` : ''} ${ids.get(edge.to)}`);
+    lines.push(`  ${named(edge.from)} ${arrow}${edge.label ? `|${quote(edge.label)}|` : ''} ${named(edge.to)}`);
   }
   return lines.join('\n');
 }
@@ -382,7 +397,6 @@ export interface DiagramDiff {
 }
 
 // A step's number is part of its title in Mermaid text, so it is not part of what is compared.
-export const norm = (text: string | undefined): string => (text ?? '').toLowerCase().replace(/^\d+\.\s+/, '').replace(/\s+/g, ' ').trim();
 const styleOf = (style: string | undefined): string => (style === 'dashed' || style === 'dotted' ? style : 'solid');
 // Mermaid has one broken line, so a definition read from it cannot tell dashed from dotted.
 const sameStyle = (wanted: string | undefined, canvas: string | undefined, loose: boolean): boolean => styleOf(wanted) === styleOf(canvas) || (loose && styleOf(wanted) !== 'solid' && styleOf(canvas) !== 'solid');
@@ -423,8 +437,9 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
   const reversedEdges: DiagramDiff['reversedEdges'] = [];
   const changedEdges: DiagramDiff['changedEdges'] = [];
   for (const wanted of definition.edges ?? []) {
-    const [from, to] = [canvasOf.get(wanted.from), canvasOf.get(wanted.to)];
-    const edge = from && to ? take(from.id, to.id, wanted.label) : undefined;
+    // A group (by its id) can be an end too.
+    const [from, to] = [wanted.from, wanted.to].map(end => canvasOf.get(end)?.id ?? (canvas.groups.some(group => group.id === end) ? end : undefined));
+    const edge = from && to ? take(from, to, wanted.label) : undefined;
     if (edge) {
       if (wanted.label !== undefined && norm(wanted.label) !== norm(edge.label)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'label', defined: wanted.label, canvas: edge.label ?? '' });
       for (const end of ['from', 'to'] as const) {
@@ -438,7 +453,7 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
       if (!sameStyle(wanted.style, edge.style, !!definition.looseStyle)) changedEdges.push({ from: wanted.from, to: wanted.to, what: 'style', defined: styleOf(wanted.style), canvas: styleOf(edge.style) });
       continue;
     }
-    const back = from && to ? take(to.id, from.id, wanted.label) : undefined;
+    const back = from && to ? take(to, from, wanted.label) : undefined;
     if (back) reversedEdges.push({ from: wanted.from, to: wanted.to });
     else missingEdges.push({ from: wanted.from, to: wanted.to, ...(wanted.label ? { label: wanted.label } : {}) });
   }

@@ -260,6 +260,73 @@ try {
     assert.ok((await scene()).some(e => e.id === 'two'), 'nothing was removed');
   });
 
+  await check('on a frame a new arrow can end at a node on another frame, and then belongs to neither', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Left', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Right', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }], frame: 'Left' });
+    await tool('layout_diagram', { nodes: [{ id: 'far', label: 'Far' }, { id: 'near', label: 'Near' }], edges: [{ from: 'far', to: 'near' }], frame: 'Right', idPrefix: 'r-' });
+    const before = JSON.stringify((await scene()).filter(e => e.type === 'frame').map(f => [f.x, f.y, f.width, f.height]));
+    const done = await tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'two', to: 'Near', label: 'link' }] } });
+    assert.ok(done.summary.some(line => line.includes('Connected')));
+    const crossing = (await scene()).filter(e => e.type === 'arrow' && !e.frameId);
+    assert.equal(crossing.length, 1, 'the new arrow is on no frame');
+    assert.equal(JSON.stringify((await scene()).filter(e => e.type === 'frame').map(f => [f.x, f.y, f.width, f.height])), before, 'neither frame grew');
+    const again = await tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'two', to: 'Near', label: 'link' }] } });
+    assert.ok(again.warnings?.some(w => w.includes('already there')), 'saying it twice does not draw it twice');
+    await assert.rejects(tool('update_diagram', { frame: 'Left', add: { nodes: [{ id: 'new', label: 'New' }], edges: [{ from: 'new', to: 'Near' }] } }), /already on this frame/);
+    await assert.rejects(tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'Far', to: 'Near' }] } }), /already on this frame/);
+  });
+
+  await check('the same node id on two frames is told apart by its shape when an arrow is checked for', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Left', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Right', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'api', label: 'Api' }, { id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }], frame: 'Right', idPrefix: 'r-' });
+    await tool('layout_diagram', { nodes: [{ id: 'api', label: 'Api' }], frame: 'Left', idPrefix: 'l-' });
+    const link = { frame: 'Left', add: { edges: [{ from: 'api', to: 'cache' }] } };
+    assert.equal((await tool('update_diagram', link)).warnings, undefined, 'not mistaken for the arrow on the other frame');
+    assert.ok((await tool('update_diagram', link)).warnings?.some(w => w.includes('already there')), 'a repeat is found');
+    assert.equal((await scene()).filter(e => e.type === 'arrow' && !e.frameId).length, 1);
+  });
+
+  await check('on a frame a link can name a node on another frame, as an arrow can', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Left', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Right', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }], frame: 'Left', idPrefix: 'l-' });
+    await tool('layout_diagram', { nodes: [{ id: 'near', label: 'Near' }], frame: 'Right', idPrefix: 'r-' });
+    await tool('update_diagram', { frame: 'Left', change: { nodes: [{ node: 'One', link: 'Near' }] } });
+    assert.equal((await scene()).find(e => e.id === 'l-one').link, '?element=r-near');
+    // A name used on this frame is this frame's, even when another frame has one too.
+    await tool('layout_diagram', { nodes: [{ id: 'db', label: 'Database' }], frame: 'Left', idPrefix: 'l-' });
+    await tool('layout_diagram', { nodes: [{ id: 'db', label: 'Database' }], frame: 'Right', idPrefix: 'r-' });
+    await tool('update_diagram', { frame: 'Left', change: { nodes: [{ node: 'One', link: 'Database' }] } });
+    assert.equal((await scene()).find(e => e.id === 'l-one').link, '?element=l-db');
+  });
+
+  await check('a node gets a link when it is added or changed, a frame is named by its name, and extract reads the link back', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Overview', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }] });
+    const frame = (await scene()).find(e => e.type === 'frame');
+    await tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'Overview' }] }, add: { nodes: [{ id: 'three', label: 'Three', link: 'Two' }], edges: [{ from: 'two', to: 'three' }] } });
+    assert.equal((await scene()).find(e => e.id === 'one').link, `?element=${frame.id}`);
+    assert.equal((await scene()).find(e => e.id === 'three').link, '?element=two');
+    const read = await tool('extract_diagram', {});
+    assert.equal(read.nodes.find(n => n.id === 'one').link, 'Overview');
+    assert.equal(read.nodes.find(n => n.id === 'three').link, 'two');
+    // A frame named like a node's label is the frame; a node's id comes first.
+    await tool('update_diagram', { change: { nodes: [{ node: 'Two', label: 'Overview' }] } });
+    await tool('update_diagram', { change: { nodes: [{ node: 'three', link: 'Overview' }] } });
+    assert.equal((await scene()).find(e => e.id === 'three').link, `?element=${frame.id}`);
+    await tool('update_diagram', { change: { nodes: [{ node: 'three', link: 'one' }] } });
+    assert.equal((await scene()).find(e => e.id === 'three').link, '?element=one');
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'nope' }] } }), /no node, frame or element "nope"/);
+    await tool('update_diagram', { change: { nodes: [{ node: 'One', link: '' }] } });
+    assert.ok(!(await scene()).find(e => e.id === 'one').link, 'an empty link takes it away');
+  });
+
   await check('the open canvas is told to select what was added and changed', async () => {
     await fresh();
     const socket = new WebSocket(`ws://127.0.0.1:${port}`);

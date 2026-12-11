@@ -7,10 +7,11 @@ import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
+import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import type { ColorName, Sized } from './diagram-layout.js';
-import { extractDiagram, norm } from './diagram-extract.js';
+import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { findNode, GROUP_PAD, inside, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
+import { findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds } from './layout-check.js';
@@ -27,7 +28,7 @@ const UpdateArgs = z.object({
     edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(60).optional()
   }).optional(),
   change: z.object({
-    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional() })).max(60).optional(),
+    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), link: z.string().max(80).optional() })).max(60).optional(),
     edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional() })).max(60).optional()
   }).optional(),
   remove: z.object({
@@ -57,7 +58,8 @@ function findEdge(canvas: ExtractedDiagram, from: ExtractedNode, to: ExtractedNo
     : `No arrow from ${named(from)} to ${named(to)} is labelled "${current}"`);
 }
 
-interface End { id: string; fresh: boolean; node?: ExtractedNode }
+// `outside`: the node is on another frame than the one being changed.
+interface End { id: string; fresh: boolean; node?: ExtractedNode; outside?: boolean }
 interface Placed { box: Box; group?: string; sized: Sized }
 
 /**
@@ -71,6 +73,8 @@ export async function updateDiagram(args: unknown) {
   const byElement = new Map(all.map(e => [e.id, e]));
   const inScope = new Set(scope ? all.filter(e => e.id === scope.frame.id || e.frameId === scope.frame.id).map(e => e.id) : all.map(e => e.id));
   const canvas = extractDiagram(all.filter(e => inScope.has(e.id)));
+  const whole = scope ? extractDiagram(all) : canvas;
+  const shapeById = new Map(whole.nodes.map(n => [n.id, n.element]));
   if (canvas.type === 'sequence') throw new Error(SEQUENCE_UNSUPPORTED);
   const summary: string[] = [];
   const warnings: string[] = [];
@@ -101,10 +105,25 @@ export async function updateDiagram(args: unknown) {
   };
   const labelChanges: Array<{ node: ExtractedNode; label: string }> = [];
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
+  const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
+  const targets = linkTargets(all);
+  // An empty link takes it away; nodes added in this request can be linked to.
+  const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
+  // This frame's nodes come first, as for an arrow's ends; those on other frames only when it has none of that name.
+  const targetOf = (ref: string): string => {
+    const here = [...canvas.nodes, ...addedNodes];
+    const id = resolveLink(ref, here, targets) ?? resolveLink(ref, whole.nodes, targets);
+    if (!id) throw new Error(`There is no node, frame or element "${ref}" to link to`);
+    return id;
+  };
   for (const edit of change?.nodes ?? []) {
     const node = live(edit.node);
     if (edit.label !== undefined && edit.label !== node.label) { labelChanges.push({ node, label: edit.label }); summary.push(`Renamed ${named(node)} to "${edit.label}"`); }
     if (edit.color) { colourChanges.push({ node, color: edit.color }); summary.push(`Made ${named(node)} ${edit.color}`); }
+    if (edit.link !== undefined) {
+      linkChanges.push({ node, link: edit.link === '' ? null : linkTo(targetOf(edit.link)) });
+      summary.push(edit.link === '' ? `Took the link off ${named(node)}` : `Linked ${named(node)} to "${edit.link}"`);
+    }
   }
   const edgeChanges: Array<{ edge: ExtractedEdge; label?: string; style?: 'solid' | 'dashed' | 'dotted' }> = [];
   for (const edit of change?.edges ?? []) {
@@ -119,6 +138,7 @@ export async function updateDiagram(args: unknown) {
   const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
   const newIds = new Set(newNodes.map(n => n.id));
+  const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(targetOf(n.link))] as const])));
   // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
   const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newIds.has(e.from)) || (e.toColumn && newIds.has(e.to)));
   const built = new Map<string, Sized>();
@@ -132,7 +152,15 @@ export async function updateDiagram(args: unknown) {
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);
   }
-  const endOf = (ref: string): End => (built.has(ref) ? { id: ref, fresh: true } : { id: live(ref).id, fresh: false, node: live(ref) });
+  // On a frame, a new arrow may also end at a node on another frame; that arrow then belongs to the canvas, not to either frame.
+  const endOf = (ref: string): End => {
+    if (built.has(ref)) return { id: ref, fresh: true };
+    if (scope && !mentions(canvas, ref)) {
+      const node = findNode(whole, ref);
+      return { id: node.id, fresh: false, node, outside: true };
+    }
+    return { id: live(ref).id, fresh: false, node: live(ref) };
+  };
   const labelOf = (end: End): string => (end.node ? named(end.node) : `"${newNodes.find(n => n.id === end.id)?.label ?? end.id}"`);
   // The shape an arrow joins: the node, or the row of a column of a table that is drawn with its columns as shapes.
   const shapeOf = (end: End, column?: string): string => {
@@ -149,14 +177,17 @@ export async function updateDiagram(args: unknown) {
   };
   const newEdges = (add?.edges ?? []).flatMap(edge => {
     const [from, to] = [endOf(edge.from), endOf(edge.to)];
+    const across = !!(from.outside || to.outside);
+    if (across && (from.fresh || to.fresh || (from.outside && to.outside))) throw new Error(`An arrow to a node on another frame must join it to a node that is already on this frame (${labelOf(from)} → ${labelOf(to)})`);
     const [fromShape, toShape] = [shapeOf(from, edge.fromColumn), shapeOf(to, edge.toColumn)];
-    const there = canvas.edges.some(e => !removedArrows.has(e.element) && e.from === from.id && e.to === to.id && norm(e.label) === norm(edge.label) && (e.fromColumn ?? '') === (edge.fromColumn ?? '') && (e.toColumn ?? '') === (edge.toColumn ?? ''));
-    if (!from.fresh && !to.fresh && there) {
+    // Ends are compared by their shapes: the same id can name two nodes on different frames, and `whole` numbers them apart.
+    const there = !from.fresh && !to.fresh && whole.edges.some(e => !removedArrows.has(e.element) && shapeById.get(e.from) === from.node!.element && shapeById.get(e.to) === to.node!.element && norm(e.label) === norm(edge.label) && (e.fromColumn ?? '') === (edge.fromColumn ?? '') && (e.toColumn ?? '') === (edge.toColumn ?? ''));
+    if (there) {
       warnings.push(`The arrow ${labelOf(from)} → ${labelOf(to)} is already there, so it was not added`);
       return [];
     }
     summary.push(`Connected ${labelOf(from)} → ${labelOf(to)}${edge.label ? ` ("${edge.label}")` : ''}`);
-    return [{ ...edge, from, to, fromShape, toShape }];
+    return [{ ...edge, from, to, fromShape, toShape, across }];
   });
 
   // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
@@ -233,6 +264,7 @@ export async function updateDiagram(args: unknown) {
       await updateElementStrict({ id: node.element, strokeColor: stroke } as never);
     } else await updateElementStrict({ id: node.element, strokeColor: stroke, backgroundColor: fill } as never);
   }
+  for (const { node, link } of linkChanges) await updateElementStrict({ id: node.element, link } as never);
   for (const { edge, label, style } of edgeChanges) {
     if (label) await retext(byElement.get(edge.element)!, label);
     if (style) await updateElementStrict({ id: edge.element, strokeStyle: style } as never);
@@ -240,19 +272,25 @@ export async function updateDiagram(args: unknown) {
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.
+  // A frame clips what it holds, so an arrow that leaves it is left out of every frame.
   const elements = [
-    ...[...placed.values()].flatMap(p => p.sized.build(p.box.x, p.box.y)),
+    ...[...placed].flatMap(([id, p]) => {
+      const shapes = p.sized.build(p.box.x, p.box.y);
+      if (newLinks.has(id)) shapes.find(e => e.id === id)!.link = newLinks.get(id);
+      return shapes;
+    }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
     ...newEdges.map(edge => ({
       type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...edgeHeads(edge),
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
-      ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
+      ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
+      ...(scope && !edge.across ? { frameId: scope.frame.id } : {})
     }))
-  ].map(e => prepareElement(scope ? { ...e, frameId: scope.frame.id } : e));
+  ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
   if (arrows.length) await routeArrowsStrict(arrows);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
-  const frameGrew = scope && created.length ? await growFrame(scope, created) : undefined;
+  const frameGrew = scope && created.length ? await growFrame(scope, created.filter(e => e.frameId === scope.frame.id)) : undefined;
 
   const touched = new Set([...created.map(e => e.id), ...[...labelChanges, ...colourChanges].map(c => c.node.element)]);
   await selectElements([...touched]);

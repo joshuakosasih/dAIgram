@@ -170,13 +170,14 @@ export const tools: Tool[] = [
               rows: { type: 'array', maxItems: 60, items: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' }, marker: { type: 'string' } }, required: ['name'] } },
               json: { description: 'For kind json: the value to show' },
               color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] },
-              number: { description: 'For kind step: its number' }
+              number: { description: 'For kind step: its number' },
+              link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id.' }
             },
             required: ['id']
           }
         },
         edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } },
-        groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
+        groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string', description: 'Give it an id to join an edge to the whole group (not to one of its own members)' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
         direction: { type: 'string', enum: ['right', 'down'], description: 'Default down' },
         spacing: { type: 'number', minimum: 20, maximum: 200, description: 'Space between shapes, 20 to 200 (default 60)' },
         idPrefix: { type: 'string', maxLength: 20, description: 'Put in front of every element id' },
@@ -197,21 +198,21 @@ export const tools: Tool[] = [
   },
   {
     name: 'update_diagram',
-    description: 'Change the diagram that is already on the canvas by saying what you want, without choosing any coordinates: add nodes and arrows, rename a node, recolour it, change an arrow\'s label or line, remove nodes or arrows. Nothing that is already there moves. A new node is placed beside the node it connects to, in the direction the diagram flows, in the nearest free spot, and inside the group of the node it connects to (or the group you name); its arrows are routed round the other shapes. Nodes are named by id or by their label. Removal needs an explicit "remove", and what is removed is saved in a snapshot first (restore_snapshot undoes it). The new shapes are selected on the open canvas. Use dryRun to see what it would do. To draw a whole new diagram use layout_diagram; to compare the canvas with a definition use diff_diagram.',
+    description: 'Change the diagram that is already on the canvas by saying what you want, without choosing any coordinates: add nodes and arrows, rename a node, recolour it, change an arrow\'s label or line, remove nodes or arrows. Nothing that is already there moves. A new node is placed beside the node it connects to, in the direction the diagram flows, in the nearest free spot, and inside the group of the node it connects to (or the group you name); its arrows are routed round the other shapes. Nodes are named by id or by their label. Removal needs an explicit "remove", and what is removed is saved in a snapshot first (restore_snapshot undoes it). On a frame, a new arrow may also join a node on the frame to a node on another frame; that arrow is left out of both frames. The new shapes are selected on the open canvas. Use dryRun to see what it would do. To draw a whole new diagram use layout_diagram; to compare the canvas with a definition use diff_diagram.',
     inputSchema: {
       type: 'object',
       properties: {
         add: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {} }, required: ['id'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' } }, required: ['id'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } }
           }
         },
         change: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['node'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id. Empty takes the link away.' } }, required: ['node'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string', description: 'The arrow\'s current label, only to tell apart several arrows between the same two nodes' }, label: { type: 'string', description: 'The new label' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } }
           }
         },

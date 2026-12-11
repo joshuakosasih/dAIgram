@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { CHAR_EM } from './layout-check.js';
+import { linkTo, resolveLink } from './links.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -15,6 +16,8 @@ export interface DiagramNode {
   color?: ColorName;
   /** A step's number, shown before its title. */
   number?: number | string;
+  /** Where Ctrl or Cmd and a click on the node goes: another node of the diagram, or a frame (by name) or an element already on the canvas. */
+  link?: string;
 }
 export const CARDINALITIES = ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] as const;
 export type Cardinality = typeof CARDINALITIES[number];
@@ -232,9 +235,10 @@ function plan(spec: DiagramSpec): Plan {
     warnings.push(`The column "${column}" is not a row of the table "${end}", so the edge joins the table`);
     return undefined;
   };
+  const groupNamed = new Set((spec.groups ?? []).flatMap(group => (group.id && !known.has(group.id) ? [group.id] : [])));
   const edges = (spec.edges ?? []).flatMap((given): DiagramEdge[] => {
-    const missing = [given.from, given.to].find(end => !known.has(end));
-    if (missing) { warnings.push(`An edge from "${given.from}" to "${given.to}" was left out: "${missing}" is not a node`); return []; }
+    const missing = [given.from, given.to].find(end => !known.has(end) && !groupNamed.has(end));
+    if (missing) { warnings.push(`An edge from "${given.from}" to "${given.to}" was left out: "${missing}" is not a node or a group`); return []; }
     const [fromColumn, toColumn] = [columnOf(given.from, given.fromColumn), columnOf(given.to, given.toColumn)];
     const edge: DiagramEdge = { ...given, fromColumn, toColumn };
     // Two columns of one table (a reference to itself) can be joined; the table to itself cannot.
@@ -246,8 +250,8 @@ function plan(spec: DiagramSpec): Plan {
   });
   const rowShapes = edges.some(edge => edge.fromColumn || edge.toColumn);
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
-  // already in use: they get a number added.
-  const taken = new Set(known);
+  // already in use, and the ids groups were given count as in use: they get a number added.
+  const taken = new Set([...known, ...groupNamed]);
   const unique = (id: string): string => {
     let out = id;
     for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;
@@ -258,6 +262,7 @@ function plan(spec: DiagramSpec): Plan {
   for (const node of nodes) if (node.kind === 'table' || node.kind === 'step' || node.kind === 'json') parts.set(node.id, { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) });
   const inGroup = new Set<string>();
   const groups: Plan['groups'] = [];
+  const zoned = new Set<string>();
   (spec.groups ?? []).forEach((group, i) => {
     const members = group.nodes.filter(member => {
       if (!known.has(member)) { warnings.push(`Group "${group.label}" left out "${member}": it is not a node`); return false; }
@@ -266,12 +271,21 @@ function plan(spec: DiagramSpec): Plan {
     });
     if (members.length === 0) { warnings.push(`Group "${group.label}" has no nodes and was left out`); return; }
     members.forEach(member => inGroup.add(member));
-    const zone = unique(group.id ?? `group-${i + 1}`);
+    const zone = group.id !== undefined && groupNamed.has(group.id) && !zoned.has(group.id) ? group.id : unique(group.id ?? `group-${i + 1}`);
+    zoned.add(zone);
     groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
+  });
+  const zoneOf = (end: string): string | undefined => (zoned.has(end) ? end : groups.find(g => g.nodes.includes(end))?.zone);
+  // ELK has no edge between a group and its own members.
+  const joinable = edges.filter(edge => {
+    const empty = [edge.from, edge.to].find(end => groupNamed.has(end) && !zoned.has(end));
+    if (empty !== undefined) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return false; }
+    if ((zoned.has(edge.from) || zoned.has(edge.to)) && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
+    return true;
   });
   const rowIds = rowShapes ? nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : [])) : [];
   const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...rowIds, ...groups.flatMap(g => [g.zone, g.zoneLabel])];
-  return { nodes, edges, groups, parts, rowShapes, warnings, ids };
+  return { nodes, edges: joinable, groups, parts, rowShapes, warnings, ids };
 }
 
 /** The prefix to put in front of every id: the one asked for, or one that makes none of `ids` clash with what is on the canvas. */
@@ -287,31 +301,36 @@ export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>,
 
 // Tables that all point at one table (accounts, with their sessions, tokens and canvases) read best with that table in the
 // middle and the others on both sides, so their arrows come in from both sides, not all along one edge. The sides are balanced
-// by height. Anything else, and any diagram with groups or a direction asked for, keeps the layers.
+// by height. This is looked for in each group, or in the whole diagram when it has none; a diagram with a direction asked for
+// keeps the layers. Returns the side of each such table: 0 and 2 for the sides, 1 for the hub.
 const MIN_SPOKES = 3;
-function starOf(drawn: Plan, requested: DiagramSpec['direction']): { hub: string; side: Map<string, 0 | 2> } | undefined {
-  if (requested || drawn.groups.length || drawn.nodes.some(n => n.kind !== 'table')) return undefined;
-  const links = drawn.edges.filter(e => e.from !== e.to);
-  const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
-  const hub = drawn.nodes.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best)).id;
-  const spokes = drawn.nodes.filter(n => n.id !== hub);
-  if (spokes.length < MIN_SPOKES || !links.every(e => e.from === hub || e.to === hub) || spokes.some(n => degree(n.id) === 0)) return undefined;
-  const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
-  const side = new Map<string, 0 | 2>();
-  const total = { 0: 0, 2: 0 };
-  for (const n of [...spokes].sort((a, b) => rowsOf(b) - rowsOf(a))) {
-    const to = total[0] <= total[2] ? 0 : 2;
-    side.set(n.id, to);
-    total[to] += rowsOf(n);
+function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, 0 | 1 | 2> | undefined {
+  if (requested) return undefined;
+  const sides = new Map<string, 0 | 1 | 2>();
+  for (const scope of drawn.groups.length ? drawn.groups.map(g => g.nodes) : [drawn.nodes.map(n => n.id)]) {
+    const members = drawn.nodes.filter(n => scope.includes(n.id));
+    const links = drawn.edges.filter(e => e.from !== e.to && scope.includes(e.from) && scope.includes(e.to));
+    const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
+    const hub = members.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best));
+    const spokes = members.filter(n => n !== hub);
+    if (members.some(n => n.kind !== 'table') || spokes.length < MIN_SPOKES || !links.every(e => e.from === hub.id || e.to === hub.id) || spokes.some(n => degree(n.id) === 0)) continue;
+    const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
+    const total = { 0: 0, 2: 0 };
+    sides.set(hub.id, 1);
+    for (const n of [...spokes].sort((x, y) => rowsOf(y) - rowsOf(x))) {
+      const to = total[0] <= total[2] ? 0 : 2;
+      sides.set(n.id, to);
+      total[to] += rowsOf(n);
+    }
   }
-  return { hub, side };
+  return sides.size ? sides : undefined;
 }
 
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
-export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set()): Promise<LaidOutDiagram> {
+export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
   const drawn = plan(spec);
   const warnings = [...drawn.warnings];
   const prefix = choosePrefix(drawn.ids, taken, spec.idPrefix, warnings);
@@ -331,27 +350,35 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       id: groupIds[i]!, children: g.nodes.map(toElk),
       layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
     })),
-    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => {
-      const node = toElk(n.id);
-      // The partitions are the layers from left to right: one side, the hub, the other side.
-      return star ? { ...node, layoutOptions: { 'elk.partitioning.partition': String(n.id === star.hub ? 1 : star.side.get(n.id)) } } : node;
-    })
+    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
   const graph = await engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': sideways ? 'RIGHT' : 'DOWN',
-      ...(star ? { 'elk.partitioning.activate': 'true' } : {}),
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       ...spacingOptions,
       'elk.edgeRouting': 'ORTHOGONAL'
     },
     children,
     // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
-    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
+    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
+      // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
+      const [a, b] = [star?.get(e.from), star?.get(e.to)];
+      const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
+      return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
+    })
   });
 
+  const linkOf = new Map<string, string>();
+  const named = drawn.nodes.map(n => ({ id: n.id, label: n.label, element: `${prefix}${n.id}` }));
+  for (const node of drawn.nodes) {
+    if (node.link === undefined) continue;
+    const target = resolveLink(node.link, named, targets);
+    if (target) linkOf.set(`${prefix}${node.id}`, linkTo(target));
+    else warnings.push(`The link of "${node.id}" was left out: "${node.link}" is not a node of this diagram, a frame or an element on the canvas`);
+  }
   const elements: DiagramElement[] = [];
   const shapes: Record<string, string> = {};
   const zones: DiagramElement[] = [];
@@ -368,6 +395,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       return;
     }
     const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
+    if (linkOf.has(node.id)) parts.find(e => e.id === node.id)!.link = linkOf.get(node.id);
     elements.push(...parts);
     shapes[node.id.slice(prefix.length)] = node.id;
   };

@@ -1,4 +1,4 @@
-import { norm } from './diagram-extract.js';
+import { norm } from './links.js';
 import type { ExtractedDiagram, ExtractedNode } from './diagram-extract.js';
 
 // Where a node added to a diagram that is already drawn should go. Nothing that is already there moves: the new node goes
@@ -89,3 +89,6 @@ export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
   if (byLabel.length > 1) throw new Error(`"${ref}" is more than one node: ${list(byLabel)}. Use the id.`);
   throw new Error(`There is no node "${ref}" on the canvas. It has: ${list(canvas.nodes)}${canvas.nodes.length > 12 ? ', …' : ''}`);
 }
+
+/** Whether a node is named by `ref`, by its id or its label (findNode then says which, or that it is more than one). */
+export const mentions = (canvas: ExtractedDiagram, ref: string): boolean => canvas.nodes.some(node => node.id === ref || norm(node.label) === norm(ref));

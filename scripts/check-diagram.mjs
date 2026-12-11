@@ -98,6 +98,45 @@ await check('shapes are sized to their labels, and a card is an outer shape, a h
   assert.match(laid.elements.find(e => e.id === 't-body').text, /PK id\s+uuid/);
 });
 
+await check('an edge can end at a group, and one between a group and its own member is left out', async () => {
+  const laid = await layoutDiagram({
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    groups: [{ id: 'box', label: 'Box', nodes: ['b', 'c'] }, { id: 'none', label: 'None', nodes: ['nope'] }],
+    edges: [{ from: 'a', to: 'box' }, { from: 'box', to: 'b' }, { from: 'a', to: 'none' }]
+  });
+  const arrows = laid.elements.filter(e => e.type === 'arrow');
+  assert.deepEqual(arrows.map(a => [a.startElementId, a.endElementId]), [['a', 'box']]);
+  assert.ok(laid.elements.some(e => e.id === 'box') && laid.warnings.some(w => w.includes('own members')) && laid.warnings.some(w => w.includes('"none" has no nodes')));
+});
+
+await check('a group keeps the id it was given, and an edge to it joins it, whatever else wanted that id', async () => {
+  const laid = await layoutDiagram({
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'card', kind: 'table', rows: [{ name: 'id' }] }],
+    groups: [{ label: 'First', nodes: ['a'] }, { id: 'group-1', label: 'Second', nodes: ['b'] }, { id: 'card-header', label: 'Third', nodes: ['card'] }],
+    edges: [{ from: 'c', to: 'group-1' }, { from: 'a', to: 'group-1' }, { from: 'c', to: 'card-header' }]
+  });
+  const zoneOf = label => laid.elements.find(e => e.type === 'text' && e.text === label).id.replace(/-label$/, '');
+  assert.equal(zoneOf('Second'), 'group-1');
+  assert.equal(zoneOf('Third'), 'card-header');
+  assert.notEqual(zoneOf('First'), 'group-1');
+  assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1'], ['c', 'card-header'], ['c', 'group-1']]);
+});
+
+await check('a node can link to another node of the diagram, a frame or an element on the canvas, and a link to nothing is reported', async () => {
+  const laid = await layoutDiagram({
+    idPrefix: 'p-',
+    nodes: [{ id: 'a', link: 'b' }, { id: 'b', kind: 'table', rows: [{ name: 'id' }], link: 'Overview' }, { id: 'c', link: 'nowhere' },
+      { id: 'd', label: 'Login page', link: 'y' }, { id: 'x', label: 'y' }, { id: 'y', link: 'login PAGE' }]
+  }, new Set(), new Map([['Overview', 'frame-1']]));
+  const linkOf = id => laid.elements.find(e => e.id === id)?.link;
+  assert.equal(linkOf('p-a'), '?element=p-b');
+  assert.equal(linkOf('p-b'), '?element=frame-1');
+  assert.equal(linkOf('p-c'), undefined);
+  assert.equal(linkOf('p-d'), '?element=p-y', 'an id comes before a label');
+  assert.equal(linkOf('p-y'), '?element=p-d', 'a label names a node too');
+  assert.ok(laid.warnings.some(w => w.includes('"nowhere"')));
+});
+
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
   for (const spec of [erd, flow]) {
     const laid = await layoutDiagram(spec);
@@ -195,6 +234,18 @@ try {
     assert.equal((await scene()).length, before);
     const result = await tool('layout_diagram', { nodes: [{ id: 'x' }], edges: [{ from: 'x', to: 'nope' }], idPrefix: 'bad-' });
     assert.ok(result.warnings.some(w => w.includes('nope')));
+  });
+
+  await check('an arrow to a group is read back as an edge to its id, and a diff finds it', async () => {
+    const spec = { nodes: [{ id: 'a' }, { id: 'c' }], groups: [{ id: 'g', label: 'G', nodes: ['a'] }], edges: [{ from: 'c', to: 'g' }] };
+    await fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+    await tool('layout_diagram', spec);
+    const read = await tool('extract_diagram', {});
+    assert.deepEqual(read.edges.map(e => [e.from, e.to]), [['c', 'g']]);
+    assert.equal(read.warnings?.length ?? 0, 0);
+    const diff = await tool('diff_diagram', spec);
+    assert.equal(diff.same, true, JSON.stringify(diff));
+    assert.match((await tool('extract_diagram', { format: 'mermaid' })).mermaid, /\bc -->\s+g1\b/, 'a subgraph is named in the Mermaid arrow');
   });
 } finally {
   child.kill('SIGTERM');
