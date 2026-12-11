@@ -355,9 +355,11 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
   });
 
+  // A node of this diagram by its id, then a frame (by name) or an element on the canvas, then a node by its label.
   const linkOf = (node: DiagramNode): string | undefined => {
     if (node.link === undefined) return undefined;
-    const id = drawn.nodes.some(n => n.id === node.link) ? `${prefix}${node.link}` : targets.get(node.link);
+    const labelled = drawn.nodes.filter(n => (n.label ?? n.id).trim().toLowerCase() === node.link!.trim().toLowerCase());
+    const id = drawn.nodes.some(n => n.id === node.link) ? `${prefix}${node.link}` : targets.get(node.link) ?? (labelled.length === 1 ? `${prefix}${labelled[0]!.id}` : undefined);
     if (!id) warnings.push(`The link of "${node.id}" was left out: "${node.link}" is not a node of this diagram, a frame or an element on the canvas`);
     return id && linkTo(id);
   };

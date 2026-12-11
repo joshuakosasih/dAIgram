@@ -271,6 +271,12 @@ try {
     const read = await tool('extract_diagram', {});
     assert.equal(read.nodes.find(n => n.id === 'one').link, 'Overview');
     assert.equal(read.nodes.find(n => n.id === 'three').link, 'two');
+    // A frame named like a node's label is the frame; a node's id comes first.
+    await tool('update_diagram', { change: { nodes: [{ node: 'Two', label: 'Overview' }] } });
+    await tool('update_diagram', { change: { nodes: [{ node: 'three', link: 'Overview' }] } });
+    assert.equal((await scene()).find(e => e.id === 'three').link, `?element=${frame.id}`);
+    await tool('update_diagram', { change: { nodes: [{ node: 'three', link: 'one' }] } });
+    assert.equal((await scene()).find(e => e.id === 'three').link, '?element=one');
     await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'nope' }] } }), /no node, frame or element "nope"/);
     await tool('update_diagram', { change: { nodes: [{ node: 'One', link: '' }] } });
     assert.ok(!(await scene()).find(e => e.id === 'one').link, 'an empty link takes it away');

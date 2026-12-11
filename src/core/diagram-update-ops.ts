@@ -104,9 +104,10 @@ export async function updateDiagram(args: unknown) {
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
   const targets = linkTargets(all);
-  // A link names a node (by id or label), a frame (by name) or an element (by id); an empty one takes the link away.
+  // A link names a node by its id, else a frame by its name or an element by its id, else a node by its label; an empty one takes the link away.
   const targetOf = (ref: string): string => {
-    const id = canvas.nodes.find(n => n.id === ref || norm(n.label) === norm(ref))?.element ?? targets.get(ref);
+    const labelled = canvas.nodes.filter(n => norm(n.label) === norm(ref));
+    const id = canvas.nodes.find(n => n.id === ref)?.element ?? targets.get(ref) ?? (labelled.length === 1 ? labelled[0]!.element : undefined);
     if (!id) throw new Error(`There is no node, frame or element "${ref}" to link to`);
     return id;
   };

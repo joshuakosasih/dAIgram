@@ -638,6 +638,21 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     })
   }
 
+  // On the window, as a click that follows a link does not give the canvas the focus.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
+      // With something selected Alt+Arrow is Excalidraw's own move along a flowchart.
+      const selecting = Object.keys(excalidrawAPIRef.current?.getAppState().selectedElementIds ?? {}).length > 0
+      if (event.altKey && event.key === 'ArrowLeft' && trail.length > 0 && !typing && !selecting) {
+        event.preventDefault()
+        goBack()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [trail])
+
   const [locationHash, setLocationHash] = useState(() => window.location.hash)
   const openedHashRef = useRef('')
   useEffect(() => {
@@ -1448,14 +1463,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             excalidrawAPIRef.current?.updateScene({ appState: { cursorButton: 'up' }, captureUpdate: CaptureUpdateAction.NEVER })
             startCommentDraft(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
           }}
-          onKeyDownCapture={(event) => {
+          onKeyDownCapture={() => {
             userInteractedRef.current = true
-            const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
-            if (event.altKey && event.key === 'ArrowLeft' && trail.length > 0 && !typing) {
-              event.preventDefault()
-              event.stopPropagation()
-              goBack()
-            }
           }}
           style={{ width: '100%', height: '100%' }}
         >
@@ -1534,7 +1543,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </div>
           )
         })()}
-        {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left)">← Back</button>}
+        {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
         <FrameTabs
           frames={frames}
           activeId={activeFrame}

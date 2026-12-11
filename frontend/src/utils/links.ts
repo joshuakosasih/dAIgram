@@ -5,28 +5,53 @@ export interface Linkable {
   y: number
   width: number
   height: number
+  angle?: number
   isDeleted?: boolean
   link?: string | null
   containerId?: string | null
+  frameId?: string | null
+  groupIds?: readonly string[]
 }
 
 export interface View { scrollX: number; scrollY: number; zoom: number }
 
-// A link names another element as `?element=<id>`, with or without a host (Excalidraw's own links carry one).
+// A link names another element as `?element=<id>`. Only one to this page is followed here: a link Excalidraw copied from
+// another canvas or host is left to open as a link.
 export const linkedId = (link: string | null | undefined): string | undefined => {
-  const found = /[?&]element=([^&#]+)/.exec(link ?? '')
-  return found ? decodeURIComponent(found[1]!) : undefined
+  if (!link) return undefined
+  try {
+    const url = new URL(link, window.location.href)
+    return url.origin === window.location.origin && url.pathname === window.location.pathname ? url.searchParams.get('element') ?? undefined : undefined
+  } catch {
+    return undefined
+  }
 }
 
-// The link under a point: the topmost shape with one, or the shape that holds the label under it.
+const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
+  const [cx, cy] = [e.x + e.width / 2, e.y + e.height / 2]
+  const [sin, cos] = [Math.sin(-(e.angle ?? 0)), Math.cos(-(e.angle ?? 0))]
+  const [dx, dy] = [point.x - cx, point.y - cy]
+  const [px, py] = [dx * cos - dy * sin, dx * sin + dy * cos]
+  const [rx, ry] = [e.width / 2, e.height / 2]
+  if (e.type === 'ellipse') return (px / rx) ** 2 + (py / ry) ** 2 <= 1
+  if (e.type === 'diamond') return Math.abs(px) / rx + Math.abs(py) / ry <= 1
+  return Math.abs(px) <= rx && Math.abs(py) <= ry
+}
+
+// The link of the topmost shape under a point; a label counts as its container and a part of a card as the card (its parts are
+// grouped). A shape without one hides what is beneath it.
 export function linkAt(elements: readonly Linkable[], point: { x: number; y: number }): string | undefined {
   const byId = new Map(elements.map((e) => [e.id, e]))
+  const ofGroup = new Map<string, string>()
+  for (const e of elements) if (e.link && !e.isDeleted) for (const group of e.groupIds ?? []) ofGroup.set(group, e.link)
   for (let i = elements.length - 1; i >= 0; i--) {
     const e = elements[i]!
-    if (e.isDeleted || e.type === 'frame' || e.type === 'arrow') continue
-    if (point.x < e.x || point.x > e.x + e.width || point.y < e.y || point.y > e.y + e.height) continue
-    const link = e.link ?? (e.containerId ? byId.get(e.containerId)?.link : undefined)
-    if (link) return link
+    if (e.isDeleted || e.type === 'frame' || e.type === 'arrow' || !inside(e, point)) continue
+    // A frame clips what it holds: the part outside it is not drawn.
+    const frame = e.frameId ? byId.get(e.frameId) : undefined
+    if (frame && !inside(frame, point)) continue
+    const holder = e.containerId ? byId.get(e.containerId) : undefined
+    return e.link ?? holder?.link ?? (e.groupIds ?? holder?.groupIds ?? []).map((group) => ofGroup.get(group)).find(Boolean) ?? undefined
   }
   return undefined
 }

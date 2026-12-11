@@ -51,8 +51,35 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   const home = await paintedBox(page, [255, 201, 201]);
   await ctrlClick(page, home, 'Control');
   await on(page, 'Alpha');
+  // With something selected Alt+Arrow belongs to Excalidraw's flowchart move.
+  await page.mouse.click(1100, 780);
   await page.keyboard.press('Alt+ArrowLeft');
   await on(page, 'Beta');
   await page.keyboard.press('Alt+ArrowLeft');
   await on(page, 'Alpha');
+});
+
+test('a link to another host is not followed, a shape on top hides the link under it, and a grouped part follows its group', async ({ page, request }) => {
+  const elements = [
+    frame('fa', 'Alpha', 0, 'a0'),
+    { ...base, id: 'away', type: 'rectangle', x: 100, y: 100, width: 200, height: 100, backgroundColor: '#a5d8ff', frameId: 'fa', index: 'a1', link: 'https://other.example/?element=fb' },
+    { ...base, id: 'under', type: 'rectangle', x: 400, y: 100, width: 200, height: 200, backgroundColor: '#ffec99', frameId: 'fa', index: 'a2', link: '?element=fb' },
+    { ...base, id: 'over', type: 'rectangle', x: 450, y: 150, width: 100, height: 100, backgroundColor: '#b2f2bb', frameId: 'fa', index: 'a3' },
+    { ...base, id: 'head', type: 'rectangle', x: 100, y: 300, width: 200, height: 60, backgroundColor: '#d0bfff', frameId: 'fa', index: 'a4', groupIds: ['card'], link: '?element=fb' },
+    { ...base, id: 'row', type: 'rectangle', x: 100, y: 360, width: 200, height: 60, backgroundColor: '#ffc9c9', frameId: 'fa', index: 'a5', groupIds: ['card'] },
+    frame('fb', 'Beta', 1200, 'a6')
+  ];
+  expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect.poll(() => paintedBox(page, [255, 236, 153])).not.toBeNull();
+  const centre = box => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+  const clickWith = async ([x, y]) => { await page.keyboard.down('Control'); await page.mouse.click(x, y); await page.keyboard.up('Control'); };
+
+  await clickWith(centre(await paintedBox(page, [165, 216, 255])));
+  await clickWith(centre(await paintedBox(page, [178, 242, 187])));
+  await page.waitForTimeout(300);
+  await on(page, 'Alpha');
+  await clickWith(centre(await paintedBox(page, [255, 201, 201])));
+  await on(page, 'Beta');
 });
