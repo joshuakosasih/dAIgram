@@ -53,4 +53,25 @@ check('horizontal runs are fanned too', () => {
   assert.deepEqual([absolute(a).at(-1), absolute(b).at(-1)], [[200, 160], [200, 160]]);
 });
 
+check('an arrow whose last run would shrink to nothing or turn round is left as it was', () => {
+  // The run before the last is shared by five arrows, so the last one would be moved 16 px towards the target, more than the 10 px last run.
+  const list = [0, 1, 2, 3, 4].map(i => arrow(`a${i}`, [0, 40 * i], [100, 40 * i], [100, 400], [110, 400]));
+  const before = list.map(a => JSON.stringify(a));
+  spreadParallel(list);
+  list.forEach((a, i) => {
+    const path = absolute(a);
+    assert.deepEqual(path.at(-1), [110, 400]);
+    assert.ok(path.at(-1)[0] - path.at(-2)[0] > 0, 'the last run still points the same way');
+    if (i === 4) assert.equal(JSON.stringify(a), before[i], 'the arrow that would have turned round is not moved');
+  });
+  assert.ok(list.some((a, i) => JSON.stringify(a) !== before[i]), 'the arrows that can be moved are');
+});
+
+check('the arrows of a fan are ordered so that those coming from the left are on the left', () => {
+  const [left, right] = [arrow('left', [0, 0], [100, 0], [100, 200], [150, 200]), arrow('right', [200, 0], [100, 0], [100, 200], [150, 200])];
+  // Both start on y 0, one from each side, and share the run at x 100; the other order would make them cross.
+  spreadParallel([right, left]);
+  assert.ok(absolute(left)[1][0] < absolute(right)[1][0]);
+});
+
 process.exit(failed ? 1 : 0);

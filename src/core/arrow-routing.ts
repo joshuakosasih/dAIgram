@@ -267,8 +267,10 @@ const SPREAD_GAP = 10;
 // A fanned run stays within the margin the router keeps clear of other shapes.
 const SPREAD_REACH = 16;
 const SPREAD_MIN_OVERLAP = 8;
+const SPREAD_MIN_RUN = 6;
 
-interface Run { arrow: number; at: number; lo: number; hi: number; vertical: boolean; from: number }
+// `side` is which way the run's neighbours lie across it (negative: before it, positive: after it), to order a fan without crossings.
+interface Run { arrow: number; at: number; lo: number; hi: number; vertical: boolean; from: number; side: number }
 
 /** Moves apart the middle runs of arrows that lie on one another, for arrows routed in the same call. */
 export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GAP): void {
@@ -277,8 +279,9 @@ export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GA
   paths.forEach((path, arrow) => {
     for (let k = 1; k < path.length - 2; k++) {
       const [a, b] = [path[k]!, path[k + 1]!];
-      if (a[0] === b[0]) runs.push({ arrow, at: a[0], lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]), vertical: true, from: k });
-      else if (a[1] === b[1]) runs.push({ arrow, at: a[1], lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), vertical: false, from: k });
+      const [before, after] = [path[k - 1]!, path[k + 2]!];
+      if (a[0] === b[0]) runs.push({ arrow, at: a[0], lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]), vertical: true, from: k, side: before[0] + after[0] - 2 * a[0] });
+      else if (a[1] === b[1]) runs.push({ arrow, at: a[1], lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), vertical: false, from: k, side: before[1] + after[1] - 2 * a[1] });
     }
   });
 
@@ -297,7 +300,7 @@ export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GA
   for (const group of members.values()) {
     if (group.length < 2) continue;
     const step = Math.min(gap, (2 * SPREAD_REACH) / (group.length - 1));
-    group.sort((a, b) => a.arrow - b.arrow).forEach((run, i) => {
+    group.sort((a, b) => a.side - b.side || a.arrow - b.arrow).forEach((run, i) => {
       const offset = (i - (group.length - 1) / 2) * step;
       for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += offset;
     });
@@ -306,9 +309,20 @@ export function spreadParallel(arrows: readonly ServerElement[], gap = SPREAD_GA
   arrows.forEach((arrow, i) => {
     if (!shift[i]!.some(([dx, dy]) => dx !== 0 || dy !== 0)) return;
     const moved = paths[i]!.map(([x, y], k): Point => [x + shift[i]![k]![0], y + shift[i]![k]![1]]);
+    if (!keepsShape(paths[i]!, moved)) return;
     const [x, y] = moved[0]!;
     const points = moved.map(([px, py]): Point => [px - x, py - y]);
     const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
     Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+  });
+}
+
+// Moving a run shortens or lengthens the runs beside it: the path must keep every run pointing the way it did and long
+// enough to see, or the arrowhead would turn or the path double back on itself.
+function keepsShape(before: readonly Point[], after: readonly Point[]): boolean {
+  return before.slice(1).every((point, k) => {
+    const axis = before[k]![0] === point[0] ? 1 : 0;
+    const [was, now] = [point[axis] - before[k]![axis], after[k + 1]![axis] - after[k]![axis]];
+    return Math.sign(now) === Math.sign(was) && Math.abs(now) >= Math.min(Math.abs(was), SPREAD_MIN_RUN);
   });
 }
