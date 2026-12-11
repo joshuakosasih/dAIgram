@@ -232,9 +232,10 @@ function plan(spec: DiagramSpec): Plan {
     warnings.push(`The column "${column}" is not a row of the table "${end}", so the edge joins the table`);
     return undefined;
   };
+  const groupNamed = new Set((spec.groups ?? []).flatMap(group => (group.id && !known.has(group.id) ? [group.id] : [])));
   const edges = (spec.edges ?? []).flatMap((given): DiagramEdge[] => {
-    const missing = [given.from, given.to].find(end => !known.has(end));
-    if (missing) { warnings.push(`An edge from "${given.from}" to "${given.to}" was left out: "${missing}" is not a node`); return []; }
+    const missing = [given.from, given.to].find(end => !known.has(end) && !groupNamed.has(end));
+    if (missing) { warnings.push(`An edge from "${given.from}" to "${given.to}" was left out: "${missing}" is not a node or a group`); return []; }
     const [fromColumn, toColumn] = [columnOf(given.from, given.fromColumn), columnOf(given.to, given.toColumn)];
     const edge: DiagramEdge = { ...given, fromColumn, toColumn };
     // Two columns of one table (a reference to itself) can be joined; the table to itself cannot.
@@ -269,9 +270,18 @@ function plan(spec: DiagramSpec): Plan {
     const zone = unique(group.id ?? `group-${i + 1}`);
     groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
   });
+  // ELK has no edge between a group and its own members.
+  const zoneOf = (end: string): string | undefined => (groupNamed.has(end) ? end : groups.find(g => g.nodes.includes(end))?.zone);
+  const joinable = edges.filter(edge => {
+    const ends = [edge.from, edge.to].filter(end => groupNamed.has(end));
+    const empty = ends.find(end => !groups.some(g => g.zone === end));
+    if (empty) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return false; }
+    if (ends.length && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
+    return true;
+  });
   const rowIds = rowShapes ? nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : [])) : [];
   const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...rowIds, ...groups.flatMap(g => [g.zone, g.zoneLabel])];
-  return { nodes, edges, groups, parts, rowShapes, warnings, ids };
+  return { nodes, edges: joinable, groups, parts, rowShapes, warnings, ids };
 }
 
 /** The prefix to put in front of every id: the one asked for, or one that makes none of `ids` clash with what is on the canvas. */

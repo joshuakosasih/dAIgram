@@ -176,7 +176,7 @@ export const tools: Tool[] = [
           }
         },
         edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } },
-        groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
+        groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string', description: 'Give it an id to join an edge to the whole group (not to one of its own members)' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
         direction: { type: 'string', enum: ['right', 'down'], description: 'Default down' },
         spacing: { type: 'number', minimum: 20, maximum: 200, description: 'Space between shapes, 20 to 200 (default 60)' },
         idPrefix: { type: 'string', maxLength: 20, description: 'Put in front of every element id' },

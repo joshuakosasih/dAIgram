@@ -98,6 +98,17 @@ await check('shapes are sized to their labels, and a card is an outer shape, a h
   assert.match(laid.elements.find(e => e.id === 't-body').text, /PK id\s+uuid/);
 });
 
+await check('an edge can end at a group, and one between a group and its own member is left out', async () => {
+  const laid = await layoutDiagram({
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    groups: [{ id: 'box', label: 'Box', nodes: ['b', 'c'] }, { id: 'none', label: 'None', nodes: ['nope'] }],
+    edges: [{ from: 'a', to: 'box' }, { from: 'box', to: 'b' }, { from: 'a', to: 'none' }]
+  });
+  const arrows = laid.elements.filter(e => e.type === 'arrow');
+  assert.deepEqual(arrows.map(a => [a.startElementId, a.endElementId]), [['a', 'box']]);
+  assert.ok(laid.elements.some(e => e.id === 'box') && laid.warnings.some(w => w.includes('own members')) && laid.warnings.some(w => w.includes('"none" has no nodes')));
+});
+
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
   for (const spec of [erd, flow]) {
     const laid = await layoutDiagram(spec);
