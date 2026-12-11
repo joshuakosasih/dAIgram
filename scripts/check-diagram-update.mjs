@@ -260,6 +260,24 @@ try {
     assert.ok((await scene()).some(e => e.id === 'two'), 'nothing was removed');
   });
 
+  await check('on a frame a new arrow can end at a node on another frame, and then belongs to neither', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Left', width: 900, height: 500 });
+    await tool('add_frame', { name: 'Right', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }], frame: 'Left' });
+    await tool('layout_diagram', { nodes: [{ id: 'far', label: 'Far' }, { id: 'near', label: 'Near' }], edges: [{ from: 'far', to: 'near' }], frame: 'Right', idPrefix: 'r-' });
+    const before = JSON.stringify((await scene()).filter(e => e.type === 'frame').map(f => [f.x, f.y, f.width, f.height]));
+    const done = await tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'two', to: 'Near', label: 'link' }] } });
+    assert.ok(done.summary.some(line => line.includes('Connected')));
+    const crossing = (await scene()).filter(e => e.type === 'arrow' && !e.frameId);
+    assert.equal(crossing.length, 1, 'the new arrow is on no frame');
+    assert.equal(JSON.stringify((await scene()).filter(e => e.type === 'frame').map(f => [f.x, f.y, f.width, f.height])), before, 'neither frame grew');
+    const again = await tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'two', to: 'Near', label: 'link' }] } });
+    assert.ok(again.warnings?.some(w => w.includes('already there')), 'saying it twice does not draw it twice');
+    await assert.rejects(tool('update_diagram', { frame: 'Left', add: { nodes: [{ id: 'new', label: 'New' }], edges: [{ from: 'new', to: 'Near' }] } }), /already on this frame/);
+    await assert.rejects(tool('update_diagram', { frame: 'Left', add: { edges: [{ from: 'Far', to: 'Near' }] } }), /already on this frame/);
+  });
+
   await check('the open canvas is told to select what was added and changed', async () => {
     await fresh();
     const socket = new WebSocket(`ws://127.0.0.1:${port}`);
