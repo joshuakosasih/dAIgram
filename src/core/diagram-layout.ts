@@ -290,19 +290,19 @@ export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>,
 // by height. Anything else, and any diagram with groups or a direction asked for, keeps the layers.
 const MIN_SPOKES = 3;
 function starOf(drawn: Plan, requested: DiagramSpec['direction']): { hub: string; side: Map<string, 0 | 2> } | undefined {
-  if (requested || drawn.groups.length || drawn.nodes.length <= MIN_SPOKES || drawn.nodes.some(n => n.kind !== 'table')) return undefined;
+  if (requested || drawn.groups.length || drawn.nodes.some(n => n.kind !== 'table')) return undefined;
   const links = drawn.edges.filter(e => e.from !== e.to);
   const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
   const hub = drawn.nodes.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best)).id;
   const spokes = drawn.nodes.filter(n => n.id !== hub);
   if (spokes.length < MIN_SPOKES || !links.every(e => e.from === hub || e.to === hub) || spokes.some(n => degree(n.id) === 0)) return undefined;
-  const height = new Map(spokes.map(n => [n.id, (n.rows?.length ?? 0) + 1]));
+  const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
   const side = new Map<string, 0 | 2>();
   const total = { 0: 0, 2: 0 };
-  for (const n of [...spokes].sort((a, b) => height.get(b.id)! - height.get(a.id)!)) {
+  for (const n of [...spokes].sort((a, b) => rowsOf(b) - rowsOf(a))) {
     const to = total[0] <= total[2] ? 0 : 2;
     side.set(n.id, to);
-    total[to] += height.get(n.id)!;
+    total[to] += rowsOf(n);
   }
   return { hub, side };
 }
@@ -321,7 +321,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const spacing = spec.spacing ?? 60;
   // An arrow's label sits on it, so side-by-side layers need room for the longest one.
   const star = starOf(drawn, spec.direction);
-  const labelRoom = spec.direction === 'right' || star ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
+  const sideways = spec.direction === 'right' || !!star;
+  const labelRoom = sideways ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
   const spacingOptions = { 'elk.spacing.nodeNode': String(spacing), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.ceil(spacing + 30 + labelRoom)) };
   const toElk = (id: string): ElkNode => ({ id: `${prefix}${id}`, width: sized.get(id)!.width, height: sized.get(id)!.height });
   const groupIds = drawn.groups.map(g => `${prefix}${g.zone}`);
@@ -340,7 +341,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
-      'elk.direction': spec.direction === 'right' || star ? 'RIGHT' : 'DOWN',
+      'elk.direction': sideways ? 'RIGHT' : 'DOWN',
       ...(star ? { 'elk.partitioning.activate': 'true' } : {}),
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       ...spacingOptions,

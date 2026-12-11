@@ -268,7 +268,7 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
 // Arrows that end at the same place run side by side over the last stretch. Their shared middle runs are fanned out so each
 // can be told from the others; the first and last runs, which touch the shapes, stay where they are.
 const SPREAD_GAP = 10;
-// A fanned run stays within the margin the router keeps clear of other shapes.
+// The margin the router keeps clear of shapes: runs this close are fanned together, and none is moved further.
 const SPREAD_REACH = 16;
 const SPREAD_MIN_OVERLAP = 8;
 const SPREAD_MIN_RUN = 6;
@@ -292,12 +292,15 @@ function* permutations<T>(items: readonly T[]): Generator<T[]> {
   for (let i = 0; i < items.length; i++) for (const rest of permutations([...items.slice(0, i), ...items.slice(i + 1)])) yield [items[i]!, ...rest];
 }
 
+// Breaks ties between orders with as few crossings, and orders fans too large to search: neighbours mostly on one side of a run.
+const bias = (run: Run): number => run.stubs[0]!.to + run.stubs[1]!.to - 2 * run.at;
+
 // The order with the fewest crossings, the first of them when several tie. A larger fan keeps the order it came in.
 const MAX_FAN_TO_ORDER = 6;
 function ordered(fan: Run[]): Run[] {
   if (fan.length > MAX_FAN_TO_ORDER) return fan;
   let best = fan;
-  let fewest = crossings(fan);
+  let fewest = Infinity;
   for (const order of permutations(fan)) {
     const count = crossings(order);
     if (count < fewest) { best = order; fewest = count; }
@@ -338,11 +341,8 @@ export function spreadParallel(arrows: readonly ServerElement[]): void {
     const [lo, hi] = [Math.min(...fan.map(run => run.at)), Math.max(...fan.map(run => run.at))];
     // Runs that only chain from one to the next, ending up more than the margin apart, are not stacked: leave them be.
     if (fan.length < 2 || hi - lo > SPREAD_REACH) continue;
-    // The runs are laid out evenly, in the order with the fewest crossings, about the middle of where they were: 10 px apart
-    // when they were on one line, and never beyond the margin the router keeps clear.
+    // Evenly about the middle of where they were, SPREAD_GAP apart when there is room.
     const half = Math.max((hi - lo) / 2, Math.min(SPREAD_REACH, ((fan.length - 1) * SPREAD_GAP) / 2));
-    // Neighbours mostly on one side of a run, then the lower arrow, is the order to start from.
-    const bias = (run: Run): number => run.stubs[0]!.to + run.stubs[1]!.to - 2 * run.at;
     ordered(fan.sort((a, b) => bias(a) - bias(b) || a.arrow - b.arrow)).forEach((run, i) => {
       const target = (lo + hi) / 2 + (i / (fan.length - 1) - 0.5) * 2 * half;
       // No run moves further than the margin the router keeps between a path and a shape.

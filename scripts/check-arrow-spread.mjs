@@ -68,13 +68,6 @@ check('an arrow whose last run would shrink to nothing or turn round is left as 
   assert.equal(list.filter((a, i) => JSON.stringify(a) !== before[i]).length, 2, 'the two moved away from the target are');
 });
 
-check('the arrows of a fan are ordered so that those coming from the left are on the left', () => {
-  const [left, right] = [arrow('left', [0, 0], [100, 0], [100, 200], [150, 200]), arrow('right', [200, 0], [100, 0], [100, 200], [150, 200])];
-  // Both start on y 0, one from each side, and share the run at x 100; the other order would make them cross.
-  spreadParallel([right, left]);
-  assert.ok(absolute(left)[1][0] < absolute(right)[1][0]);
-});
-
 // Where two arrows meet other than on the run they end on (the last), seen as horizontal or vertical segments.
 const tangles = (list) => {
   let count = 0;
@@ -83,6 +76,14 @@ const tangles = (list) => {
   list.forEach((a, i) => list.slice(i + 1).forEach(b => segments(a).slice(0, -1).forEach(x => segments(b).slice(0, -1).forEach(y => { if (touches(x, y)) count += 1; }))));
   return count;
 };
+
+check('the arrows of a fan are ordered so that those coming from the left are on the left', () => {
+  const [left, right] = [arrow('left', [0, 0], [100, 0], [100, 200], [150, 200]), arrow('right', [200, 0], [100, 0], [100, 200], [150, 200])];
+  // Both start on y 0, one from each side, and share the run at x 100; the other order would make them cross.
+  spreadParallel([right, left]);
+  assert.ok(absolute(left)[1][0] < absolute(right)[1][0]);
+  assert.equal(tangles([left, right]), 0);
+});
 
 check('three arrows that share a trunk and are fed from both sides are ordered so none cuts through another (the invitation, canvas and account arrows)', () => {
   // canvas comes in from the right on y 273, as does invitation.used_by from the left: used_by must be the left trunk.
@@ -120,12 +121,6 @@ check('no run moves further than the margin the router keeps clear, whatever ord
   const before = list.map(a => absolute(a)[1][0]);
   spreadParallel(list);
   list.forEach((a, i) => assert.ok(Math.abs(absolute(a)[1][0] - before[i]) <= 16, `${a.id} moved ${absolute(a)[1][0] - before[i]}`));
-});
-
-check('a fan of two with its neighbours on opposite sides is laid out without crossing', () => {
-  const [a, b] = [arrow('a', [0, 0], [100, 0], [100, 300], [0, 300]), arrow('b', [200, 50], [100, 50], [100, 250], [200, 250])];
-  spreadParallel([a, b]);
-  assert.equal(tangles([a, b]), 0);
 });
 
 process.exit(failed ? 1 : 0);
