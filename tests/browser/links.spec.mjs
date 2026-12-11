@@ -15,8 +15,8 @@ const scene = () => [
 const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
 const on = (page, name) => expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
 
-async function open(page, request) {
-  expect((await request.post('/api/elements/sync', { data: { elements: scene() } })).ok()).toBeTruthy();
+async function open(page, request, elements = scene()) {
+  expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
@@ -74,21 +74,16 @@ test('a link to another host is not followed, a shape on top hides the link unde
     { ...base, id: 'part', type: 'rectangle', x: 750, y: 150, width: 100, height: 100, backgroundColor: '#99e9f2', frameId: 'fa', index: 'a7' },
     frame('fb', 'Beta', 1200, 'a8')
   ];
-  expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
-  await expect.poll(() => paintedBox(page, [255, 236, 153])).not.toBeNull();
-  const centre = box => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-  const clickWith = async ([x, y]) => { await page.keyboard.down('Control'); await page.mouse.click(x, y); await page.keyboard.up('Control'); };
+  await open(page, request, elements);
 
-  await clickWith(centre(await paintedBox(page, [165, 216, 255])));
-  await clickWith(centre(await paintedBox(page, [178, 242, 187])));
+  await ctrlClick(page, await paintedBox(page, [165, 216, 255]), 'Control');
+  await ctrlClick(page, await paintedBox(page, [178, 242, 187]), 'Control');
   await page.waitForTimeout(300);
   await on(page, 'Alpha');
-  await clickWith(centre(await paintedBox(page, [255, 201, 201])));
+  await ctrlClick(page, await paintedBox(page, [255, 201, 201]), 'Control');
   await on(page, 'Beta');
   await page.getByRole('button', { name: '← Back' }).click();
   await on(page, 'Alpha');
-  await clickWith(centre(await paintedBox(page, [153, 233, 242])));
+  await ctrlClick(page, await paintedBox(page, [153, 233, 242]), 'Control');
   await on(page, 'Beta');
 });

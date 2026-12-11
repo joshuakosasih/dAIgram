@@ -41,9 +41,8 @@ const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
 const holds = (outer: Linkable, e: Linkable): boolean =>
   !outer.angle && e.x >= outer.x && e.y >= outer.y && e.x + e.width <= outer.x + outer.width && e.y + e.height <= outer.y + outer.height
 
-// The link of the topmost shape under a point. A label counts as its container, and a part of a card (its header, its text)
-// as the card: a shape grouped with a linked one, or lying wholly inside one, takes that link. A shape that has none
-// and is not inside a linked one hides what is beneath it.
+// The link of the topmost shape under a point. A label takes its container's, a grouped part its group's, and a shape wholly inside a
+// linked one that one's; an unlinked shape on top hides what is under it.
 export function linkAt(elements: readonly Linkable[], point: { x: number; y: number }): string | undefined {
   const byId = new Map(elements.map((e) => [e.id, e]))
   const ofGroup = new Map<string, string>()

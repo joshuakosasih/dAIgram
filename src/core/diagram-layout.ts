@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { CHAR_EM } from './layout-check.js';
-import { linkTo } from './links.js';
+import { linkTo, resolveLink } from './links.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -355,14 +355,14 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
   });
 
-  // A node of this diagram by its id, then a frame (by name) or an element on the canvas, then a node by its label.
-  const linkOf = (node: DiagramNode): string | undefined => {
-    if (node.link === undefined) return undefined;
-    const labelled = drawn.nodes.filter(n => (n.label ?? n.id).trim().toLowerCase() === node.link!.trim().toLowerCase());
-    const id = drawn.nodes.some(n => n.id === node.link) ? `${prefix}${node.link}` : targets.get(node.link) ?? (labelled.length === 1 ? `${prefix}${labelled[0]!.id}` : undefined);
-    if (!id) warnings.push(`The link of "${node.id}" was left out: "${node.link}" is not a node of this diagram, a frame or an element on the canvas`);
-    return id && linkTo(id);
-  };
+  const linkOf = new Map<string, string>();
+  const named = drawn.nodes.map(n => ({ id: n.id, label: n.label, element: `${prefix}${n.id}` }));
+  for (const node of drawn.nodes) {
+    if (node.link === undefined) continue;
+    const target = resolveLink(node.link, named, targets);
+    if (target) linkOf.set(`${prefix}${node.id}`, linkTo(target));
+    else warnings.push(`The link of "${node.id}" was left out: "${node.link}" is not a node of this diagram, a frame or an element on the canvas`);
+  }
   const elements: DiagramElement[] = [];
   const shapes: Record<string, string> = {};
   const zones: DiagramElement[] = [];
@@ -379,8 +379,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       return;
     }
     const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
-    const link = linkOf(drawn.nodes.find(n => `${prefix}${n.id}` === node.id)!);
-    if (link) parts.find(e => e.id === node.id)!.link = link;
+    if (linkOf.has(node.id)) parts.find(e => e.id === node.id)!.link = linkOf.get(node.id);
     elements.push(...parts);
     shapes[node.id.slice(prefix.length)] = node.id;
   };

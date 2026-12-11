@@ -3,7 +3,8 @@ import { CARDINALITIES } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
-import { linkedElement } from './links.js';
+import { linkedElement, norm } from './links.js';
+export { norm };
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
 // always comes from its binding, and an element with no record is inferred from its shape.
@@ -391,7 +392,6 @@ export interface DiagramDiff {
 }
 
 // A step's number is part of its title in Mermaid text, so it is not part of what is compared.
-export const norm = (text: string | undefined): string => (text ?? '').toLowerCase().replace(/^\d+\.\s+/, '').replace(/\s+/g, ' ').trim();
 const styleOf = (style: string | undefined): string => (style === 'dashed' || style === 'dotted' ? style : 'solid');
 // Mermaid has one broken line, so a definition read from it cannot tell dashed from dotted.
 const sameStyle = (wanted: string | undefined, canvas: string | undefined, loose: boolean): boolean => styleOf(wanted) === styleOf(canvas) || (loose && styleOf(wanted) !== 'solid' && styleOf(canvas) !== 'solid');

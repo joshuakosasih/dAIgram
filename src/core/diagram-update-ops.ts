@@ -7,7 +7,7 @@ import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
-import { linkTargets, linkTo } from './links.js';
+import { linkTargets, linkTo, resolveLink } from './links.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram, norm } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -104,10 +104,10 @@ export async function updateDiagram(args: unknown) {
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
   const targets = linkTargets(all);
-  // A link names a node by its id, else a frame by its name or an element by its id, else a node by its label; an empty one takes the link away.
+  // A link names a node, a frame or an element (see resolveLink); an empty one takes the link away. Nodes added in this request count.
+  const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
   const targetOf = (ref: string): string => {
-    const labelled = canvas.nodes.filter(n => norm(n.label) === norm(ref));
-    const id = canvas.nodes.find(n => n.id === ref)?.element ?? targets.get(ref) ?? (labelled.length === 1 ? labelled[0]!.element : undefined);
+    const id = resolveLink(ref, [...canvas.nodes, ...addedNodes], targets);
     if (!id) throw new Error(`There is no node, frame or element "${ref}" to link to`);
     return id;
   };
@@ -133,7 +133,7 @@ export async function updateDiagram(args: unknown) {
   const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
   const newIds = new Set(newNodes.map(n => n.id));
-  const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(newIds.has(n.link) ? n.link : targetOf(n.link))] as const])));
+  const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(targetOf(n.link))] as const])));
   // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
   const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newIds.has(e.from)) || (e.toColumn && newIds.has(e.to)));
   const built = new Map<string, Sized>();

@@ -540,11 +540,17 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
   }
 
+  // A screen position as a point of the scene; `box` is the canvas container's.
+  const toScene = (clientX: number, clientY: number, box: DOMRect): Point => {
+    const { zoom, scrollX, scrollY } = excalidrawAPIRef.current!.getAppState()
+    return { x: (clientX - box.left) / zoom.value - scrollX, y: (clientY - box.top) / zoom.value - scrollY }
+  }
+
   const startCommentDraft = (clientX: number, clientY: number, box: DOMRect): void => {
     const api = excalidrawAPIRef.current
     if (!api) return
-    const { zoom, scrollX, scrollY } = api.getAppState()
-    const point: Point = { x: (clientX - box.left) / zoom.value - scrollX, y: (clientY - box.top) / zoom.value - scrollY }
+    const { zoom } = api.getAppState()
+    const point = toScene(clientX, clientY, box)
     setOpenCommentId(null)
     setCommentDraft({ point, anchorElementId: elementAt(api.getSceneElements(), point, 8 / zoom.value) })
   }
@@ -623,7 +629,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     const target = id === undefined ? undefined : api?.getSceneElements().find((e) => e.id === id && !e.isDeleted)
     if (!api || !target) return false
     const { scrollX, scrollY, zoom } = api.getAppState()
-    setTrail((views) => [...views.slice(-49), { scrollX, scrollY, zoom: zoom.value }])
+    setTrail((views) => [...views, { scrollX, scrollY, zoom: zoom.value }])
     // Not animated: Back right after a jump would otherwise be undone by the animation still running.
     api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false })
     return true
@@ -1442,9 +1448,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             userInteractedRef.current = true
             const api = excalidrawAPIRef.current
             if (api && event.button === 0 && (event.ctrlKey || event.metaKey)) {
-              const { zoom, scrollX, scrollY } = api.getAppState()
-              const box = event.currentTarget.getBoundingClientRect()
-              const link = linkAt(api.getSceneElements(), { x: (event.clientX - box.left) / zoom.value - scrollX, y: (event.clientY - box.top) / zoom.value - scrollY })
+              const link = linkAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
               if (followLink(link)) {
                 event.preventDefault()
                 event.stopPropagation()
