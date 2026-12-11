@@ -38,8 +38,12 @@ const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
   return Math.abs(px) <= rx && Math.abs(py) <= ry
 }
 
-// The link of the topmost shape under a point; a label counts as its container and a part of a card as the card (its parts are
-// grouped). A shape without one hides what is beneath it.
+const holds = (outer: Linkable, e: Linkable): boolean =>
+  !outer.angle && e.x >= outer.x && e.y >= outer.y && e.x + e.width <= outer.x + outer.width && e.y + e.height <= outer.y + outer.height
+
+// The link of the topmost shape under a point. A label counts as its container, and a part of a card (its header, its text)
+// as the card: a shape grouped with a linked one, or lying wholly inside one, takes that link. A shape that has none
+// and is not inside a linked one hides what is beneath it.
 export function linkAt(elements: readonly Linkable[], point: { x: number; y: number }): string | undefined {
   const byId = new Map(elements.map((e) => [e.id, e]))
   const ofGroup = new Map<string, string>()
@@ -51,7 +55,9 @@ export function linkAt(elements: readonly Linkable[], point: { x: number; y: num
     const frame = e.frameId ? byId.get(e.frameId) : undefined
     if (frame && !inside(frame, point)) continue
     const holder = e.containerId ? byId.get(e.containerId) : undefined
-    return e.link ?? holder?.link ?? (e.groupIds ?? holder?.groupIds ?? []).map((group) => ofGroup.get(group)).find(Boolean) ?? undefined
+    const linked = e.link ?? holder?.link ?? (e.groupIds ?? holder?.groupIds ?? []).map((group) => ofGroup.get(group)).find(Boolean)
+    if (linked) return linked
+    return elements.slice(0, i).reverse().find((o) => !o.isDeleted && o.link && o.type !== 'frame' && o.type !== 'arrow' && o.frameId === e.frameId && holds(o, e))?.link ?? undefined
   }
   return undefined
 }

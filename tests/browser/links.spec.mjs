@@ -52,6 +52,9 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   await ctrlClick(page, home, 'Control');
   await on(page, 'Alpha');
   // With something selected Alt+Arrow belongs to Excalidraw's flowchart move.
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.waitForTimeout(300);
+  await on(page, 'Alpha');
   await page.mouse.click(1100, 780);
   await page.keyboard.press('Alt+ArrowLeft');
   await on(page, 'Beta');
@@ -59,15 +62,17 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   await on(page, 'Alpha');
 });
 
-test('a link to another host is not followed, a shape on top hides the link under it, and a grouped part follows its group', async ({ page, request }) => {
+test('a link to another host is not followed, a shape on top hides the link under it, and a grouped part or a shape inside a linked one follows the link', async ({ page, request }) => {
   const elements = [
     frame('fa', 'Alpha', 0, 'a0'),
     { ...base, id: 'away', type: 'rectangle', x: 100, y: 100, width: 200, height: 100, backgroundColor: '#a5d8ff', frameId: 'fa', index: 'a1', link: 'https://other.example/?element=fb' },
     { ...base, id: 'under', type: 'rectangle', x: 400, y: 100, width: 200, height: 200, backgroundColor: '#ffec99', frameId: 'fa', index: 'a2', link: '?element=fb' },
-    { ...base, id: 'over', type: 'rectangle', x: 450, y: 150, width: 100, height: 100, backgroundColor: '#b2f2bb', frameId: 'fa', index: 'a3' },
+    { ...base, id: 'over', type: 'rectangle', x: 450, y: 250, width: 100, height: 100, backgroundColor: '#b2f2bb', frameId: 'fa', index: 'a3' },
     { ...base, id: 'head', type: 'rectangle', x: 100, y: 300, width: 200, height: 60, backgroundColor: '#d0bfff', frameId: 'fa', index: 'a4', groupIds: ['card'], link: '?element=fb' },
     { ...base, id: 'row', type: 'rectangle', x: 100, y: 360, width: 200, height: 60, backgroundColor: '#ffc9c9', frameId: 'fa', index: 'a5', groupIds: ['card'] },
-    frame('fb', 'Beta', 1200, 'a6')
+    { ...base, id: 'big', type: 'rectangle', x: 700, y: 100, width: 300, height: 300, backgroundColor: '#fcc2d7', frameId: 'fa', index: 'a6', link: '?element=fb' },
+    { ...base, id: 'part', type: 'rectangle', x: 750, y: 150, width: 100, height: 100, backgroundColor: '#99e9f2', frameId: 'fa', index: 'a7' },
+    frame('fb', 'Beta', 1200, 'a8')
   ];
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   await page.goto('/');
@@ -81,5 +86,9 @@ test('a link to another host is not followed, a shape on top hides the link unde
   await page.waitForTimeout(300);
   await on(page, 'Alpha');
   await clickWith(centre(await paintedBox(page, [255, 201, 201])));
+  await on(page, 'Beta');
+  await page.getByRole('button', { name: '← Back' }).click();
+  await on(page, 'Alpha');
+  await clickWith(centre(await paintedBox(page, [153, 233, 242])));
   await on(page, 'Beta');
 });
