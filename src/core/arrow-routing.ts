@@ -335,16 +335,19 @@ export function spreadParallel(arrows: readonly ServerElement[]): void {
     members.get(at)!.push(run);
   });
   for (const fan of members.values()) {
-    if (fan.length < 2) continue;
+    const [lo, hi] = [Math.min(...fan.map(run => run.at)), Math.max(...fan.map(run => run.at))];
+    // Runs that only chain from one to the next, ending up more than the margin apart, are not stacked: leave them be.
+    if (fan.length < 2 || hi - lo > SPREAD_REACH) continue;
     // The runs are laid out evenly, in the order with the fewest crossings, about the middle of where they were: 10 px apart
     // when they were on one line, and never beyond the margin the router keeps clear.
-    const [lo, hi] = [Math.min(...fan.map(run => run.at)), Math.max(...fan.map(run => run.at))];
     const half = Math.max((hi - lo) / 2, Math.min(SPREAD_REACH, ((fan.length - 1) * SPREAD_GAP) / 2));
     // Neighbours mostly on one side of a run, then the lower arrow, is the order to start from.
     const bias = (run: Run): number => run.stubs[0]!.to + run.stubs[1]!.to - 2 * run.at;
     ordered(fan.sort((a, b) => bias(a) - bias(b) || a.arrow - b.arrow)).forEach((run, i) => {
       const target = (lo + hi) / 2 + (i / (fan.length - 1) - 0.5) * 2 * half;
-      for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += target - run.at;
+      // No run moves further than the margin the router keeps between a path and a shape.
+      const move = Math.max(-SPREAD_REACH, Math.min(SPREAD_REACH, target - run.at));
+      for (const point of [run.from, run.from + 1]) shift[run.arrow]![point]![run.vertical ? 0 : 1] += move;
     });
   }
 

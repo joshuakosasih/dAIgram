@@ -107,6 +107,21 @@ check('runs a few px apart are fanned together, so the one routed on the wrong s
   assert.ok(trunk(usedBy) < trunk(createdBy) && trunk(createdBy) < trunk(canvas));
 });
 
+check('runs that only chain from one to the next, ending far apart, are not treated as one fan', () => {
+  // x 0, 16, 32 and 48, each overlapping only the next one: not stacked, so left as they are.
+  const list = [0, 1, 2, 3].map(i => arrow(`c${i}`, [-50, 60 * i], [16 * i, 60 * i], [16 * i, 60 * i + 100], [100, 60 * i + 100]));
+  const before = JSON.stringify(list);
+  spreadParallel(list);
+  assert.equal(JSON.stringify(list), before);
+});
+
+check('no run moves further than the margin the router keeps clear, whatever order it is put in', () => {
+  const list = [[0, 'a'], [8, 'b'], [16, 'c']].map(([x, id], i) => arrow(id, [i % 2 ? 200 : -200, 0], [x, 0], [x, 200], [i % 2 ? -200 : 200, 200]));
+  const before = list.map(a => absolute(a)[1][0]);
+  spreadParallel(list);
+  list.forEach((a, i) => assert.ok(Math.abs(absolute(a)[1][0] - before[i]) <= 16, `${a.id} moved ${absolute(a)[1][0] - before[i]}`));
+});
+
 check('a fan of two with its neighbours on opposite sides is laid out without crossing', () => {
   const [a, b] = [arrow('a', [0, 0], [100, 0], [100, 300], [0, 300]), arrow('b', [200, 50], [100, 50], [100, 250], [200, 250])];
   spreadParallel([a, b]);
