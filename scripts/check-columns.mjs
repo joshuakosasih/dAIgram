@@ -79,6 +79,30 @@ try {
     assert.ok(texts.some(t => attribute(t, 'font-family').startsWith('Cascadia Code')), 'the rows are monospace');
   });
 
+  await check('tables that all point at one table are laid out with it in the middle and the others on both sides', async () => {
+    const hub = { id: 'account', kind: 'table', label: 'account', rows: rows(['id', 'uuid', 'PK'], ['login', 'text']) };
+    const spokes = ['session', 'token', 'canvas', 'invite'].map(id => ({ id, kind: 'table', label: id, rows: rows(['id', 'uuid', 'PK'], ['account_id', 'uuid', 'FK']) }));
+    const star = { nodes: [hub, ...spokes], edges: spokes.map(({ id }) => ({ from: id, to: 'account', fromColumn: 'account_id', toColumn: 'id' })) };
+    const boxes = async () => Object.fromEntries((await scene()).filter(e => e.type === 'rectangle' && e.customData?.intent?.kind === 'table').map(e => [e.id, e]));
+    await clear();
+    const result = await tool('layout_diagram', star);
+    assert.equal(result.issues, undefined);
+    const at = await boxes();
+    const left = spokes.filter(({ id }) => at[id].x + at[id].width <= at.account.x);
+    const right = spokes.filter(({ id }) => at[id].x >= at.account.x + at.account.width);
+    assert.equal(left.length + right.length, 4, 'every other table is on one side of it');
+    assert.ok(left.length >= 1 && right.length >= 1, 'on both sides');
+    assert.ok((await scene()).filter(e => e.type === 'arrow').every(a => a.points.every((p, i, all) => i === 0 || p[0] === all[i - 1][0] || p[1] === all[i - 1][1])), 'every arrow is right-angled');
+    await clear();
+    await tool('layout_diagram', { ...star, direction: 'down' });
+    const down = await boxes();
+    assert.ok(spokes.every(({ id }) => down[id].y + down[id].height <= down.account.y || down[id].y >= down.account.y + down.account.height), 'a direction asked for keeps the layers');
+    await clear();
+    await tool('layout_diagram', { nodes: [...star.nodes, { id: 'extra', kind: 'table', label: 'extra', rows: rows(['id', 'uuid', 'PK']) }], edges: [...star.edges, { from: 'extra', to: 'session' }] });
+    const mixed = await boxes();
+    assert.ok(spokes.every(({ id }) => mixed[id].y + mixed[id].height <= mixed.account.y), 'tables that do not all point at one table keep the layers');
+  });
+
   await check('a diagram with no column edge keeps its tables as before', async () => {
     await clear();
     await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
