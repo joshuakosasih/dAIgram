@@ -28,7 +28,8 @@ check('two arrows sharing a vertical run are moved apart, and their ends and fir
 check('three arrows on one run fan out evenly around it', () => {
   const list = [0, 1, 2].map(i => arrow(`a${i}`, [0, 50 * i], [100, 50 * i], [100, 300], [140, 300]));
   spreadParallel(list);
-  assert.deepEqual(list.map(a => absolute(a)[1][0]), [90, 100, 110]);
+  // The one that turns off the run lowest is on the left, so its stub crosses no trunk of the others.
+  assert.deepEqual(list.map(a => absolute(a)[1][0]), [110, 100, 90]);
 });
 
 check('arrows that only touch, or run on different lines, are left alone', () => {
@@ -57,13 +58,14 @@ check('an arrow whose last run would shrink to nothing or turn round is left as 
   const list = [0, 1, 2, 3, 4].map(i => arrow(`a${i}`, [0, 40 * i], [100, 40 * i], [100, 400], [110, 400]));
   const before = list.map(a => JSON.stringify(a));
   spreadParallel(list);
-  list.forEach((a, i) => {
+  list.forEach(a => {
     const path = absolute(a);
     assert.deepEqual(path.at(-1), [110, 400]);
     assert.ok(path.at(-1)[0] - path.at(-2)[0] > 0, 'the last run still points the same way');
-    if (i === 4) assert.equal(JSON.stringify(a), before[i], 'the arrow that would have turned round is not moved');
   });
-  assert.ok(list.some((a, i) => JSON.stringify(a) !== before[i]), 'the arrows that can be moved are');
+  // The middle one does not move, and the two that would be moved towards the target, 8 and 16 px, would leave less than 6 px.
+  assert.equal(list.filter((a, i) => JSON.stringify(a) === before[i]).length, 3);
+  assert.equal(list.filter((a, i) => JSON.stringify(a) !== before[i]).length, 2, 'the two moved away from the target are');
 });
 
 check('the arrows of a fan are ordered so that those coming from the left are on the left', () => {
@@ -71,6 +73,44 @@ check('the arrows of a fan are ordered so that those coming from the left are on
   // Both start on y 0, one from each side, and share the run at x 100; the other order would make them cross.
   spreadParallel([right, left]);
   assert.ok(absolute(left)[1][0] < absolute(right)[1][0]);
+});
+
+// Where two arrows meet other than on the run they end on (the last), seen as horizontal or vertical segments.
+const tangles = (list) => {
+  let count = 0;
+  const segments = a => absolute(a).slice(0, -1).map((p, k) => [p, absolute(a)[k + 1]]);
+  const touches = ([p, q], [r, s]) => Math.max(Math.min(p[0], q[0]), Math.min(r[0], s[0])) <= Math.min(Math.max(p[0], q[0]), Math.max(r[0], s[0])) && Math.max(Math.min(p[1], q[1]), Math.min(r[1], s[1])) <= Math.min(Math.max(p[1], q[1]), Math.max(r[1], s[1]));
+  list.forEach((a, i) => list.slice(i + 1).forEach(b => segments(a).slice(0, -1).forEach(x => segments(b).slice(0, -1).forEach(y => { if (touches(x, y)) count += 1; }))));
+  return count;
+};
+
+check('three arrows that share a trunk and are fed from both sides are ordered so none cuts through another (the invitation, canvas and account arrows)', () => {
+  // canvas comes in from the right on y 273, as does invitation.used_by from the left: used_by must be the left trunk.
+  const canvas = arrow('canvas', [1043, 273], [1024, 273], [1024, 471], [966, 471]);
+  const createdBy = arrow('created_by', [999, 171], [1024, 171], [1024, 471], [966, 471]);
+  const usedBy = arrow('used_by', [999, 273], [1024, 273], [1024, 471], [966, 471]);
+  spreadParallel([canvas, createdBy, usedBy]);
+  assert.equal(tangles([canvas, createdBy, usedBy]), 0);
+  const trunk = a => absolute(a)[1][0];
+  assert.ok(trunk(usedBy) < trunk(createdBy) && trunk(createdBy) < trunk(canvas));
+  assert.deepEqual([canvas, createdBy, usedBy].map(a => absolute(a).at(-1)), [[966, 471], [966, 471], [966, 471]]);
+});
+
+check('runs a few px apart are fanned together, so the one routed on the wrong side is put on the right (as the arrows really came out of the router)', () => {
+  // canvas.owner_id was routed 16 px left of the two invitation arrows, so its first run cut through both of theirs.
+  const canvas = arrow('canvas', [1043, 273], [1013, 273], [1013, 471], [966, 471]);
+  const createdBy = arrow('created_by', [999, 171], [1029, 171], [1029, 471], [966, 471]);
+  const usedBy = arrow('used_by', [999, 273], [1029, 273], [1029, 471], [966, 471]);
+  spreadParallel([canvas, createdBy, usedBy]);
+  assert.equal(tangles([canvas, createdBy, usedBy]), 0);
+  const trunk = a => absolute(a)[1][0];
+  assert.ok(trunk(usedBy) < trunk(createdBy) && trunk(createdBy) < trunk(canvas));
+});
+
+check('a fan of two with its neighbours on opposite sides is laid out without crossing', () => {
+  const [a, b] = [arrow('a', [0, 0], [100, 0], [100, 300], [0, 300]), arrow('b', [200, 50], [100, 50], [100, 250], [200, 250])];
+  spreadParallel([a, b]);
+  assert.equal(tangles([a, b]), 0);
 });
 
 process.exit(failed ? 1 : 0);
