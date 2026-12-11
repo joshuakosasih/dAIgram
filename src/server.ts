@@ -479,14 +479,14 @@ app.post('/api/elements', (req: Request, res: Response) => {
 
     // Prioritize passed ID (for MCP sync), otherwise generate new ID
     const id = params.id || generateId();
-    const element: ServerElement = {
+    const element = withLabelFont({
       id,
       ...params,
       fontFamily: normalizeFontFamily(params.fontFamily),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       version: 1
-    };
+    });
 
     // Resolve arrow bindings against existing elements
     if (element.type === 'arrow' || element.type === 'line') {
@@ -538,13 +538,13 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       });
     }
 
-    const updatedElement: ServerElement = {
+    const updatedElement = withLabelFont({
       ...existingElement,
       ...updates,
       fontFamily: updates.fontFamily !== undefined ? normalizeFontFamily(updates.fontFamily) : existingElement.fontFamily,
       updatedAt: new Date().toISOString(),
       version: (existingElement.version || 0) + 1
-    };
+    });
 
     // Keep Excalidraw text source in sync when clients update text via REST.
     // If originalText lags behind text, rendered wrapping/position can drift.
@@ -823,6 +823,19 @@ function computeEdgePoint(
   }
 }
 
+// A label does not inherit its shape's font (it renders at the default size and family), so it carries a copy.
+function withLabelFont(element: ServerElement): ServerElement {
+  if (!element.label) return element;
+  return {
+    ...element,
+    label: {
+      ...element.label,
+      ...(element.fontSize === undefined ? {} : { fontSize: element.fontSize }),
+      ...(element.fontFamily === undefined ? {} : { fontFamily: element.fontFamily })
+    }
+  };
+}
+
 // Helper: resolve arrow bindings in a batch
 function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], includeExisting = true): void {
   const elementMap = new Map<string, ServerElement>();
@@ -936,14 +949,14 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
       const params = CreateElementSchema.parse(elementData);
       // Prioritize passed ID (for MCP sync), otherwise generate new ID
       const id = params.id || generateId();
-      const element: ServerElement = {
+      const element = withLabelFont({
         id,
         ...params,
         fontFamily: normalizeFontFamily(params.fontFamily),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         version: 1
-      };
+      });
 
       createdElements.push(element);
     });
