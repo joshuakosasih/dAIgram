@@ -32,7 +32,7 @@ import { isMainModule } from './core/entry.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
 import { createMcpRouter } from './core/mcp-http.js';
-import { routeArrowAround } from './core/arrow-routing.js';
+import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
@@ -848,6 +848,7 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
     });
   }
 
+  const routed: ServerElement[] = [];
   for (const el of batchElements) {
     if (el.type !== 'arrow' && el.type !== 'line') continue;
     const startRef = (el as any).start as { id: string } | undefined;
@@ -859,7 +860,7 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
     const endEl = endRef ? elementMap.get(endRef.id) : undefined;
 
     // An elbow arrow between two shapes runs at right angles round whatever else is in the way.
-    if ((el as any).elbowed === true && startEl && endEl && routeArrowAround(el, startEl, endEl, elementMap.values())) continue;
+    if ((el as any).elbowed === true && startEl && endEl && routeArrowAround(el, startEl, endEl, elementMap.values())) { routed.push(el); continue; }
 
     // Calculate arrow path from edge to edge
     const startCenter = startEl
@@ -903,6 +904,7 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
     // Excalidraw's frontend `convertToExcalidrawElements` method looks for these exact properties
     // to calculate mathematically sound `startBinding`, `endBinding`, `focus`, `gap`, and `boundElements`.
   }
+  spreadParallel(routed);
 }
 
 // After a shape's geometry changes, recompute every arrow bound to it so the
@@ -1032,6 +1034,7 @@ app.post('/api/elements/route', (req: Request, res: Response) => {
         routed.push(arrow);
       }
     }
+    spreadParallel(routed);
   });
   for (const arrow of routed) broadcast(canvas, { type: 'element_updated', element: arrow } as ElementUpdatedMessage);
   res.json({ success: true, routed: routed.map(a => a.id), skipped });
