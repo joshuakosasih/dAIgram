@@ -170,7 +170,8 @@ export const tools: Tool[] = [
               rows: { type: 'array', maxItems: 60, items: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' }, marker: { type: 'string' } }, required: ['name'] } },
               json: { description: 'For kind json: the value to show' },
               color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] },
-              number: { description: 'For kind step: its number' }
+              number: { description: 'For kind step: its number' },
+              link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id.' }
             },
             required: ['id']
           }
@@ -204,14 +205,14 @@ export const tools: Tool[] = [
         add: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {} }, required: ['id'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' } }, required: ['id'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } }
           }
         },
         change: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['node'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id. Empty takes the link away.' } }, required: ['node'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string', description: 'The arrow\'s current label, only to tell apart several arrows between the same two nodes' }, label: { type: 'string', description: 'The new label' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } }
           }
         },

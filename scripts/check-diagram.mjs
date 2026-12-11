@@ -120,6 +120,20 @@ await check('a group keeps the id it was given, and an edge to it joins it, what
   assert.equal(zoneOf('Third'), 'card-header');
   assert.notEqual(zoneOf('First'), 'group-1');
   assert.deepEqual(laid.elements.filter(e => e.type === 'arrow').map(a => [a.startElementId, a.endElementId]).sort(), [['a', 'group-1'], ['c', 'card-header'], ['c', 'group-1']]);
+
+await check('a node can link to another node of the diagram, a frame or an element on the canvas, and a link to nothing is reported', async () => {
+  const laid = await layoutDiagram({
+    idPrefix: 'p-',
+    nodes: [{ id: 'a', link: 'b' }, { id: 'b', kind: 'table', rows: [{ name: 'id' }], link: 'Overview' }, { id: 'c', link: 'nowhere' },
+      { id: 'd', label: 'Login page', link: 'y' }, { id: 'x', label: 'y' }, { id: 'y', link: 'login PAGE' }]
+  }, new Set(), new Map([['Overview', 'frame-1']]));
+  const linkOf = id => laid.elements.find(e => e.id === id)?.link;
+  assert.equal(linkOf('p-a'), '?element=p-b');
+  assert.equal(linkOf('p-b'), '?element=frame-1');
+  assert.equal(linkOf('p-c'), undefined);
+  assert.equal(linkOf('p-d'), '?element=p-y', 'an id comes before a label');
+  assert.equal(linkOf('p-y'), '?element=p-d', 'a label names a node too');
+  assert.ok(laid.warnings.some(w => w.includes('"nowhere"')));
 });
 
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {

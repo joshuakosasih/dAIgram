@@ -3,6 +3,8 @@ import { CARDINALITIES } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
+import { linkedElement, norm } from './links.js';
+export { norm };
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
 // always comes from its binding, and an element with no record is inferred from its shape.
@@ -34,6 +36,8 @@ export interface ExtractedNode {
   body?: string[];
   /** The canvas element an arrow binds to. */
   element: string;
+  /** Where a click with Ctrl or Cmd goes: a node's id, a frame's name, or the id of another element. */
+  link?: string;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
   /** The id of the free text a label was read from, when the shape has no text of its own: a rename changes this text. */
@@ -161,6 +165,12 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     nodes.push(node);
     nodeOfElement.set(element.id, node.id);
     if (card?.header) nodeOfElement.set(card.header.id, node.id);
+  }
+
+  // A link is read as what it points at, so it can be given back as it was written.
+  for (const node of nodes) {
+    const target = linkedElement(elements.find(e => e.id === node.element)?.link);
+    if (target) node.link = nodes.find(n => n.element === target)?.id ?? frameNames.get(target) ?? target;
   }
 
   // A message lands on a port, a small shape on its participant's lifeline: the port stands for the participant it is grouped with.
@@ -388,7 +398,6 @@ export interface DiagramDiff {
 }
 
 // A step's number is part of its title in Mermaid text, so it is not part of what is compared.
-export const norm = (text: string | undefined): string => (text ?? '').toLowerCase().replace(/^\d+\.\s+/, '').replace(/\s+/g, ' ').trim();
 const styleOf = (style: string | undefined): string => (style === 'dashed' || style === 'dotted' ? style : 'solid');
 // Mermaid has one broken line, so a definition read from it cannot tell dashed from dotted.
 const sameStyle = (wanted: string | undefined, canvas: string | undefined, loose: boolean): boolean => styleOf(wanted) === styleOf(canvas) || (loose && styleOf(wanted) !== 'solid' && styleOf(canvas) !== 'solid');

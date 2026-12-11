@@ -9,6 +9,7 @@ import { parseFlowchart } from './mermaid-flowchart.js';
 import { isEr, parseEr } from './mermaid-er.js';
 import { isSequence, parseSequence } from './mermaid-sequence.js';
 import { frameScope, growFrame, intoFrame } from './frame-ops.js';
+import { linkTargets } from './links.js';
 import { prepareElement } from './normalize.js';
 
 const COLORS = z.enum(['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray']);
@@ -35,7 +36,8 @@ export const DiagramArgs = z.object({
     rows: z.array(z.object({ name: z.string().max(MAX_ROW_NAME), value: z.string().max(MAX_ROW_VALUE).optional(), marker: z.string().max(MAX_MARKER).optional() })).max(MAX_ROWS).optional(),
     json: z.unknown().optional(),
     color: COLORS.optional(),
-    number: z.union([z.number(), z.string().max(10)]).optional()
+    number: z.union([z.number(), z.string().max(10)]).optional(),
+    link: z.string().max(80).optional()
   })).min(1).max(MAX_NODES),
   edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(MAX_EDGES).optional(),
   groups: z.array(z.object({ id: NAME.optional(), label: z.string().max(80), nodes: z.array(z.string().max(60)).min(1).max(100), color: COLORS.optional() })).max(20).optional(),
@@ -53,7 +55,7 @@ export async function drawDiagram(args: unknown) {
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
   const taken = new Set(existing.map(e => e.id));
-  const laid = type === 'sequence' ? layoutSequence(spec, taken) : await layoutDiagram(spec, taken);
+  const laid = type === 'sequence' ? layoutSequence(spec, taken) : await layoutDiagram(spec, taken, linkTargets(existing));
   const right = existing.length ? Math.max(...existing.map(e => e.x + (e.width ?? 0))) + 120 : 0;
   const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
   // An arrow joined to shapes has its position worked out from its ends; any other element is moved.

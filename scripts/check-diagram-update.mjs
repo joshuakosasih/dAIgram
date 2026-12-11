@@ -288,6 +288,27 @@ try {
     assert.equal((await tool('update_diagram', link)).warnings, undefined, 'not mistaken for the arrow on the other frame');
     assert.ok((await tool('update_diagram', link)).warnings?.some(w => w.includes('already there')), 'a repeat is found');
     assert.equal((await scene()).filter(e => e.type === 'arrow' && !e.frameId).length, 1);
+
+  await check('a node gets a link when it is added or changed, a frame is named by its name, and extract reads the link back', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Overview', width: 900, height: 500 });
+    await tool('layout_diagram', { nodes: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }], edges: [{ from: 'one', to: 'two' }] });
+    const frame = (await scene()).find(e => e.type === 'frame');
+    await tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'Overview' }] }, add: { nodes: [{ id: 'three', label: 'Three', link: 'Two' }], edges: [{ from: 'two', to: 'three' }] } });
+    assert.equal((await scene()).find(e => e.id === 'one').link, `?element=${frame.id}`);
+    assert.equal((await scene()).find(e => e.id === 'three').link, '?element=two');
+    const read = await tool('extract_diagram', {});
+    assert.equal(read.nodes.find(n => n.id === 'one').link, 'Overview');
+    assert.equal(read.nodes.find(n => n.id === 'three').link, 'two');
+    // A frame named like a node's label is the frame; a node's id comes first.
+    await tool('update_diagram', { change: { nodes: [{ node: 'Two', label: 'Overview' }] } });
+    await tool('update_diagram', { change: { nodes: [{ node: 'three', link: 'Overview' }] } });
+    assert.equal((await scene()).find(e => e.id === 'three').link, `?element=${frame.id}`);
+    await tool('update_diagram', { change: { nodes: [{ node: 'three', link: 'one' }] } });
+    assert.equal((await scene()).find(e => e.id === 'three').link, '?element=one');
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'nope' }] } }), /no node, frame or element "nope"/);
+    await tool('update_diagram', { change: { nodes: [{ node: 'One', link: '' }] } });
+    assert.ok(!(await scene()).find(e => e.id === 'one').link, 'an empty link takes it away');
   });
 
   await check('the open canvas is told to select what was added and changed', async () => {
