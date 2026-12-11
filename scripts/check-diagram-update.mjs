@@ -298,6 +298,11 @@ try {
     await tool('layout_diagram', { nodes: [{ id: 'near', label: 'Near' }], frame: 'Right', idPrefix: 'r-' });
     await tool('update_diagram', { frame: 'Left', change: { nodes: [{ node: 'One', link: 'Near' }] } });
     assert.equal((await scene()).find(e => e.id === 'l-one').link, '?element=r-near');
+    // A name used on this frame is this frame's, even when another frame has one too.
+    await tool('layout_diagram', { nodes: [{ id: 'db', label: 'Database' }], frame: 'Left', idPrefix: 'l-' });
+    await tool('layout_diagram', { nodes: [{ id: 'db', label: 'Database' }], frame: 'Right', idPrefix: 'r-' });
+    await tool('update_diagram', { frame: 'Left', change: { nodes: [{ node: 'One', link: 'Database' }] } });
+    assert.equal((await scene()).find(e => e.id === 'l-one').link, '?element=l-db');
   });
 
   await check('a node gets a link when it is added or changed, a frame is named by its name, and extract reads the link back', async () => {

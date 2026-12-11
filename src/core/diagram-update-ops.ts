@@ -109,8 +109,11 @@ export async function updateDiagram(args: unknown) {
   const targets = linkTargets(all);
   // A link names a node, a frame or an element (see resolveLink); an empty one takes the link away. Nodes added in this request count.
   const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
+  // This frame's nodes come first, as for an arrow's ends; those on other frames only when it has none of that name.
   const targetOf = (ref: string): string => {
-    const id = resolveLink(ref, [...canvas.nodes, ...whole.nodes.filter(n => !canvas.nodes.some(c => c.element === n.element)), ...addedNodes], targets);
+    const here = [...canvas.nodes, ...addedNodes];
+    const elsewhere = whole.nodes.filter(n => !canvas.nodes.some(c => c.element === n.element));
+    const id = resolveLink(ref, here, targets) ?? resolveLink(ref, [...here, ...elsewhere], targets);
     if (!id) throw new Error(`There is no node, frame or element "${ref}" to link to`);
     return id;
   };
