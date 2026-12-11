@@ -297,24 +297,29 @@ export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>,
 
 // Tables that all point at one table (accounts, with their sessions, tokens and canvases) read best with that table in the
 // middle and the others on both sides, so their arrows come in from both sides, not all along one edge. The sides are balanced
-// by height. Anything else, and any diagram with groups or a direction asked for, keeps the layers.
+// by height. This is looked for in each group, or in the whole diagram when it has none; a diagram with a direction asked for
+// keeps the layers. Returns the side of each such table: 0 and 2 for the sides, 1 for the hub.
 const MIN_SPOKES = 3;
-function starOf(drawn: Plan, requested: DiagramSpec['direction']): { hub: string; side: Map<string, 0 | 2> } | undefined {
-  if (requested || drawn.groups.length || drawn.nodes.some(n => n.kind !== 'table')) return undefined;
-  const links = drawn.edges.filter(e => e.from !== e.to);
-  const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
-  const hub = drawn.nodes.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best)).id;
-  const spokes = drawn.nodes.filter(n => n.id !== hub);
-  if (spokes.length < MIN_SPOKES || !links.every(e => e.from === hub || e.to === hub) || spokes.some(n => degree(n.id) === 0)) return undefined;
-  const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
-  const side = new Map<string, 0 | 2>();
-  const total = { 0: 0, 2: 0 };
-  for (const n of [...spokes].sort((a, b) => rowsOf(b) - rowsOf(a))) {
-    const to = total[0] <= total[2] ? 0 : 2;
-    side.set(n.id, to);
-    total[to] += rowsOf(n);
+function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, number> | undefined {
+  if (requested) return undefined;
+  const sides = new Map<string, number>();
+  for (const scope of drawn.groups.length ? drawn.groups.map(g => g.nodes) : [drawn.nodes.map(n => n.id)]) {
+    const members = drawn.nodes.filter(n => scope.includes(n.id));
+    const links = drawn.edges.filter(e => e.from !== e.to && scope.includes(e.from) && scope.includes(e.to));
+    const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
+    const hub = members.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best), members[0]!);
+    const spokes = members.filter(n => n !== hub);
+    if (members.some(n => n.kind !== 'table') || spokes.length < MIN_SPOKES || !links.every(e => e.from === hub.id || e.to === hub.id) || spokes.some(n => degree(n.id) === 0)) continue;
+    const rowsOf = (n: DiagramNode): number => (n.rows?.length ?? 0) + 1;
+    const total = { 0: 0, 2: 0 };
+    sides.set(hub.id, 1);
+    for (const n of [...spokes].sort((x, y) => rowsOf(y) - rowsOf(x))) {
+      const to = total[0] <= total[2] ? 0 : 2;
+      sides.set(n.id, to);
+      total[to] += rowsOf(n);
+    }
   }
-  return { hub, side };
+  return sides.size ? sides : undefined;
 }
 
 /**
@@ -341,25 +346,25 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       id: groupIds[i]!, children: g.nodes.map(toElk),
       layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
     })),
-    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => {
-      const node = toElk(n.id);
-      // The partitions are the layers from left to right: one side, the hub, the other side.
-      return star ? { ...node, layoutOptions: { 'elk.partitioning.partition': String(n.id === star.hub ? 1 : star.side.get(n.id)) } } : node;
-    })
+    ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
   const graph = await engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': sideways ? 'RIGHT' : 'DOWN',
-      ...(star ? { 'elk.partitioning.activate': 'true' } : {}),
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       ...spacingOptions,
       'elk.edgeRouting': 'ORTHOGONAL'
     },
     children,
     // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
-    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => ({ id: `e${i}`, sources: [`${prefix}${e.from}`], targets: [`${prefix}${e.to}`] }))
+    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
+      // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
+      const [a, b] = [star?.get(e.from), star?.get(e.to)];
+      const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
+      return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
+    })
   });
 
   const elements: DiagramElement[] = [];

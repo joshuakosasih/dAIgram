@@ -103,6 +103,24 @@ try {
     assert.ok(spokes.every(({ id }) => mixed[id].y + mixed[id].height <= mixed.account.y), 'tables that do not all point at one table keep the layers');
   });
 
+  await check('a group of tables that all point at one table has it in the middle, with an arrow to another group still drawn', async () => {
+    const table = id => ({ id, kind: 'table', label: id, rows: rows(['id', 'uuid', 'PK'], ['account_id', 'uuid', 'FK']) });
+    const spokes = ['session', 'token', 'canvas', 'invite'];
+    await clear();
+    const result = await tool('layout_diagram', {
+      nodes: [...['account', ...spokes].map(table), { id: 'meta', kind: 'table', label: 'meta', rows: rows(['name']) }],
+      edges: [...spokes.slice(0, 3).map(from => ({ from, to: 'account', fromColumn: 'account_id', toColumn: 'id' })), { from: 'account', to: 'invite', fromColumn: 'id', toColumn: 'account_id' }, { from: 'canvas', to: 'files' }],
+      groups: [{ label: 'Postgres', nodes: ['account', ...spokes] }, { id: 'files', label: 'Files', nodes: ['meta'] }]
+    });
+    assert.equal(result.issues, undefined);
+    const at = Object.fromEntries((await scene()).filter(e => e.type === 'rectangle' && e.customData?.intent?.kind === 'table').map(e => [e.id, e]));
+    const left = spokes.filter(id => at[id].x + at[id].width <= at.account.x);
+    const right = spokes.filter(id => at[id].x >= at.account.x + at.account.width);
+    assert.equal(left.length + right.length, 4, 'every other table is on one side of it');
+    assert.ok(left.length >= 1 && right.length >= 1, 'on both sides');
+    assert.equal((await scene()).filter(e => e.type === 'arrow').length, 5);
+  });
+
   await check('a diagram with no column edge keeps its tables as before', async () => {
     await clear();
     await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
