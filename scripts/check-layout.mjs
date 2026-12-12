@@ -43,6 +43,13 @@ await check('the text of a diamond or an ellipse has about half or 0.7 of its bo
   assert.deepEqual(checkLayout([box('d', 0, 0, 209, 100, { type: 'diamond', label: { text: 'Allowed?' }, fontSize: 16 })]).issues, [], 'a short label fits a diamond');
 });
 
+await check('a label the browser measured, wrapped on several lines, in a diamond or an ellipse is trusted', () => {
+  const measured = (shape, text, w, h) => [{ ...shape, boundElements: [{ id: 't', type: 'text' }] }, { id: 't', type: 'text', x: 10, y: 10, width: w, height: h, containerId: shape.id, text, fontSize: 16 }];
+  const diamond = box('d', 0, 0, 326, 203, { type: 'diamond' });
+  assert.deepEqual(checkLayout(measured(diamond, 'Is the creation allowed for this trigger?', 150, 75)).issues, []);
+  assert.deepEqual(checkLayout(measured(box('e', 0, 0, 68, 68, { type: 'ellipse' }), 'End', 37, 25)).issues, []);
+});
+
 await check('a label renamed to a longer text keeps its old measure from the browser, which the checker does not trust', () => {
   const stale = { id: 't', type: 'text', x: 20, y: 30, width: 60, height: 20, containerId: 'd', text: 'Creation allowed for this trigger?', fontSize: 16 };
   const report = checkLayout([{ ...box('d', 0, 0, 160, 100, { type: 'diamond' }), boundElements: [{ id: 't', type: 'text' }] }, stale]);
