@@ -36,6 +36,7 @@ import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
 const LIBRARY_STORAGE_KEY = 'daigram-library'
+const SHAPES_ADDED_KEY = 'daigram-library-shapes'
 
 /**
  * Persists the user's library in this browser.
@@ -160,6 +161,16 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // and correctly points it back here, but nothing receives what it returns —
   // the install silently does nothing.
   useHandleLibrary({ excalidrawAPI, adapter: libraryAdapter })
+  // The shapes Excalidraw lacks (a cylinder, a cloud, a person) are added to the Library once: a deleted one stays deleted.
+  useEffect(() => {
+    if (!excalidrawAPI) return
+    try { if (window.localStorage?.getItem(SHAPES_ADDED_KEY)) return } catch { return }
+    void fetch(`${canvasBase}/api/shapes/library`, { signal: AbortSignal.timeout(10000) })
+      .then((response) => response.json())
+      .then(({ libraryItems }) => excalidrawAPI.updateLibrary({ libraryItems, merge: true, openLibraryMenu: false }))
+      .then(() => { try { window.localStorage?.setItem(SHAPES_ADDED_KEY, '1') } catch { /* per-viewer convenience */ } })
+      .catch((error) => console.warn('Failed to add the shapes to the library:', error))
+  }, [excalidrawAPI])
   const [isConnected, setIsConnected] = useState<boolean>(false)
   const websocketRef = useRef<WebSocket | null>(null)
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -747,12 +758,42 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     updateFrames((all) => all.map((e) => (e.id === id ? touch(e, box) : e)))
   }
 
-  const deleteFrame = (id: string): void => {
-    const frame = frames.find((p) => p.id === id)
-    const count = sceneElements.filter((e) => e.frameId === id).length
-    if (!frame || !window.confirm(`Delete "${frame.name}" and its ${count} shape${count === 1 ? '' : 's'}?`)) return
-    updateFrames((all) => all.map((e) => (e.id === id || e.frameId === id ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e)))
+  // A frame goes with what is on it, as from the tab bar; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
+  const deleteFrames = (ids: readonly string[], also: Readonly<Record<string, unknown>> = {}): void => {
+    const doomed = new Set(ids)
+    const named = frames.filter((f) => doomed.has(f.id))
+    const count = sceneElements.filter((e) => e.frameId && doomed.has(e.frameId)).length
+    const what = named.length === 1 ? `"${named[0]!.name}"` : `${named.length} frames`
+    if (count > 0 && !window.confirm(`Delete ${what} and its ${count} shape${count === 1 ? '' : 's'}?`)) return
+    updateFrames((all) => {
+      const goes = new Set(all.filter((e) => doomed.has(e.id) || also[e.id] || (e.frameId && doomed.has(e.frameId))).map((e) => e.id))
+      // The label of a shape that goes is not selected with it, nor on the frame.
+      return all.map((e) => (goes.has(e.id) || (e.type === 'text' && e.containerId && goes.has(e.containerId)) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e))
+    })
   }
+
+  // Excalidraw's own delete (the key, or the trash button of the left panel) removes only the frame and leaves its shapes behind.
+  const deleteSelectedFrames = (): boolean => {
+    if (locked || sceneLoadStatus !== 'ready') return false
+    const selected = excalidrawAPIRef.current?.getAppState().selectedElementIds ?? {}
+    const ids = frames.filter((f) => selected[f.id]).map((f) => f.id)
+    if (ids.length === 0) return false
+    deleteFrames(ids, selected)
+    return true
+  }
+  const deleteSelectedFramesRef = useRef(deleteSelectedFrames)
+  deleteSelectedFramesRef.current = deleteSelectedFrames
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !typing && deleteSelectedFramesRef.current()) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
 
   const openComments = comments.filter((c) => c.status === 'open').length
   const toggleComments = (): void => { setCommentsPanelOpen((open) => !open); setAiOpen(false) }
@@ -1444,6 +1485,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         {canvasPanelOpen && <CanvasPanel currentId={canvasId} onHide={toggleCanvasPanel} onSwitch={(id) => void switchCanvas(id)} />}
         <div className="canvas-stage">
         <div
+          onClickCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"]') && deleteSelectedFramesRef.current()) {
+              event.preventDefault()
+              event.stopPropagation()
+            }
+          }}
           onPointerDownCapture={(event) => {
             userInteractedRef.current = true
             const api = excalidrawAPIRef.current
@@ -1562,15 +1609,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onStartRename={setRenamingFrameId}
           onRename={renameFrame}
           onFit={fitFrame}
-          onDelete={deleteFrame}
+          onDelete={(id) => deleteFrames([id])}
           onToggleDim={toggleDim}
-        />
-        <AiDrawer
-          canvasId={canvasId}
-          open={aiOpen}
-          activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
-          request={aiRequest}
-          onClose={() => setAiOpen(false)}
         />
         <CommentLayer
           comments={comments}
@@ -1593,6 +1633,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         />
         {commentNotice && <div className="comment-notice" role="status">{commentNotice}</div>}
         </div>
+        {/* Beside the canvas, not over it: over it, the chat covered Excalidraw's Library. */}
+        <AiDrawer
+          canvasId={canvasId}
+          open={aiOpen}
+          activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
+          request={aiRequest}
+          onClose={() => setAiOpen(false)}
+        />
       </div>
     </div>
   )

@@ -151,7 +151,7 @@ try {
     assert.equal(got.nodes.find(n => n.id === 'orders').label, 'orders (v2)');
     assert.deepEqual([got.edges.find(e => e.from === 'api').label, got.edges.find(e => e.from === 'api').style], ['queries', 'dotted']);
     const after = await scene();
-    assert.equal(after.find(e => e.id === 'db').strokeColor, '#2f9e44');
+    assert.equal(after.find(e => e.id === 'db:lid').strokeColor, '#2f9e44', 'a database is a cylinder, whose colour is in its pieces');
     assert.equal(after.find(e => e.id === 'orders').strokeColor, '#e03131');
     for (const id of ['start', 'api', 'orders']) assert.deepEqual(positions(after)[id].slice(0, 2), before[id].slice(0, 2), `${id} moved`);
   });
@@ -325,6 +325,38 @@ try {
     await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'One', link: 'nope' }] } }), /no node, frame or element "nope"/);
     await tool('update_diagram', { change: { nodes: [{ node: 'One', link: '' }] } });
     assert.ok(!(await scene()).find(e => e.id === 'one').link, 'an empty link takes it away');
+  });
+
+  await check('a cylinder, a queue, a cloud and a person are read back by kind, added, recoloured and removed with all their pieces', async () => {
+    await clear();
+    const kinds = { db: 'database', jobs: 'queue', net: 'cloud', who: 'person' };
+    await tool('layout_diagram', { nodes: Object.entries(kinds).map(([id, kind]) => ({ id, kind, label: id.toUpperCase() })), edges: [{ from: 'who', to: 'net' }, { from: 'net', to: 'jobs' }, { from: 'jobs', to: 'db' }] });
+    const read = await tool('extract_diagram', {});
+    assert.deepEqual(read.nodes.map(n => [n.id, n.kind]).sort(), Object.entries(kinds).sort());
+    assert.equal(read.edges.length, 3);
+    assert.equal(read.warnings?.length ?? 0, 0);
+    assert.ok(read.nodes.every(n => n.contents?.length >= 1), 'each shape knows its other pieces');
+    // Grouping shapes by hand (Ctrl+G) adds an outer group id to every one of them: a shape's pieces still go with their own.
+    for (const e of await scene()) await fetch(`${base}/api/elements/${encodeURIComponent(e.id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ groupIds: [...(e.groupIds ?? []), 'outer'] }) });
+    const regrouped = await tool('extract_diagram', {});
+    assert.ok(regrouped.nodes.every(n => n.contents?.length >= 1) && regrouped.nodes.find(n => n.id === 'db').contents.every(id => id.startsWith('db:')));
+    // An arrow drawn by hand ends at whatever outline is nearest, often the lid or the head: it still joins the shape.
+    await tool('create_element', { id: 'by-hand', type: 'arrow', x: 0, y: 0, startElementId: 'who:head', endElementId: 'db:lid' });
+    assert.ok((await tool('extract_diagram', {})).edges.some(e => e.from === 'who' && e.to === 'db' && e.element === 'by-hand'));
+    const piecesOf = async id => (await scene()).filter(e => e.groupIds?.some(g => g.startsWith(`${id}:`))).length;
+    assert.ok((await piecesOf('db')) >= 3, 'a cylinder is a body, a lid and a box');
+
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', kind: 'database', label: 'Cache' }], edges: [{ from: 'jobs', to: 'cache' }] } });
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'cache').kind, 'database');
+    await tool('update_diagram', { change: { nodes: [{ node: 'db', color: 'red' }] } });
+    const lid = (await scene()).find(e => e.id === 'db:lid');
+    assert.equal(lid.strokeColor, '#e03131');
+    assert.equal(lid.backgroundColor, '#ffc9c9');
+
+    await tool('update_diagram', { remove: { nodes: ['db'] } });
+    assert.equal(await piecesOf('db'), 0, 'every piece of the removed shape went with it');
+    assert.ok(!(await scene()).some(e => e.id === 'db' || e.id.startsWith('db:')));
+    assert.ok(!(await scene()).some(e => e.id === 'by-hand'), 'an arrow bound to a piece goes with the shape');
   });
 
   await check('the open canvas is told to select what was added and changed', async () => {

@@ -137,6 +137,25 @@ await check('a node can link to another node of the diagram, a frame or an eleme
   assert.ok(laid.warnings.some(w => w.includes('"nowhere"')));
 });
 
+await check('database, queue, cloud and person are drawn as grouped pieces around a box that holds the label, sized against the default box', async () => {
+  const laid = await layoutDiagram({ idPrefix: 'p-', nodes: [{ id: 'box', label: 'Box' }, { id: 'db', kind: 'database', label: 'DB' }, { id: 'q', kind: 'queue', label: 'Queue' }, { id: 'c', kind: 'cloud', label: 'Cloud' }, { id: 'u', kind: 'person', label: 'User' }] });
+  const el = id => laid.elements.find(e => e.id === id);
+  const [box, db, q, c, u] = ['p-box', 'p-db', 'p-q', 'p-c', 'p-u'].map(el);
+  assert.deepEqual([box.width, box.height], [120, 60]);
+  assert.ok(db.width < box.width && db.height > box.height, 'a cylinder is narrower and taller');
+  assert.ok(q.width === box.width, 'a queue is as wide');
+  assert.ok(c.width === box.width && c.height > box.height, 'a cloud is as wide and taller');
+  for (const [id, kind] of [['p-db', 'database'], ['p-q', 'queue'], ['p-c', 'cloud'], ['p-u', 'person']]) {
+    const main = el(id);
+    assert.equal(main.customData.intent.kind, kind);
+    assert.ok(main.label.strokeColor, 'the label has a colour of its own');
+    const pieces = laid.elements.filter(e => e.id !== id && e.groupIds?.[0] === main.groupIds[0]);
+    assert.ok(pieces.length >= 1 && pieces.every(e => e.customData.intent.part === 'shape'), `${kind} has pieces that only draw`);
+  }
+  assert.ok(u.width >= 80 && laid.elements.find(e => e.id === 'p-u:body').width === 72, 'a person keeps the width of a person');
+  assert.equal((await layoutDiagram({ nodes: [{ id: 'a', kind: 'person', label: 'Administrator of the whole system' }] })).elements.find(e => e.id === 'a:body').width, 72);
+});
+
 await check('a diagram with cards, groups and labelled arrows has no layout problems of its own', async () => {
   for (const spec of [erd, flow]) {
     const laid = await layoutDiagram(spec);

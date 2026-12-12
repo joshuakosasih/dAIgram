@@ -1,5 +1,8 @@
 import type { ServerElement } from '../types.js';
 
+/** A long name makes the tab bar scroll; keep it in step with frontend/src/utils/frames.ts. */
+export const MAX_FRAME_NAME = 24;
+
 // Every top-level frame is a tab. Keep the ordering rule in step with frontend/src/utils/frames.ts.
 export interface Frame {
   id: string;

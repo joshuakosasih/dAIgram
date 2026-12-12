@@ -32,7 +32,7 @@ export const DiagramArgs = z.object({
   nodes: z.array(z.object({
     id: NAME,
     label: z.string().max(MAX_NODE_LABEL).optional(),
-    kind: z.enum(['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json']).optional(),
+    kind: z.enum(['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json']).optional(),
     rows: z.array(z.object({ name: z.string().max(MAX_ROW_NAME), value: z.string().max(MAX_ROW_VALUE).optional(), marker: z.string().max(MAX_MARKER).optional() })).max(MAX_ROWS).optional(),
     json: z.unknown().optional(),
     color: COLORS.optional(),

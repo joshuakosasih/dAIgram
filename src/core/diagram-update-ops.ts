@@ -8,6 +8,7 @@ import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
+import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -84,7 +85,7 @@ export async function updateDiagram(args: unknown) {
   for (const ref of remove?.nodes ?? []) { const node = findNode(canvas, ref); removedNodes.set(node.id, node); }
   const removedArrows = new Set<string>();
   for (const node of removedNodes.values()) {
-    const owned = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(node.columns ?? {})]);
+    const owned = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(node.columns ?? {}), ...(node.contents ?? [])]);
     const attached = all.filter(e => e.type === 'arrow' && arrowEnds(e).some(end => end && owned.has(end))).map(e => e.id);
     const outside = attached.find(id => !inScope.has(id));
     if (outside) throw new Error(`${named(node)} has an arrow that is not on this frame, so it cannot be removed from here`);
@@ -259,7 +260,12 @@ export async function updateDiagram(args: unknown) {
   }
   for (const { node, color } of colourChanges) {
     const { stroke, fill } = PALETTE[color];
-    if (node.parts?.header) {
+    // The box of a cylinder or a cloud is not drawn: its colour is in the pieces grouped with it.
+    if (isShapeKind(node.kind)) {
+      for (const id of node.contents ?? []) await updateElementStrict({ id, strokeColor: stroke, backgroundColor: fill } as never);
+      const text = boundText.get(node.element);
+      await updateElementStrict((text ? { id: text.id, strokeColor: stroke } : { id: node.element, label: { ...byElement.get(node.element)?.label, text: labelChanges.find(c => c.node === node)?.label ?? byElement.get(node.element)?.label?.text, strokeColor: stroke } }) as never);
+    } else if (node.parts?.header) {
       await updateElementStrict({ id: node.parts.header, strokeColor: stroke, backgroundColor: fill } as never);
       await updateElementStrict({ id: node.element, strokeColor: stroke } as never);
     } else await updateElementStrict({ id: node.element, strokeColor: stroke, backgroundColor: fill } as never);

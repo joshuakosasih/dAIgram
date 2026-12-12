@@ -5,7 +5,7 @@ import {
 } from './canvas-client.js';
 import type { Frame } from './frames.js';
 import {
-  findFrame, frameToFit, fromFrameSpace, inFrame, listFrames, nextFrameRect, overlappingFrames, pointInFrame, toFrameSpace
+  findFrame, frameToFit, fromFrameSpace, inFrame, listFrames, MAX_FRAME_NAME, nextFrameRect, overlappingFrames, pointInFrame, toFrameSpace
 } from './frames.js';
 
 export interface FrameScope { frame: Frame; frames: Frame[] }
@@ -83,6 +83,7 @@ async function numberFrames(elements: readonly ServerElement[], orderedIds: read
 
 // `place` puts the frame at exactly this rectangle (canvas coordinates) instead of in free space to the right.
 export async function addFrame(name: string, size: { width?: number; height?: number }, place?: { x: number; y: number; width: number; height: number }) {
+  if (name.length > MAX_FRAME_NAME) throw new Error(`A frame name is at most ${MAX_FRAME_NAME} characters (it is the tab's label): "${name.slice(0, 30)}…" has ${name.length}`);
   const elements = await getElements();
   const frames = listFrames(elements);
   if (frames.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error(`A frame named "${name}" already exists`);

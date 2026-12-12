@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module';
 import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
+import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 
-export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'note' | 'table' | 'step' | 'json';
+export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
 
 export interface DiagramRow { name: string; value?: string; marker?: string }
@@ -64,7 +65,7 @@ export const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
   cyan: { stroke: '#0c8599', fill: '#99e9f2' },
   gray: { stroke: '#868e96', fill: '#e9ecef' }
 };
-export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
+export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', queue: 'orange', cloud: 'gray', person: 'purple', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
 
 const FONT = 16;
 const SMALL = 14;
@@ -152,6 +153,10 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowSh
     };
   }
 
+  if (isShapeKind(kind)) {
+    const { width, height } = shapeSize(kind, textW, textH);
+    return { width, height, build: (x, y) => shapeElements({ id, nodeId: node.id, kind, x, y, width, height, label, stroke: color.stroke, fill: color.fill, fontSize: FONT }) };
+  }
   if (kind === 'decision') {
     // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
     const [width, height] = [Math.max(150, Math.ceil(textW * 2.2 + 40)), Math.max(100, Math.ceil(textH * 2.2 + 30))];

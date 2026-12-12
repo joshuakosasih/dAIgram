@@ -226,7 +226,7 @@ export function expandElementsForExport(
         const containerW = base.width ?? 160;
         const containerH = base.height ?? 80;
         textX = base.x + 10;
-        textY = base.y + containerH / 4;
+        textY = base.y + (label?.verticalAlign === 'bottom' ? containerH / 2 : containerH / 4);
         textW = containerW - 20;
         textH = containerH / 2;
       }
@@ -239,7 +239,7 @@ export function expandElementsForExport(
         width: textW,
         height: textH,
         angle: 0,
-        strokeColor: isArrow ? '#1e1e1e' : base.strokeColor,
+        strokeColor: label?.strokeColor ?? (isArrow ? '#1e1e1e' : base.strokeColor),
         backgroundColor: 'transparent',
         fillStyle: 'solid',
         strokeWidth: 1,
@@ -262,7 +262,7 @@ export function expandElementsForExport(
         fontSize: isArrow ? 14 : (rest.fontSize ?? 16),
         fontFamily: normalizeFontFamily(rest.fontFamily) ?? 1,
         textAlign: 'center',
-        verticalAlign: 'middle',
+        verticalAlign: label?.verticalAlign ?? 'middle',
         autoResize: true,
         lineHeight: 1.25,
         containerId: base.id

@@ -193,6 +193,17 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (owner && !owner.body) rowsOf.set(owner, [...(rowsOf.get(owner) ?? []), text]);
     else notes.push({ id: text.id, text: String(text.text).trim() });
   }
+  // A shape drawn as several elements (a cylinder, a cloud) has the others grouped with its box: they go with the node.
+  for (const element of elements) {
+    if (intentOf(element).part !== 'shape') continue;
+    // Its own lane is the first group id: a person who groups several shapes adds an outer one after it.
+    const owner = nodes.find(node => { const lane = byElement.get(node.element)?.groupIds?.[0]; return lane !== undefined && lane === element.groupIds?.[0]; });
+    if (owner) {
+      (owner.contents ??= []).push(element.id);
+      // An arrow drawn by hand to the lid of a cylinder, or a person's head, is bound to that piece: it joins the shape.
+      nodeOfElement.set(element.id, owner.id);
+    }
+  }
   for (const element of elements) {
     const intent = intentOf(element);
     if (intent.part || intent.group || nodeOfElement.has(element.id) || (element.type !== 'line' && !SHAPES.has(element.type))) continue;

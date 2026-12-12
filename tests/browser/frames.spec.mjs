@@ -134,6 +134,58 @@ test('Delete frame removes the frame and its shapes, only after confirmation', a
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['ca', 'fa']);
 });
 
+// The frame's border is its handle: a click on it selects the frame, not the shapes inside.
+const selectFrame = async page => { await page.mouse.click(2, 300); await expect(trash(page)).toBeVisible(); };
+const trash = page => page.locator('.selected-shape-actions').getByRole('button', { name: 'Delete', exact: true });
+
+test('the Delete key and the panel trash button delete a selected frame with its shapes, in one undo step', async ({ page, request }) => {
+  await openCanvas(page, request, twoFrames());
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  const messages = [];
+  page.on('dialog', d => { messages.push(d.message()); d.accept(); });
+
+  await selectFrame(page);
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('tab')).toHaveText(['Beta']);
+  await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['cb', 'fb']);
+  expect(messages).toEqual(['Delete "Alpha" and its 1 shape?']);
+
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['ca', 'cb', 'fa', 'fb']);
+
+  await selectFrame(page);
+  await trash(page).click();
+  await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['cb', 'fb']);
+  expect(messages.length).toBe(2);
+});
+
+test('Select all and Delete removes a frame, its shapes and the labels of the shapes outside it', async ({ page, request }) => {
+  const free = { ...child('free', null, 900, '#ffc9c9', 'a2'), frameId: null, label: { text: 'Hi' } };
+  await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0'), child('ca', 'fa', 200, '#a5d8ff', 'a1'), free]);
+  page.once('dialog', d => d.accept());
+  await page.mouse.click(1000, 800);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await serverElements(request)).map(e => e.id)).toEqual([]);
+});
+
+test('an empty frame is deleted without asking', async ({ page, request }) => {
+  await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0')]);
+  page.on('dialog', d => { throw new Error(`unexpected dialog: ${d.message()}`); });
+  await selectFrame(page);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await serverElements(request)).length).toBe(0);
+});
+
+test('a long frame name is cut short in its tab, with the whole name on hover', async ({ page, request }) => {
+  const long = 'A frame with a far too long name for a tab';
+  await openCanvas(page, request, [frame('fa', long, 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
+  const first = page.getByRole('tab').first();
+  await expect(first).toHaveAttribute('title', long);
+  expect((await first.boundingBox()).width).toBeLessThan(200);
+});
+
 test('Delete frame removes the text labels of its shapes too', async ({ page, request }) => {
   const labelled = { ...child('ca', 'fa', 200, '#a5d8ff', 'a1'), label: { text: 'Hello' } };
   await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0'), labelled, frame('fb', 'Beta', 1200, 'a2'), child('cb', 'fb', 1400, '#ffc9c9', 'a3')]);

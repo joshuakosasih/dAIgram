@@ -132,7 +132,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const roomW = inner;
     if (needs.h > roomH + 2 || needs.w > roomW + 2) {
       add('text-overflow', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} but its label needs about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: widen or heighten it, or shorten the text`);
-    } else if (area(box) > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (box.w - needs.w > OVERSIZE_WIDTH || box.h - needs.h > OVERSIZE_HEIGHT)) {
+    } else if (s.strokeColor !== 'transparent' /* a box with no outline is a cloud's or a cylinder's, which holds more than its label */ && area(box) > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (box.w - needs.w > OVERSIZE_WIDTH || box.h - needs.h > OVERSIZE_HEIGHT)) {
       add('oversized', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} for a label of about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: shrink it`);
     }
   }
