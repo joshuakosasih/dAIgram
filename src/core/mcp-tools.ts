@@ -166,7 +166,7 @@ export const tools: Tool[] = [
             properties: {
               id: { type: 'string', description: 'Unique, letters digits . _ - only; edges and groups refer to it' },
               label: { type: 'string', description: 'A few words (default: the id). For a card, its title.' },
-              kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] },
+              kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json'] },
               rows: { type: 'array', maxItems: 60, items: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' }, marker: { type: 'string' } }, required: ['name'] } },
               json: { description: 'For kind json: the value to show' },
               color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] },
@@ -205,7 +205,7 @@ export const tools: Tool[] = [
         add: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' } }, required: ['id'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' } }, required: ['id'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } }
           }
         },

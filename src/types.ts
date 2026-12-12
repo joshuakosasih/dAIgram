@@ -139,6 +139,9 @@ export interface ServerElement extends Omit<ExcalidrawElementBase, 'id'> {
     text: string;
     fontSize?: number;
     fontFamily?: string | number;
+    /** The label's colour, when it is not the shape's (a shape with no outline of its own). */
+    strokeColor?: string;
+    verticalAlign?: 'top' | 'middle' | 'bottom';
   };
   points?: any;
   // Arrow element binding: connect arrows to shapes by element ID
