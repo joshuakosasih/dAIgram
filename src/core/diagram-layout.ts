@@ -1,8 +1,7 @@
 import { createRequire } from 'node:module';
 import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
-import { shapeElements, shapeSize, SHAPE_KINDS } from './shapes.js';
-import type { ShapeKind } from './shapes.js';
+import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -154,17 +153,9 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowSh
     };
   }
 
-  if ((SHAPE_KINDS as readonly string[]).includes(kind)) {
-    const { width, height } = shapeSize(kind as ShapeKind, textW, textH);
-    // The pieces of one shape are grouped, so they move together; the box carries the node's intent, the others only draw.
-    const lane = [`${id}:shape`];
-    return {
-      width, height,
-      build: (x, y) => shapeElements({
-        id, kind: kind as ShapeKind, x, y, width, height, label, stroke: color.stroke, fill: color.fill,
-        base: { fontSize: FONT }, part: { groupIds: lane, ...intent({ id: node.id, part: 'shape' }) }, main: { groupIds: lane, ...intent({ id: node.id, kind }) }
-      })
-    };
+  if (isShapeKind(kind)) {
+    const { width, height } = shapeSize(kind, textW, textH);
+    return { width, height, build: (x, y) => shapeElements({ id, nodeId: node.id, kind, x, y, width, height, label, stroke: color.stroke, fill: color.fill, fontSize: FONT }) };
   }
   if (kind === 'decision') {
     // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.

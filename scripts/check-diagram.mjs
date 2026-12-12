@@ -148,7 +148,7 @@ await check('database, queue, cloud and person are drawn as grouped pieces aroun
   for (const [id, kind] of [['p-db', 'database'], ['p-q', 'queue'], ['p-c', 'cloud'], ['p-u', 'person']]) {
     const main = el(id);
     assert.equal(main.customData.intent.kind, kind);
-    assert.equal(main.label.strokeColor !== undefined, true, 'the label has a colour of its own');
+    assert.ok(main.label.strokeColor, 'the label has a colour of its own');
     const pieces = laid.elements.filter(e => e.id !== id && e.groupIds?.[0] === main.groupIds[0]);
     assert.ok(pieces.length >= 1 && pieces.every(e => e.customData.intent.part === 'shape'), `${kind} has pieces that only draw`);
   }

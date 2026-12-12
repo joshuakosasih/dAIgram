@@ -8,7 +8,7 @@ import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
-import { SHAPE_KINDS } from './shapes.js';
+import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
@@ -261,7 +261,7 @@ export async function updateDiagram(args: unknown) {
   for (const { node, color } of colourChanges) {
     const { stroke, fill } = PALETTE[color];
     // The box of a cylinder or a cloud is not drawn: its colour is in the pieces grouped with it.
-    if ((SHAPE_KINDS as readonly string[]).includes(node.kind)) {
+    if (isShapeKind(node.kind)) {
       for (const id of node.contents ?? []) await updateElementStrict({ id, strokeColor: stroke, backgroundColor: fill } as never);
       const text = boundText.get(node.element);
       await updateElementStrict((text ? { id: text.id, strokeColor: stroke } : { id: node.element, label: { ...byElement.get(node.element)?.label, text: labelChanges.find(c => c.node === node)?.label ?? byElement.get(node.element)?.label?.text, strokeColor: stroke } }) as never);

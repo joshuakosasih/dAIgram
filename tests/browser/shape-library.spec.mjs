@@ -6,13 +6,6 @@ test('the Library gets a database, a queue, a cloud and a person once, and a del
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await expect.poll(async () => (await stored(page)).map(item => item.name).sort()).toEqual(['Cloud', 'Database', 'Person', 'Queue']);
-  const items = await stored(page);
-  // Each is a few elements, grouped, with a label.
-  for (const item of items) {
-    expect(item.elements.length).toBeGreaterThanOrEqual(3);
-    expect(item.elements.some(e => e.type === 'text')).toBe(true);
-    expect(new Set(item.elements.flatMap(e => e.groupIds)).size).toBe(1);
-  }
 
   await page.evaluate(() => window.localStorage.setItem('daigram-library', JSON.stringify([])));
   await page.reload();

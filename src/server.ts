@@ -1,4 +1,3 @@
-import { shapeLibrary } from './core/shape-library.js';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import { WebSocketServer } from 'ws';
@@ -30,6 +29,7 @@ import {
 import { z } from 'zod';
 import WebSocket from 'ws';
 import { isMainModule } from './core/entry.js';
+import { shapeLibrary } from './core/shape-library.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
 import { createMcpRouter } from './core/mcp-http.js';
@@ -446,12 +446,12 @@ const UpdateElementSchema = z.object({
 
 // API Routes
 
-// Get current canvas selection
 // The shapes for the editor's Library panel: Excalidraw has no cylinder, cloud or person of its own.
 app.get('/api/shapes/library', (_req: Request, res: Response) => {
   res.json({ libraryItems: shapeLibrary() });
 });
 
+// Get current canvas selection
 app.get('/api/selection', (req: Request, res: Response) => {
   const selectedElementIds = getActiveSelection(req.canvas);
   res.json({

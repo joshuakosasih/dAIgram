@@ -771,7 +771,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       return all.map((e) => (goes.has(e.id) || (e.type === 'text' && e.containerId && goes.has(e.containerId)) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e))
     })
   }
-  const deleteFrame = (id: string): void => deleteFrames([id])
 
   // Excalidraw's own delete (the key, or the trash button of the left panel) removes only the frame and leaves its shapes behind.
   const deleteSelectedFrames = (): boolean => {
@@ -1610,7 +1609,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onStartRename={setRenamingFrameId}
           onRename={renameFrame}
           onFit={fitFrame}
-          onDelete={deleteFrame}
+          onDelete={(id) => deleteFrames([id])}
           onToggleDim={toggleDim}
         />
         <CommentLayer
