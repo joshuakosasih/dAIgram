@@ -1,6 +1,6 @@
 import type { ServerElement } from '../types.js';
 
-export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow';
+export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow' | 'detached-arrow';
 
 export interface LayoutIssue {
   kind: IssueKind;
@@ -18,12 +18,14 @@ export interface LayoutReport {
 
 const MAX_ISSUES = 25;
 // The worst first: a label that does not fit or a shape under another is wrong, a tight gap is only untidy.
-const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'outside-frame', 'unattached-arrow', 'oversized', 'cramped'];
+const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'outside-frame', 'unattached-arrow', 'detached-arrow', 'oversized', 'cramped'];
 
 const SHAPES = new Set(['rectangle', 'diamond', 'ellipse', 'image', 'embeddable', 'iframe']);
 const FRAMES = new Set(['frame', 'magicframe']);
 // The guide says to leave 40 px between shapes; only under MIN_GAP is it worth reporting.
 const MIN_GAP = 16;
+// An arrow's end this far from the shape it is joined to has been left behind (an arrow stops a few px short at most).
+const DETACHED = 24;
 const PADDING = 8;
 // A box is oversized when it is this many times the area of its label's box and also wastes this much room.
 const OVERSIZE_AREA = 5;
@@ -89,22 +91,33 @@ function segmentCrosses(a: Pt, b: Pt, r: Box): boolean {
   return false;
 }
 
+// The share of a shape's width and height that text can use: the rectangle inscribed in a diamond is half of it each way, and in an ellipse about 0.7.
+const INSCRIBED: Record<string, number> = { diamond: 0.5, ellipse: 0.7 };
+const roomOf = (shape: ServerElement): { w: number; h: number } => {
+  const share = INSCRIBED[shape.type] ?? 1;
+  return { w: Math.max(10, (shape.width ?? 0) * share - 2 * PADDING), h: (shape.height ?? 0) * share - 2 * PADDING };
+};
+
 /** The size a shape's label needs, without padding; null when it has no label. */
 export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: number; h: number } | null {
   // A label is a bound text element once the browser has saved it, and `label: { text }` (or `text`) on the shape before.
   const text = String(bound?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').trim();
   if (!text || shape.type === 'image') return null;
   const fontSize = Number(bound?.fontSize ?? shape.fontSize ?? 20);
-  if (bound?.width && bound.height) return { w: bound.width, h: bound.height };
-  return textNeeds(text, fontSize, Math.max(10, (shape.width ?? 0) - 2 * PADDING));
+  const estimate = textNeeds(text, fontSize, roomOf(shape).w);
+  // The browser's own measure is better than the estimate, unless the text was changed since: a label that has since grown
+  // keeps its old size, and then it is clearly smaller than the text needs.
+  if (bound?.width && bound.height && bound.width * 1.25 >= estimate.w && bound.height * 1.25 >= estimate.h) return { w: bound.width, h: bound.height };
+  return estimate;
 }
 
 /** The size a shape must grow to so its label fits, or null when it already does (shapes only grow). */
 export function fittedSize(shape: ServerElement, bound?: ServerElement): { width: number; height: number } | null {
   const needs = labelNeeds(shape, bound);
   if (!needs) return null;
-  const width = Math.max(shape.width ?? 0, Math.ceil(needs.w + 2 * PADDING));
-  const height = Math.max(shape.height ?? 0, Math.ceil(needs.h + 2 * PADDING));
+  const share = INSCRIBED[shape.type] ?? 1;
+  const width = Math.max(shape.width ?? 0, Math.ceil((needs.w + 2 * PADDING) / share));
+  const height = Math.max(shape.height ?? 0, Math.ceil((needs.h + 2 * PADDING) / share));
   return width > (shape.width ?? 0) + 2 || height > (shape.height ?? 0) + 2 ? { width, height } : null;
 }
 
@@ -127,9 +140,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const box = boxOf(s);
     const needs = labelNeeds(s, boundText.get(s.id));
     if (!needs) continue;
-    const inner = Math.max(10, box.w - 2 * PADDING);
-    const roomH = box.h - 2 * PADDING;
-    const roomW = inner;
+    const { w: roomW, h: roomH } = roomOf(s);
     if (needs.h > roomH + 2 || needs.w > roomW + 2) {
       add('text-overflow', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} but its label needs about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: widen or heighten it, or shorten the text`);
     } else if (s.strokeColor !== 'transparent' /* a box with no outline is a cloud's or a cylinder's, which holds more than its label */ && area(box) > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (box.w - needs.w > OVERSIZE_WIDTH || box.h - needs.h > OVERSIZE_HEIGHT)) {
@@ -166,6 +177,14 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       if (path.slice(1).some((p, i) => segmentCrosses(path[i]!, p, box))) {
         add('arrow-crosses-shape', [arrow.id, s.id], `arrow ${arrow.id} passes through ${label(s)}: re-route it with route_arrows, or move the shape`);
       }
+    }
+    // An arrow joined to a shape has its end on the shape: one left behind by a move is joined on paper only.
+    for (const [id, point] of [[start, path[0]!], [end, path.at(-1)!]] as const) {
+      const shape = id ? byId.get(id) : undefined;
+      if (!shape || !SHAPES.has(shape.type)) continue;
+      const b = boxOf(shape);
+      const away = Math.hypot(Math.max(b.x - point[0], point[0] - (b.x + b.w), 0), Math.max(b.y - point[1], point[1] - (b.y + b.h), 0));
+      if (away > DETACHED) add('detached-arrow', [arrow.id, shape.id], `arrow ${arrow.id} is joined to ${label(shape)} but ends ${Math.round(away)} px from it: re-route it with route_arrows`);
     }
     if (!start && !end && arrow.type === 'arrow') {
       const touches = (p: Pt): boolean => shapes.some(s => { const b = boxOf(s); return p[0] >= b.x - TOUCH && p[0] <= b.x + b.w + TOUCH && p[1] >= b.y - TOUCH && p[1] <= b.y + b.h + TOUCH; });

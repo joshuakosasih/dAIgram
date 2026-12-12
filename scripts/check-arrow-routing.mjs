@@ -26,6 +26,22 @@ const crosses = (path, r) => path.slice(1).some((p, i) => {
   return x1 > r.x && x0 < r.x + r.width && y1 > r.y && y0 < r.y + r.height;
 });
 
+await check('an arrow meets a diamond or an ellipse at the middle of a side, where it touches its box, and a straight line is kept when the middles line up', () => {
+  const above = rect(0, 0, 160, 80);
+  const diamond = rect(60, 300, 209, 100); // its middle is x 164.5, off the rectangle's middle (80)
+  const path = routeOrthogonal(above, diamond, [], { toRound: true });
+  const end = path.at(-1);
+  assert.equal(end[0], 164.5, 'at the vertex, not at the middle of the shared range');
+  assert.equal(end[1], diamond.y - 8);
+  assert.ok(rightAngled(path));
+  // The other way round, and with both round, the arrow still ends at a middle.
+  const back = routeOrthogonal(diamond, above, [], { fromRound: true });
+  assert.equal(back[0][0], 164.5);
+  const both = routeOrthogonal(rect(0, 0, 100, 60), rect(10, 300, 100, 60), [], { fromRound: true, toRound: true });
+  assert.deepEqual([both[0][0], both.at(-1)[0]], [50, 60]);
+  assert.equal(routeOrthogonal(rect(0, 0, 100, 60), rect(0, 300, 100, 60), [], { fromRound: true, toRound: true }).length, 2, 'level middles are one straight segment');
+});
+
 await check('shapes side by side and level: one straight segment, ending a gap short of both', () => {
   const path = routeOrthogonal(rect(0, 0), rect(300, 0), []);
   assert.deepEqual(path, [[108, 30], [292, 30]]);

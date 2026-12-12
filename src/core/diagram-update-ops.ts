@@ -219,7 +219,7 @@ export async function updateDiagram(args: unknown) {
     if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
     const zoneId = wanted === undefined ? undefined : canvas.groups.find(g => g.id === wanted)!.element;
     const sized = built.get(node.id)!;
-    const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)! } : {}) });
+    const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)! } : {}), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) });
     const box = { ...at, width: sized.width, height: sized.height };
     placed.set(node.id, { box, sized, ...(wanted === undefined ? {} : { group: wanted }) });
     if (zoneId) {

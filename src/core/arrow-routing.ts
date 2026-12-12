@@ -13,6 +13,9 @@ export interface RouteOptions {
   /** The sides an end may use (default all): a row inside a table card is joined on its left or right only. */
   fromSides?: readonly Side[];
   toSides?: readonly Side[];
+  /** An end on a diamond or an ellipse: it touches its box only at the middle of a side, so the arrow meets it there. */
+  fromRound?: boolean;
+  toRound?: boolean;
 }
 
 export type Side = 0 | 1 | 2 | 3; // top, right, bottom, left
@@ -28,13 +31,16 @@ const overlap = (a0: number, a1: number, b0: number, b1: number): [number, numbe
 
 // Where an arrow meets a side. When the two shapes face each other with their ranges overlapping, both ends use the
 // middle of the shared range, so the arrow can run straight.
-function port(rect: Rect, side: Side, other: Rect): Point {
+function port(rect: Rect, side: Side, other: Rect, round: boolean, otherRound: boolean): Point {
   const cx = rect.x + rect.width / 2;
   const cy = rect.y + rect.height / 2;
   const shared = side % 2 === 1
     ? overlap(rect.y, rect.y + rect.height, other.y, other.y + other.height)
     : overlap(rect.x, rect.x + rect.width, other.x, other.x + other.width);
-  const along = shared ? (shared[0] + shared[1]) / 2 : undefined;
+  // The other shape's middle, if it is round and that is within the shared range, which a straight arrow can then meet.
+  const [lo, hi] = side % 2 === 1 ? [other.y, other.y + other.height] : [other.x, other.x + other.width];
+  const aim = (lo + hi) / 2;
+  const along = round ? undefined : shared ? (otherRound && aim >= shared[0] && aim <= shared[1] ? aim : (shared[0] + shared[1]) / 2) : undefined;
   if (side === 0) return [along ?? cx, rect.y];
   if (side === 2) return [along ?? cx, rect.y + rect.height];
   return side === 1 ? [rect.x + rect.width, along ?? cy] : [rect.x, along ?? cy];
@@ -167,11 +173,11 @@ const length = (points: readonly Point[]): number => points.slice(1).reduce((sum
  * `obstacles` are the shapes in the way. One that contains either end is a backdrop, not an obstacle, and is ignored.
  */
 export function routeOrthogonal(from: Rect, to: Rect, obstacles: readonly Rect[], options: RouteOptions = {}): Point[] | null {
-  const { margin = 16, gap = 8, bendCost = 30, fromSides = ALL_SIDES, toSides = ALL_SIDES } = options;
+  const { margin = 16, gap = 8, bendCost = 30, fromSides = ALL_SIDES, toSides = ALL_SIDES, fromRound = false, toRound = false } = options;
   const solid = obstacles.filter(o => !contains(o, from) && !contains(o, to));
   // The last stretch before a shape is straight and long enough to carry an arrowhead; between shapes close together
   // it is as short as the margin allows.
-  return bestRoute(from, to, solid, 30, { margin, gap, bendCost, fromSides, toSides }) ?? bestRoute(from, to, solid, margin, { margin, gap, bendCost, fromSides, toSides });
+  return bestRoute(from, to, solid, 30, { margin, gap, bendCost, fromSides, toSides, fromRound, toRound }) ?? bestRoute(from, to, solid, margin, { margin, gap, bendCost, fromSides, toSides, fromRound, toRound });
 }
 
 // Leaving a shape on the side that faces the other, and arriving on the side that faces back, reads as a flow; any other
@@ -185,7 +191,7 @@ function facingSides(from: Rect, to: Rect): [Side, Side] {
   return [out, ((out + 2) % 4) as Side];
 }
 
-function bestRoute(from: Rect, to: Rect, solid: readonly Rect[], stub: number, { margin, gap, bendCost, fromSides, toSides }: Required<RouteOptions>): Point[] | null {
+function bestRoute(from: Rect, to: Rect, solid: readonly Rect[], stub: number, { margin, gap, bendCost, fromSides, toSides, fromRound, toRound }: Required<RouteOptions>): Point[] | null {
   const everything = [from, to, ...solid];
   const [facingOut, facingIn] = facingSides(from, to);
   const grown = (r: Rect): Rect => ({ x: r.x - margin, y: r.y - margin, width: r.width + 2 * margin, height: r.height + 2 * margin });
@@ -193,7 +199,7 @@ function bestRoute(from: Rect, to: Rect, solid: readonly Rect[], stub: number, {
   // Every side pair, cheapest possible first: a pair can cost no less than the distance between its two ends, so the
   // search stops as soon as that exceeds the best path found (usually after the first one or two).
   const pairs = fromSides.flatMap(a => toSides.map(b => {
-    const [pa, pb] = [port(from, a, to), port(to, b, from)];
+    const [pa, pb] = [port(from, a, to, fromRound, toRound), port(to, b, from, toRound, fromRound)];
     const p0: Point = [pa[0] + DIRECTION[a]![0] * gap, pa[1] + DIRECTION[a]![1] * gap];
     const p3: Point = [pb[0] + DIRECTION[b]![0] * gap, pb[1] + DIRECTION[b]![1] * gap];
     const s0: Point = [p0[0] + DIRECTION[a]![0] * stub, p0[1] + DIRECTION[a]![1] * stub];
@@ -259,7 +265,8 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
     obstacles.push(box);
   }
   const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
-  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: sidesOf(start), toSides: sidesOf(end) });
+  const round = (e: ServerElement): boolean => e.type === 'diamond' || e.type === 'ellipse';
+  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: sidesOf(start), toSides: sidesOf(end), fromRound: round(start), toRound: round(end) });
   if (!path) return false;
   setPath(arrow, path);
   return true;

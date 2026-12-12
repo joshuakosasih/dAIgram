@@ -36,6 +36,29 @@ await check('a label given as label: { text } on the shape, as the server stores
   assert.deepEqual(kinds(report), ['text-overflow']);
 });
 
+await check('the text of a diamond or an ellipse has about half or 0.7 of its box, not all of it', () => {
+  const long = 'Creation allowed for this trigger?';
+  assert.deepEqual(kinds(checkLayout([box('d', 0, 0, 209, 100, { type: 'diamond', label: { text: long }, fontSize: 16 })])), ['text-overflow']);
+  assert.deepEqual(kinds(checkLayout([box('e', 0, 0, 200, 60, { type: 'ellipse', label: { text: long }, fontSize: 16 })])), ['text-overflow']);
+  assert.deepEqual(checkLayout([box('d', 0, 0, 209, 100, { type: 'diamond', label: { text: 'Allowed?' }, fontSize: 16 })]).issues, [], 'a short label fits a diamond');
+});
+
+await check('a label renamed to a longer text keeps its old measure from the browser, which the checker does not trust', () => {
+  const stale = { id: 't', type: 'text', x: 20, y: 30, width: 60, height: 20, containerId: 'd', text: 'Creation allowed for this trigger?', fontSize: 16 };
+  const report = checkLayout([{ ...box('d', 0, 0, 160, 100, { type: 'diamond' }), boundElements: [{ id: 't', type: 'text' }] }, stale]);
+  assert.deepEqual(kinds(report), ['text-overflow'], 'not oversized, as it was when the old size was believed');
+});
+
+await check('an arrow joined to a shape but left behind by a move is reported, as is one that stops a few pixels short', () => {
+  const link = (x, w, extra = {}) => ({ id: 'ar', type: 'arrow', x, y: 40, width: w, height: 0, points: [[0, 0], [w, 0]], start: { id: 'a' }, end: { id: 'b' }, ...extra });
+  const shapes = [box('a', 0, 0, 160, 80, { text: 'Web app' }), box('b', 300, 0, 160, 80, { text: 'API' })];
+  assert.deepEqual(checkLayout([...shapes, link(168, 124)]).issues, []);
+  assert.deepEqual(checkLayout([...shapes, link(165, 126)]).issues, [], 'a few pixels short is the gap');
+  const left = checkLayout([...shapes.map(s => (s.id === 'b' ? { ...s, x: 600, y: 100 } : s)), link(168, 124)]);
+  assert.deepEqual(kinds(left), ['detached-arrow']);
+  assert.match(left.issues[0].message, /ends \d+ px from/);
+});
+
 await check('a bound text element that was measured by the browser is trusted over the estimate', () => {
   const report = checkLayout([{ ...box('a', 0, 0, 200, 80), boundElements: [{ id: 't', type: 'text' }] },
     { id: 't', type: 'text', x: 20, y: 20, width: 260, height: 25, text: 'Too wide', containerId: 'a', fontSize: 20 }]);
