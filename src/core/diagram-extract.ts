@@ -193,6 +193,12 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (owner && !owner.body) rowsOf.set(owner, [...(rowsOf.get(owner) ?? []), text]);
     else notes.push({ id: text.id, text: String(text.text).trim() });
   }
+  // A shape drawn as several elements (a cylinder, a cloud) has the others grouped with its box: they go with the node.
+  for (const element of elements) {
+    if (intentOf(element).part !== 'shape') continue;
+    const owner = nodes.find(node => byElement.get(node.element)?.groupIds?.some(group => element.groupIds?.includes(group)));
+    if (owner) (owner.contents ??= []).push(element.id);
+  }
   for (const element of elements) {
     const intent = intentOf(element);
     if (intent.part || intent.group || nodeOfElement.has(element.id) || (element.type !== 'line' && !SHAPES.has(element.type))) continue;
