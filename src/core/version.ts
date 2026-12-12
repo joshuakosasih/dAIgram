@@ -28,14 +28,7 @@ const compare = (a: string, b: string): number => {
   if (numeric) return numeric;
   if (x.pre === y.pre) return 0;
   if (!x.pre || !y.pre) return !x.pre ? 1 : -1;
-  // Dot-separated parts one by one, numbers as numbers (beta.10 is after beta.2).
-  const [px, py] = [x.pre.split('.'), y.pre.split('.')];
-  for (let i = 0; i < Math.min(px.length, py.length); i++) {
-    const [m, n] = [Number(px[i]), Number(py[i])];
-    const order = Number.isNaN(m) || Number.isNaN(n) ? (px[i]! < py[i]! ? -1 : px[i]! > py[i]! ? 1 : 0) : m - n;
-    if (order) return order;
-  }
-  return px.length - py.length;
+  return x.pre.localeCompare(y.pre, 'en', { numeric: true }); // beta.10 is after beta.2
 };
 
 /**

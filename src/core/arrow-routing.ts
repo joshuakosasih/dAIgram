@@ -37,10 +37,12 @@ function port(rect: Rect, side: Side, other: Rect, round: boolean, otherRound: b
   const shared = side % 2 === 1
     ? overlap(rect.y, rect.y + rect.height, other.y, other.y + other.height)
     : overlap(rect.x, rect.x + rect.width, other.x, other.x + other.width);
-  // The other shape's middle, if it is round and that is within the shared range, which a straight arrow can then meet.
-  const [lo, hi] = side % 2 === 1 ? [other.y, other.y + other.height] : [other.x, other.x + other.width];
-  const aim = (lo + hi) / 2;
-  const along = round ? undefined : shared ? (otherRound && aim >= shared[0] && aim <= shared[1] ? aim : (shared[0] + shared[1]) / 2) : undefined;
+  let along: number | undefined;
+  if (shared && !round) {
+    // A round neighbour is met at its middle, if that is within the shared range, so a straight arrow can reach it.
+    const aim = side % 2 === 1 ? other.y + other.height / 2 : other.x + other.width / 2;
+    along = otherRound && aim >= shared[0] && aim <= shared[1] ? aim : (shared[0] + shared[1]) / 2;
+  }
   if (side === 0) return [along ?? cx, rect.y];
   if (side === 2) return [along ?? cx, rect.y + rect.height];
   return side === 1 ? [rect.x + rect.width, along ?? cy] : [rect.x, along ?? cy];
@@ -177,7 +179,8 @@ export function routeOrthogonal(from: Rect, to: Rect, obstacles: readonly Rect[]
   const solid = obstacles.filter(o => !contains(o, from) && !contains(o, to));
   // The last stretch before a shape is straight and long enough to carry an arrowhead; between shapes close together
   // it is as short as the margin allows.
-  return bestRoute(from, to, solid, 30, { margin, gap, bendCost, fromSides, toSides, fromRound, toRound }) ?? bestRoute(from, to, solid, margin, { margin, gap, bendCost, fromSides, toSides, fromRound, toRound });
+  const settings = { margin, gap, bendCost, fromSides, toSides, fromRound, toRound };
+  return bestRoute(from, to, solid, 30, settings) ?? bestRoute(from, to, solid, margin, settings);
 }
 
 // Leaving a shape on the side that faces the other, and arriving on the side that faces back, reads as a flow; any other

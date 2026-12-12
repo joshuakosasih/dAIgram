@@ -64,8 +64,8 @@ export async function status(argv: string[]): Promise<void> {
   printJson({
     running: true,
     url: EXPRESS_SERVER_URL,
-    // The CLI and the server are installed apart, so they can differ; `server` is absent for one that predates this field.
-    version: { cli, server: health.version, match: health.version === cli, ...(mismatch ? { note: mismatch } : {}) },
+    // `server` is absent on servers before 0.4.0.
+    version: { cli, server: health.version, match: !mismatch, ...(mismatch ? { note: mismatch } : {}) },
     // Prefer the pid the server reports about itself; the pidfile can be stale
     pid: health.pid ?? readPidFile(canvasPort()) ?? undefined,
     elements: health.elements_count,

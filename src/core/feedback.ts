@@ -22,22 +22,21 @@ export interface Feedback {
 /** What helps to reproduce a report: versions, platform and renderers. Never anything from the diagram. */
 async function diagnostics(): Promise<string> {
   const cli = packageVersion();
-  const lines = [`- daigram CLI: ${cli}`, `- platform: ${process.platform} ${process.arch}, Node ${process.version}`];
+  const lines = [`- daigram CLI: ${cli}`];
   try {
     const health = await getHealth(1500);
-    lines.splice(1, 0, `- daigram server: ${health.version ?? 'older than 0.4.0 (no version reported)'}`);
+    lines.push(`- daigram server: ${health.version ?? 'older than 0.4.0 (no version reported)'}`, `- platform: ${process.platform} ${process.arch}, Node ${process.version}`);
     if (health.renderers) lines.push(`- renderers: headless ${health.renderers.node ? 'yes' : 'no'}, browser tabs ${health.renderers.browser}`);
     lines.push(`- canvas saved to disk: ${health.durable_state_enabled ? 'yes' : 'no'}`);
     const mismatch = versionMismatch(cli, health.version, health.durable_state_enabled);
     if (mismatch) lines.push(`- versions differ: ${mismatch}`);
   } catch {
-    lines.push('- daigram server: not running here');
+    lines.push(`- platform: ${process.platform} ${process.arch}, Node ${process.version}`, '- daigram server: not running here');
   }
   return `## Diagnostics\n\n${lines.join('\n')}`;
 }
 
-// By characters, not UTF-16 units: a cut through an emoji would leave half of it, which cannot be put in a link.
-// A lone half of an emoji (from a cut or a bad paste) cannot be put in a link: it becomes the replacement character.
+// A lone half of an emoji (from a cut or a bad paste) cannot be URI-encoded: it becomes the replacement character.
 const wellFormed = (text: string): string => text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
 const clip = (text: string, characters: number): string => Array.from(text).slice(0, characters).join('');
 const firstLine = (text: string): string => clip(text.split('\n').find(line => line.trim())?.replace(/^#+\s*/, '').trim() ?? 'Feedback', 80);

@@ -2,7 +2,6 @@ import { parseArgs } from '../args.js';
 import { printJson, readTextInput } from '../util.js';
 import { prepareFeedback } from '../../core/feedback.js';
 
-// Prepares a report to send: the same as the submit_feedback tool. Nothing is sent from here.
 export async function feedback(argv: string[]): Promise<void> {
   const { positionals, flags } = parseArgs(argv, { title: { takesValue: true }, 'no-diagnostics': { takesValue: false } });
   const text = await readTextInput(positionals[0], 'feedback');
