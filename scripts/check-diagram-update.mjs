@@ -340,6 +340,9 @@ try {
     for (const e of await scene()) await fetch(`${base}/api/elements/${encodeURIComponent(e.id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ groupIds: [...(e.groupIds ?? []), 'outer'] }) });
     const regrouped = await tool('extract_diagram', {});
     assert.ok(regrouped.nodes.every(n => n.contents?.length >= 1) && regrouped.nodes.find(n => n.id === 'db').contents.every(id => id.startsWith('db:')));
+    // An arrow drawn by hand ends at whatever outline is nearest, often the lid or the head: it still joins the shape.
+    await tool('create_element', { id: 'by-hand', type: 'arrow', x: 0, y: 0, startElementId: 'who:head', endElementId: 'db:lid' });
+    assert.ok((await tool('extract_diagram', {})).edges.some(e => e.from === 'who' && e.to === 'db' && e.element === 'by-hand'));
     const piecesOf = async id => (await scene()).filter(e => e.groupIds?.some(g => g.startsWith(`${id}:`))).length;
     assert.ok((await piecesOf('db')) >= 3, 'a cylinder is a body, a lid and a box');
 
@@ -353,6 +356,7 @@ try {
     await tool('update_diagram', { remove: { nodes: ['db'] } });
     assert.equal(await piecesOf('db'), 0, 'every piece of the removed shape went with it');
     assert.ok(!(await scene()).some(e => e.id === 'db' || e.id.startsWith('db:')));
+    assert.ok(!(await scene()).some(e => e.id === 'by-hand'), 'an arrow bound to a piece goes with the shape');
   });
 
   await check('the open canvas is told to select what was added and changed', async () => {

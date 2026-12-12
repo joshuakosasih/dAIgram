@@ -85,7 +85,7 @@ export async function updateDiagram(args: unknown) {
   for (const ref of remove?.nodes ?? []) { const node = findNode(canvas, ref); removedNodes.set(node.id, node); }
   const removedArrows = new Set<string>();
   for (const node of removedNodes.values()) {
-    const owned = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(node.columns ?? {})]);
+    const owned = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(node.columns ?? {}), ...(node.contents ?? [])]);
     const attached = all.filter(e => e.type === 'arrow' && arrowEnds(e).some(end => end && owned.has(end))).map(e => e.id);
     const outside = attached.find(id => !inScope.has(id));
     if (outside) throw new Error(`${named(node)} has an arrow that is not on this frame, so it cannot be removed from here`);

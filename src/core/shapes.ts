@@ -1,6 +1,7 @@
 // Shapes Excalidraw has no element for: a cylinder (a database), a horizontal one (a queue), a cloud and a person. Each is a
-// few ordinary elements, so a person can still resize, recolour and move it. The label and the arrows' end sit on a see-through
-// rectangle that has the shape's box: Excalidraw binds an arrow only to a rectangle, a diamond or an ellipse, not to a line.
+// few ordinary elements, so a person can still resize, recolour and move it. The label and the ends of the arrows a diagram
+// draws sit on a see-through rectangle that has the shape's box (Excalidraw binds an arrow only to a rectangle, a diamond or
+// an ellipse, not to a line); an arrow drawn by hand may bind to a lid or a head instead, which extract reads as the shape.
 export const SHAPE_KINDS = ['database', 'queue', 'cloud', 'person'] as const;
 export type ShapeKind = typeof SHAPE_KINDS[number];
 

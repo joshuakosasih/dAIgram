@@ -7,7 +7,7 @@ test('the Library gets a database, a queue, a cloud and a person once, and a del
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await expect.poll(async () => (await stored(page)).map(item => item.name).sort()).toEqual(['Cloud', 'Database', 'Person', 'Queue']);
   const items = await stored(page);
-  // Each is a few elements, grouped, and the label is on the box that arrows will attach to.
+  // Each is a few elements, grouped, with a label.
   for (const item of items) {
     expect(item.elements.length).toBeGreaterThanOrEqual(3);
     expect(item.elements.some(e => e.type === 'text')).toBe(true);
