@@ -50,6 +50,8 @@ export function uniqueFrameName(frames: readonly Frame[], wanted?: string, excep
   for (let n = wanted ? 2 : 1; ; n++) if (fresh(`${base} ${n}`)) return `${base} ${n}`
 }
 
+// The same limit the server holds names to (MAX_FRAME_NAME in src/core/frames.ts): a long name makes the tab bar scroll.
+export const MAX_FRAME_NAME = 24
 export const FRAME_WIDTH = 1600
 export const FRAME_HEIGHT = 1000
 // A frame has room to grow before it meets the next one, so frames start a good way apart.

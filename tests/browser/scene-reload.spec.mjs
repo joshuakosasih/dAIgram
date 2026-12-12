@@ -434,9 +434,8 @@ test('normal select-all deletion can still autosync an empty scene', async ({ pa
   await page.mouse.click(850, 650);
   await page.keyboard.press('v');
   await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.press('Delete');
-  // Excalidraw deletes the selected frame first and selects its remaining
-  // children. A second Delete removes those children as well.
+  // A selected frame goes with what is on it, after asking.
+  page.once('dialog', d => d.accept());
   await page.keyboard.press('Delete');
   await expect.poll(() => serverScene(request)).toEqual([]);
   await page.reload();
