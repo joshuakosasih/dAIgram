@@ -260,6 +260,17 @@ try {
     assert.ok((await scene()).some(e => e.id === 'two'), 'nothing was removed');
   });
 
+  await check('a node added upstream of the top node of a frame stays inside the frame instead of above its corner', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Work', width: 900, height: 600 });
+    await tool('layout_diagram', { nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], frame: 'Work' });
+    await tool('update_diagram', { frame: 'Work', add: { nodes: [{ id: 'up', label: 'Upstream' }], edges: [{ from: 'up', to: 'a' }] } });
+    const frame = (await scene()).find(e => e.type === 'frame');
+    const up = (await scene()).find(e => e.id === 'up');
+    assert.ok(up.x >= frame.x && up.y >= frame.y, 'not above or left of the frame corner');
+    assert.deepEqual((await tool('check_layout', { frame: 'Work' })).issues, [], 'and nothing is clipped');
+  });
+
   await check('on a frame a new arrow can end at a node on another frame, and then belongs to neither', async () => {
     await clear();
     await tool('add_frame', { name: 'Left', width: 900, height: 500 });

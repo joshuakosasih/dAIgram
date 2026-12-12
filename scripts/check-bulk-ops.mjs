@@ -166,6 +166,22 @@ try {
     assert.equal((await tool('move_elements_to_frame', { ids: ['mv1'], frame: 'F1' })).reassigned, 1);
   });
 
+  await check('moving a whole diagram moves an arrow bound as Excalidraw binds it (a converted Mermaid diagram), but not one with a shape left behind', async () => {
+    const bound = { id: 'nat', type: 'arrow', x: 6120, y: 30, width: 180, height: 0, points: [[0, 0], [180, 0]], startBinding: { elementId: 'nb1', focus: 0, gap: 1 }, endBinding: { elementId: 'nb2', focus: 0, gap: 1 }, boundElements: [{ id: 'nat-label', type: 'text' }] };
+    const tag = { id: 'nat-label', type: 'text', x: 6190, y: 20, width: 40, height: 20, text: 'yes', originalText: 'yes', containerId: 'nat' };
+    await seed([box('nb1', 6000, 0), box('nb2', 6300, 0), bound, tag]);
+    await tool('move_elements', { ids: ['nb1', 'nb2'], dx: 40, dy: 25 });
+    assert.deepEqual([(await find('nat-label')).x, (await find('nat-label')).y], [6230, 45], 'its label moved with it, once');
+    // Named along with its shapes, a label moves once and is listed once.
+    const named = await tool('move_elements', { ids: ['nb1', 'nb2', 'nat-label'], dx: 10, dy: 0 });
+    assert.deepEqual([(await find('nat-label')).x, named.ids.filter(id => id === 'nat-label').length], [6240, 1]);
+    await tool('move_elements', { ids: ['nb1', 'nb2'], dx: -10, dy: 0 });
+    assert.deepEqual([(await find('nat')).x, (await find('nat')).y], [6160, 55], 'it moved with its two shapes');
+    await tool('move_elements', { ids: ['nb1'], dx: 10, dy: 0 });
+    assert.deepEqual([(await find('nat')).x, (await find('nat')).y], [6160, 55], 'with one shape left behind it stays');
+    assert.deepEqual([(await find('nat-label')).x, (await find('nat-label')).y], [6230, 45], 'and so does its label');
+  });
+
   await check('query_elements pages and narrows what it returns; without options it is the plain list', async () => {
     const total = (await scene()).length;
     const page = await tool('query_elements', { limit: 3, offset: 1, fields: ['type', 'x'] });

@@ -680,6 +680,19 @@ export const tools: Tool[] = [
     }
   },
   {
+    name: 'submit_feedback',
+    description: 'Write up the user\'s feedback on daigram for sending: use it when they want to report a problem, a suggestion or what worked. Write the text from their experience: what worked, what did not (with the steps to reproduce it), and what would help; keep their diagrams and private details out unless they say to put them in. Versions, platform and renderers are added for you. This sends nothing: it saves a copy and returns a GitHub issue link with the text filled in, which you give to the user to open, read and send.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The feedback, in Markdown' },
+        title: { type: 'string', description: 'A short title (default: the first line)' },
+        diagnostics: { type: 'boolean', description: 'Add the versions and platform (default true)' }
+      },
+      required: ['text']
+    }
+  },
+  {
     name: 'list_frames',
     description: 'List the canvas frames in tab order: id, name, position (1 = first tab), canvasX/canvasY (canvas coordinates, for orientation only), size, shape count, open comments, and any frames it overlaps. Tools that take a frame use positions relative to its top-left corner (0, 0, never negative); the others use canvas coordinates. Work one frame at a time on a large canvas.',
     inputSchema: { type: 'object', properties: {} }

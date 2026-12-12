@@ -29,6 +29,7 @@ import {
 import { z } from 'zod';
 import WebSocket from 'ws';
 import { isMainModule } from './core/entry.js';
+import { packageVersion } from './core/version.js';
 import { shapeLibrary } from './core/shape-library.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
@@ -1777,6 +1778,7 @@ app.get('/health', (req: Request, res: Response) => {
   const canvas = req.canvas;
   res.json({
     status: 'healthy',
+    version: packageVersion(),
     timestamp: new Date().toISOString(),
     elements_count: canvas.elements.size,
     websocket_clients: clientsOf(canvas).size,

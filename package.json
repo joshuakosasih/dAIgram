@@ -1,6 +1,6 @@
 {
   "name": "daigram",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Whiteboard for humans and AI agents, drawing on the same live canvas: each sees, comments on and refines the other's work. CLI, MCP server and agent skill with auto-layout, arrow routing, layout checks and a built-in AI chat.",
   "main": "dist/index.js",
   "type": "module",
@@ -20,7 +20,7 @@
     "production": "npm run build && npm run canvas",
     "prepublishOnly": "npm run build",
     "sync:skills": "node scripts/sync-skills.mjs",
-    "test": "npm run test:mcp && npm run test:bind && npm run test:render && npm run test:state && npm run test:durable && npm run test:share && npm run test:paths && npm run test:headers && npm run test:guard && npm run test:comments && npm run test:frames && npm run test:canvases && npm run test:mcphttp && npm run test:bulk && npm run test:routing && npm run test:layout && npm run test:diagram && npm run test:ai && npm run test:skill && npm run test:mermaid",
+    "test": "npm run test:mcp && npm run test:bind && npm run test:render && npm run test:state && npm run test:durable && npm run test:share && npm run test:paths && npm run test:headers && npm run test:guard && npm run test:comments && npm run test:frames && npm run test:canvases && npm run test:mcphttp && npm run test:bulk && npm run test:routing && npm run test:layout && npm run test:diagram && npm run test:ai && npm run test:version && npm run test:feedback && npm run test:skill && npm run test:mermaid",
     "test:bind": "npm run build:server && node scripts/check-local-bind.mjs",
     "test:mcp": "npm run build:server && node scripts/check-mcp-stdio.mjs",
     "test:render": "npm run build:server && node scripts/check-render.mjs",
@@ -42,6 +42,8 @@
     "test:routing": "npm run build:server && node scripts/check-arrow-routing.mjs",
     "test:layout": "npm run build:server && node scripts/check-layout.mjs",
     "test:diagram": "npm run build:server && node scripts/check-diagram.mjs && node scripts/check-diagram-extract.mjs && node scripts/check-diagram-update.mjs && node scripts/check-sequence.mjs && node scripts/check-converted-intent.mjs && node scripts/check-er.mjs && node scripts/check-columns.mjs",
+    "test:version": "npm run build:server && node scripts/check-version.mjs",
+    "test:feedback": "npm run build:server && node scripts/check-feedback.mjs",
     "test:skill": "npm run build:server && node scripts/check-install-skill.mjs",
     "test:ai": "npm run build:server && node scripts/check-ai.mjs && node scripts/check-ai-api.mjs",
     "type-check": "npx tsc --noEmit"

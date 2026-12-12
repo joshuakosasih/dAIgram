@@ -43,9 +43,9 @@ const rightOfAll = (size: { width: number; height: number }, obstacles: readonly
 
 export function placeNode(
   size: { width: number; height: number },
-  options: { anchors: readonly Anchor[]; direction: 'down' | 'right'; obstacles: readonly Box[]; within?: Box }
+  options: { anchors: readonly Anchor[]; direction: 'down' | 'right'; obstacles: readonly Box[]; within?: Box; frame?: Box }
 ): { x: number; y: number } {
-  const { anchors, direction, obstacles, within } = options;
+  const { anchors, direction, obstacles, within, frame } = options;
   // The source of an arrow into the new node leads: the node goes after it.
   const lead = anchors.find(a => a.after) ?? anchors[0];
   if (!lead) return (within && insideZone(size, obstacles, within)) || rightOfAll(size, obstacles);
@@ -58,16 +58,25 @@ export function placeNode(
   const baseAcross = anchorAcross + anchorAcrossSize / 2 - acrossSize / 2;
   const sign = lead.after ? 1 : -1;
 
-  const candidate = (row: number, side: number): Box => {
-    const [along, across] = [baseAlong + sign * row * (alongSize + GAP), baseAcross + side * (acrossSize + GAP)];
+  const candidate = (row: number, side: number, step: number): Box => {
+    const [along, across] = [baseAlong + step * row * (alongSize + GAP), baseAcross + side * (acrossSize + GAP)];
     return down ? { x: across, y: along, ...size } : { x: along, y: across, ...size };
   };
   const sidesInOrder = [0, ...Array.from({ length: SIDEWAYS }, (_, i) => [i + 1, -(i + 1)]).flat()];
-  for (const limit of within ? [within, undefined] : [undefined]) {
-    for (let row = 0; row < TRIES; row++) {
-      for (const side of sidesInOrder) {
-        const box = candidate(row, side);
-        if (clear(box, obstacles) && (!limit || inside(box, limit))) return { x: box.x, y: box.y };
+  // A frame clips what is above or left of its corner, which is the origin of its coordinates and does not move: inside it,
+  // with room on the anchor's other side too, then anywhere below and right of that corner (the frame grows), and only then free.
+  const tiers: Array<[Box | undefined, number[]]> = [
+    ...(within ? [[within, [sign]] as [Box, number[]]] : []),
+    ...(frame ? [[frame, [sign, -sign]] as [Box, number[]], [{ ...frame, width: Infinity, height: Infinity }, [sign, -sign]] as [Box, number[]]] : []),
+    [undefined, [sign]]
+  ];
+  for (const [limit, signs] of tiers) {
+    for (const direction of signs) {
+      for (let row = 0; row < TRIES; row++) {
+        for (const side of sidesInOrder) {
+          const box = candidate(row, side, direction);
+          if (clear(box, obstacles) && (!limit || inside(box, limit))) return { x: box.x, y: box.y };
+        }
       }
     }
   }

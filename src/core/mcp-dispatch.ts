@@ -50,6 +50,7 @@ import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, int
 import { describeComments, resolveComments } from './comment-ops.js';
 import { fromFrameSpace, toFrameSpace } from './frames.js';
 import { exportToExcalidrawUrl } from './share-url.js';
+import { prepareFeedback } from './feedback.js';
 import { DIAGRAM_DESIGN_GUIDE } from './design-guide.js';
 import { sceneState, ensureCanvasReadyForMcpTool, toolNeedsCanvasBeforeDispatch } from './canvas-state.js';
 
@@ -730,6 +731,11 @@ export async function callExcalidrawTool(
             }
           ]
         };
+      }
+      case 'submit_feedback': {
+        const params = z.object({ text: z.string().min(1).max(20000), title: z.string().max(120).optional(), diagnostics: z.boolean().optional() }).parse(args);
+        const result = await prepareFeedback(params.text, params.title, { diagnose: params.diagnostics ?? true });
+        return json({ ...result, next: 'Nothing has been sent. Give the user issueUrl to open, read and send as a GitHub issue.' });
       }
       case 'list_frames':
         return json(await listFrameSummaries());

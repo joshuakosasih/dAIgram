@@ -96,11 +96,20 @@ async function step(write: () => Promise<unknown>, done: string[], id: string): 
 // Moves elements with their labels and groups (all of an outer group, as selecting one does). An arrow joined to a
 // shape follows it (the server reroutes it); only a free arrow is moved by hand.
 export async function moveElements(ids: readonly string[], dx: number, dy: number): Promise<string[]> {
-  const targets = withCompanions(await getElements(), ids);
+  const all = await getElements();
+  const named = withCompanions(all, ids);
+  const going = new Set(named.map(e => e.id));
+  // The server follows an arrow joined by start/end when its shapes move. One bound as Excalidraw binds it (a converted Mermaid
+  // diagram) is not followed: it moves, even if it was not named, when both its shapes do, and so does its label.
+  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: unknown; end?: unknown };
+  const nativeArrows = (all as Joins[]).filter(e => e.type === 'arrow' && !e.start && !e.end && [e.startBinding, e.endBinding].every(b => b?.elementId && going.has(b.elementId)));
+  const unnamed = nativeArrows.filter(a => !going.has(a.id));
+  const unnamedIds = new Set(unnamed.map(a => a.id));
+  const labels = all.filter(e => e.type === 'text' && e.containerId && unnamedIds.has(e.containerId) && !going.has(e.id));
+  const native = new Set(nativeArrows.map(a => a.id));
   const moved: string[] = [];
-  for (const e of targets) {
-    const joined = e as ServerElement & { startBinding?: unknown; endBinding?: unknown; start?: unknown; end?: unknown };
-    if ((e.type === 'arrow' || e.type === 'line') && (joined.startBinding || joined.endBinding || joined.start || joined.end)) continue;
+  for (const e of [...named, ...unnamed, ...labels] as Joins[]) {
+    if ((e.type === 'arrow' || e.type === 'line') && (e.startBinding || e.endBinding || e.start || e.end) && !native.has(e.id)) continue;
     await step(() => updateElementStrict({ id: e.id, x: e.x + dx, y: e.y + dy }), moved, e.id);
   }
   return moved;

@@ -500,6 +500,8 @@ async function assertCanvasIdentity(): Promise<void> {
 
 export interface HealthStatus {
   status: string;
+  /** The server's version (0.4.0 and later report it). */
+  version?: string;
   timestamp: string;
   elements_count: number;
   websocket_clients: number;
