@@ -324,6 +324,14 @@ await check('frame delete removes the frame and its shapes, and leaves other fra
   assert.deepEqual((await live()).map(e => e.id).sort(), ['b', 'rb']);
 });
 
+await check('MCP: a frame name longer than 24 characters is refused with a message, and 24 is fine', async () => {
+  await reset([frame('a', 'Alpha', 0, 0)]);
+  const refused = await mcp('add_frame', { name: 'x'.repeat(25) });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /at most 24 characters/);
+  assert.equal((await mcp('add_frame', { name: 'y'.repeat(24) })).isError, false);
+});
+
 await check('MCP: list, add and reorder frames', async () => {
   await reset([frame('a', 'Alpha', 0, 0), { id: 'ra', type: 'rectangle', x: 10, y: 10, width: 50, height: 50, frameId: 'a' }]);
   const added = (await mcp('add_frame', { name: 'Beta' })).json().frame;

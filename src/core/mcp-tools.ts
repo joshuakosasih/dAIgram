@@ -690,7 +690,7 @@ export const tools: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Unique frame name' },
+        name: { type: 'string', description: 'Unique frame name: a short label for the tab, at most 24 characters' },
         width: { type: 'number', exclusiveMinimum: 0, description: 'Default 1600' },
         height: { type: 'number', exclusiveMinimum: 0, description: 'Default 1000' },
         around: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Element ids to wrap; width and height are then taken from them' },

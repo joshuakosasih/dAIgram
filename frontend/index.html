@@ -435,6 +435,10 @@
             cursor: pointer;
         }
 
+        /* The line tool is for dividers and outlines, not connectors: it goes last in the toolbar, before the extra tools. */
+        .excalidraw .ToolIcon:has([data-testid="toolbar-line"]) { order: 20; }
+        .excalidraw .App-toolbar__extra-tools-trigger { order: 21; }
+
         .frame-dim-layer {
             position: absolute;
             inset: 0;
@@ -471,7 +475,8 @@
         .excalidraw .layer-ui__wrapper .scroll-back-to-content { bottom: 76px; }
 
         .frames-bar button { flex: none; padding: 6px 12px; white-space: nowrap; }
-        .frame-tab { background: #f1f3f5; color: inherit; }
+        .frame-tab-name { display: block; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+        .frame-tab { display: inline-flex; align-items: center; gap: 6px; background: #f1f3f5; color: inherit; }
         .frame-tab:hover { background: #e9ecef; }
         .frame-tab.active { background: #4c6ef5; color: #fff; }
         .frame-tab.drop { box-shadow: inset 3px 0 0 #f59f00; }

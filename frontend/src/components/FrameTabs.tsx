@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { MAX_FRAME_NAME } from '../utils/frames'
 import type { Frame } from '../utils/frames'
 
 interface Props {
@@ -28,6 +29,7 @@ function NameInput({ initial, commit, cancel }: { initial: string; commit: (name
       className="frame-name-input"
       aria-label="Frame name"
       defaultValue={initial}
+      maxLength={MAX_FRAME_NAME}
       autoFocus
       onBlur={(event) => commit(event.target.value)}
       onKeyDown={(event) => {
@@ -61,6 +63,7 @@ export function FrameTabs(props: Props): JSX.Element {
               key={frame.id}
               role="tab"
               aria-selected={frame.id === activeId}
+              title={frame.name}
               className={`frame-tab ${frame.id === activeId ? 'active' : ''} ${overId === frame.id && dragId !== frame.id ? 'drop' : ''}`}
               draggable
               onDragStart={(event) => { event.dataTransfer.setData('text/plain', frame.id); setDragId(frame.id) }}
@@ -71,7 +74,7 @@ export function FrameTabs(props: Props): JSX.Element {
               onDoubleClick={() => props.onStartRename(frame.id)}
               onContextMenu={(event) => { event.preventDefault(); setMenu({ id: frame.id, x: event.clientX, y: event.clientY }) }}
             >
-              {frame.name}
+              <span className="frame-tab-name">{frame.name}</span>
               {(openComments.get(frame.id) ?? 0) > 0 && (
                 <span className="frame-comments" aria-label={`${openComments.get(frame.id)} open comments`}>{openComments.get(frame.id)}</span>
               )}
