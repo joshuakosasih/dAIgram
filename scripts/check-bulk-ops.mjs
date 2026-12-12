@@ -172,6 +172,10 @@ try {
     await seed([box('nb1', 6000, 0), box('nb2', 6300, 0), bound, tag]);
     await tool('move_elements', { ids: ['nb1', 'nb2'], dx: 40, dy: 25 });
     assert.deepEqual([(await find('nat-label')).x, (await find('nat-label')).y], [6230, 45], 'its label moved with it, once');
+    // Named along with its shapes, a label moves once and is listed once.
+    const named = await tool('move_elements', { ids: ['nb1', 'nb2', 'nat-label'], dx: 10, dy: 0 });
+    assert.deepEqual([(await find('nat-label')).x, named.ids.filter(id => id === 'nat-label').length], [6240, 1]);
+    await tool('move_elements', { ids: ['nb1', 'nb2'], dx: -10, dy: 0 });
     assert.deepEqual([(await find('nat')).x, (await find('nat')).y], [6160, 55], 'it moved with its two shapes');
     await tool('move_elements', { ids: ['nb1'], dx: 10, dy: 0 });
     assert.deepEqual([(await find('nat')).x, (await find('nat')).y], [6160, 55], 'with one shape left behind it stays');

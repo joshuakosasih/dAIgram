@@ -81,6 +81,12 @@ await check('an emoji at a cut, or half of one, does not break the report; two r
   }
 });
 
+await check('a very long explicit title is cut, so the link still fits', async () => {
+  const result = await prepareFeedback('hi', 'a'.repeat(10000), { diagnose: false });
+  assert.equal(result.title.length, 120);
+  assert.ok(result.issueUrl.length <= 7100);
+});
+
 await check('the CLI command reads a report from stdin and prints the same, and says nothing was sent', async () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const out = await new Promise((resolve, reject) => {

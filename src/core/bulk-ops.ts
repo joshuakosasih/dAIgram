@@ -104,7 +104,7 @@ export async function moveElements(ids: readonly string[], dx: number, dy: numbe
   const nativeArrows = all.filter(e => e.type === 'arrow' && !(e as { start?: unknown }).start && !(e as { end?: unknown }).end && ends(e).every(end => end && going.has(end)));
   const moved: string[] = [];
   const unnamed = new Set(nativeArrows.filter(a => !going.has(a.id)).map(a => a.id));
-  const labels = all.filter(e => e.type === 'text' && e.containerId && unnamed.has(e.containerId));
+  const labels = all.filter(e => e.type === 'text' && e.containerId && unnamed.has(e.containerId) && !going.has(e.id));
   for (const e of [...withCompanions(all, ids), ...nativeArrows.filter(a => unnamed.has(a.id)), ...labels]) {
     const joined = e as ServerElement & { startBinding?: unknown; endBinding?: unknown; start?: unknown; end?: unknown };
     if ((e.type === 'arrow' || e.type === 'line') && (joined.startBinding || joined.endBinding || joined.start || joined.end) && !nativeArrows.includes(e)) continue;

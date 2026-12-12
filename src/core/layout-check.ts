@@ -26,8 +26,9 @@ const FRAMES = new Set(['frame', 'magicframe']);
 const MIN_GAP = 16;
 // An arrow's end this far from the shape it is joined to has been left behind (an arrow stops a few px short at most).
 const DETACHED = 24;
-// A measured label holding less than this share of the area its characters take is one the text has outgrown.
-const STALE_SHARE = 0.6;
+// A measured label holding less than this share of the area its characters take is one the text has outgrown (narrow glyphs, a
+// string of i and l, measure about 0.4 of it; a label of 34 characters kept at the size of a short one, 0.2).
+const STALE_SHARE = 0.3;
 const PADDING = 8;
 // A box is oversized when it is this many times the area of its label's box and also wastes this much room.
 const OVERSIZE_AREA = 5;
@@ -147,9 +148,12 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const needs = labelNeeds(s, boundText.get(s.id));
     if (!needs) continue;
     const { w: roomW, h: roomH } = roomOf(s);
+    // What a diamond or an ellipse can show of a label is its inscribed part, so that is what is weighed against the label.
+    const share = INSCRIBED[s.type] ?? 1;
+    const usable = { w: box.w * share, h: box.h * share };
     if (needs.h > roomH + 2 || needs.w > roomW + 2) {
       add('text-overflow', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} but its label needs about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: widen or heighten it, or shorten the text`);
-    } else if (s.strokeColor !== 'transparent' /* a box with no outline is a cloud's or a cylinder's, which holds more than its label */ && area(box) > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (box.w - needs.w > OVERSIZE_WIDTH || box.h - needs.h > OVERSIZE_HEIGHT)) {
+    } else if (s.strokeColor !== 'transparent' /* a box with no outline is a cloud's or a cylinder's, which holds more than its label */ && usable.w * usable.h > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (usable.w - needs.w > OVERSIZE_WIDTH || usable.h - needs.h > OVERSIZE_HEIGHT)) {
       add('oversized', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} for a label of about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: shrink it`);
     }
   }

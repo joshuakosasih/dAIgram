@@ -6,6 +6,7 @@ import { issuesUrl, packageVersion, versionMismatch } from './version.js';
 
 // A GitHub issue link carries its text in the URL, which stops being accepted a little past 8000 characters.
 const MAX_URL = 7000;
+const MAX_TITLE = 120;
 
 export interface Feedback {
   title: string;
@@ -73,7 +74,7 @@ function saveCopy(dir: string, content: string): string {
  */
 export async function prepareFeedback(text: string, title?: string, { diagnose = true }: { diagnose?: boolean } = {}): Promise<Feedback> {
   const clean = wellFormed(text);
-  const heading = wellFormed(title?.trim() || firstLine(clean));
+  const heading = wellFormed(clip(title?.trim() || firstLine(clean), MAX_TITLE));
   const body = `${clean.trim()}${diagnose ? `\n\n${await diagnostics()}` : ''}\n`;
 
   let savedTo: string | undefined;

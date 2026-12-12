@@ -25,6 +25,8 @@ await check('equal versions say nothing; an older, a missing and a newer server 
   assert.match(versionMismatch('0.4.0', '0.10.0'), /newer/, 'versions are compared by number, not as text');
   assert.match(versionMismatch('0.4.0', '0.4.0-beta.1'), /older than this CLI/, 'a pre-release is older than its release');
   assert.match(versionMismatch('0.4.0-beta.1', '0.4.0'), /newer than this CLI/);
+  assert.match(versionMismatch('0.4.0-beta.2', '0.4.0-beta.10'), /newer than this CLI/, 'beta.10 is after beta.2');
+  assert.match(versionMismatch('0.4.0-beta.10', '0.4.0-beta.2'), /older than this CLI/);
   assert.match(versionMismatch('0.4.0', '0.3.0'), /only in memory/);
   assert.match(versionMismatch('0.4.0', '0.3.0', true), /saved to disk/);
 });

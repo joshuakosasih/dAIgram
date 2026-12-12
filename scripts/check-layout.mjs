@@ -50,6 +50,13 @@ await check('a label the browser measured, wrapped on several lines, in a diamon
   assert.deepEqual(checkLayout(measured(box('e', 0, 0, 68, 68, { type: 'ellipse' }), 'End', 37, 25)).issues, []);
 });
 
+await check('a measured label of narrow glyphs is not taken for a stale one, and a diamond sized for its label is not called oversized', () => {
+  const narrow = { id: 't', type: 'text', x: 10, y: 10, width: 73, height: 25, containerId: 'r', text: 'llllllllll iiii', fontSize: 20 };
+  assert.deepEqual(checkLayout([{ ...box('r', 0, 0, 110, 50), boundElements: [{ id: 't', type: 'text' }] }, narrow]).issues, []);
+  // layout_diagram gives a decision about 2.2 times the label, and an ellipse 1.8 times: neither is too big for it.
+  assert.deepEqual(checkLayout([box('d', 0, 0, 780, 100, { type: 'diamond', label: { text: 'Is the user signed in and verified?' }, fontSize: 16 })]).issues, []);
+});
+
 await check('a label renamed to a longer text keeps its old measure from the browser, which the checker does not trust', () => {
   const stale = { id: 't', type: 'text', x: 20, y: 30, width: 60, height: 20, containerId: 'd', text: 'Creation allowed for this trigger?', fontSize: 16 };
   const report = checkLayout([{ ...box('d', 0, 0, 160, 100, { type: 'diamond' }), boundElements: [{ id: 't', type: 'text' }] }, stale]);
