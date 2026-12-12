@@ -461,3 +461,17 @@ test('Remove key leaves the connect panel open', async ({ page, request }) => {
   await expect(connect(page)).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('daigram-ai-own'))).toBeNull();
 });
+
+test('the chat sits beside the canvas and covers nothing of Excalidraw, such as the Library button', async ({ page, request }) => {
+  await mockAi(page);
+  await open(page, request);
+  const trigger = page.locator('.sidebar-trigger').first();
+  const stage = page.locator('.canvas-stage');
+  const wide = (await stage.boundingBox()).width;
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'AI chat' })).toBeVisible();
+  expect((await stage.boundingBox()).width).toBeLessThan(wide);
+  const box = await trigger.boundingBox();
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.sidebar-trigger') !== null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(hit).toBe(true);
+});
