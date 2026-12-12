@@ -29,13 +29,16 @@ type Element = ShapeElement;
 const LID = 26;
 const HEAD = 46;
 const FIGURE = 84;
+// A person is as wide as a person is, whatever the label: a long label widens the box, not the body.
+const BODY_W = 72;
 
 /** The size of a shape that holds a label of this size. */
 export function shapeSize(kind: ShapeKind, textW: number, textH: number): { width: number; height: number } {
-  if (kind === 'database') return { width: Math.max(130, Math.ceil(textW + 40)), height: Math.max(90, Math.ceil(textH + LID + 44)) };
-  if (kind === 'queue') return { width: Math.max(150, Math.ceil(textW + LID + 40)), height: Math.max(70, Math.ceil(textH + 36)) };
-  if (kind === 'cloud') return { width: Math.max(170, Math.ceil(textW / 0.7 + 20)), height: Math.max(110, Math.ceil(textH / 0.4 + 20)) };
-  return { width: Math.max(90, Math.ceil(textW + 24)), height: FIGURE + Math.ceil(textH) + 12 };
+  // The default box is 120 by 60: a cylinder is narrower and taller, a queue as wide, a cloud as wide and taller.
+  if (kind === 'database') return { width: Math.max(100, Math.ceil(textW + 40)), height: Math.max(80, Math.ceil(textH + LID + 36)) };
+  if (kind === 'queue') return { width: Math.max(120, Math.ceil(textW + LID + 40)), height: Math.max(60, Math.ceil(textH + 36)) };
+  if (kind === 'cloud') return { width: Math.max(120, Math.ceil(textW / 0.7 + 20)), height: Math.max(80, Math.ceil(textH / 0.4 + 20)) };
+  return { width: Math.max(80, Math.ceil(textW + 16)), height: FIGURE + Math.ceil(textH) + 12 };
 }
 
 const arc = (cx: number, cy: number, rx: number, ry: number, from: number, to: number, steps = 18): Point[] =>
@@ -90,8 +93,8 @@ export function shapeElements(s: ShapeSpec): Element[] {
     const [y0, y1] = [Math.min(...outline.map(p => p[1])), Math.max(...outline.map(p => p[1]))];
     return [line(`${s.id}:outline`, outline.map(([px, py]): Point => [((px - x0) / (x1 - x0)) * w, ((py - y0) / (y1 - y0)) * h])), box()];
   }
-  const head = Math.min(HEAD, w * 0.6);
+  const head = HEAD;
   const [shoulders, bottom] = [head + 4, FIGURE];
-  const torso = arc(w / 2, bottom, w * 0.4, bottom - shoulders, Math.PI, 2 * Math.PI, 20);
+  const torso = arc(w / 2, bottom, BODY_W / 2, bottom - shoulders, Math.PI, 2 * Math.PI, 20);
   return [ellipse(`${s.id}:head`, (w - head) / 2, 0, head, head), line(`${s.id}:body`, torso), box('bottom')];
 }
