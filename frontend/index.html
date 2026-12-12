@@ -347,10 +347,8 @@
         }
 
         .ai-drawer {
-            position: absolute;
-            top: 8px;
-            right: 8px;
-            bottom: 8px;
+            flex: none;
+            margin: 8px 8px 8px 0;
             z-index: 6;
             display: flex;
             flex-direction: column;
@@ -566,6 +564,7 @@
         @media (max-width: 700px) {
             .canvas-panel { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(85vw, 320px); box-shadow: 0 0 24px rgba(0,0,0,0.3); }
             /* Chat and comments rise from the bottom and leave the top of the canvas in view. */
+            .ai-drawer { position: absolute; margin: 0; }
             .ai-drawer, .comment-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 62%; max-height: none; border-radius: 12px 12px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); z-index: 25; }
             .comment-panel { height: auto; max-height: 62%; }
             /* 16px keeps iOS from zooming the page when a field is focused. */

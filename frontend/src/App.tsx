@@ -1565,13 +1565,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onDelete={deleteFrame}
           onToggleDim={toggleDim}
         />
-        <AiDrawer
-          canvasId={canvasId}
-          open={aiOpen}
-          activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
-          request={aiRequest}
-          onClose={() => setAiOpen(false)}
-        />
         <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}
@@ -1593,6 +1586,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         />
         {commentNotice && <div className="comment-notice" role="status">{commentNotice}</div>}
         </div>
+        {/* Beside the canvas, not over it: over it, the chat covered Excalidraw's Library. */}
+        <AiDrawer
+          canvasId={canvasId}
+          open={aiOpen}
+          activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
+          request={aiRequest}
+          onClose={() => setAiOpen(false)}
+        />
       </div>
     </div>
   )
