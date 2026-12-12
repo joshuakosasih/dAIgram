@@ -12,6 +12,7 @@ import { arrange } from './commands/arrange.js';
 import { check } from './commands/check.js';
 import { diff, extract, layout, updateDiagramCommand } from './commands/layout.js';
 import { installSkill } from './commands/install-skill.js';
+import { feedback } from './commands/feedback.js';
 import { render } from './commands/render.js';
 import { IMAGE_FLAG_USAGE } from './image-options.js';
 
@@ -51,6 +52,7 @@ const COMMANDS: Record<string, Command> = {
   check: { handler: check, summary: 'Report what makes the diagram hard to read: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes', usage: 'check [--frame <name|id>]' },
   share: { handler: scene.share, summary: 'Export to a shareable excalidraw.com URL', usage: 'share' },
   clear: { handler: scene.clear, summary: 'Clear the whole canvas', usage: 'clear --yes' },
+  feedback: { handler: feedback, summary: 'Prepare feedback to send: your text plus versions and platform, saved here, with a GitHub issue link', usage: 'feedback [report.md|-] [--title <text>] [--no-diagnostics]' },
   'install-skill': { handler: installSkill, summary: 'Install the bundled agent skill', usage: 'install-skill [--dir <skills-root>] [--target all|claude|codex|<skills-root>] [--print-source]  (default: all = Claude Code and Codex; prefix a folder named like an agent with ./)' }
 };
 

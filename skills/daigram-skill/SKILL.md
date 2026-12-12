@@ -331,6 +331,10 @@ An arrow between two shapes with `"elbowed": true` (and `start`/`end`, or `start
 
 `frame add <name> --around a,b,c` wraps elements in a frame fitted to them; `frame adopt <name> --ids a,b,c` puts them on an existing frame without moving them (it grows right and down; the reply counts what lies outside). Read a large canvas in pages: `query --limit 50 --offset 0 --fields type,x,y,width,height`.
 
+## Workflow: Send feedback
+
+When the user wants to tell the project what worked or did not (a problem, an idea, praise), write it up with `feedback` (MCP: `submit_feedback`), do not just say it in chat. Write from their experience: what worked; what did not, each with the steps to reproduce it and what you expected; what would help. Keep their diagrams and private details out unless they ask. Versions, platform and renderers are added for you. Nothing is sent: it saves a copy and returns a GitHub issue link with the text filled in, which you give the user to open, read and send. `status` shows the CLI and server versions; say if they differ, since an old server explains many surprises.
+
 ## Error Recovery
 
 - **Exit code 3 (canvas unreachable)?** Auto-start is disabled (`DAIGRAM_NO_AUTOSTART=1`) or a non-loopback `EXPRESS_SERVER_URL` is set. Run `start` explicitly or fix the env.

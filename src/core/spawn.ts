@@ -6,6 +6,7 @@ import { getHealth, CANVAS_SERVICE_NAME, foreignServiceError, markCanvasIdentity
 
 export { foreignServiceError };
 import { readPidFile, removePidFile } from './pidfile.js';
+import { packageVersion, versionMismatch } from './version.js';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
@@ -65,6 +66,15 @@ export function isCanvasHealth(health: { service?: string } | null): boolean {
   return health !== null && health.service === CANVAS_SERVICE_NAME;
 }
 
+// Said once per process, on stderr (stdout belongs to the command's result or to the MCP transport).
+let mismatchSaid = false;
+function warnOnMismatch(health: { version?: string; durable_state_enabled?: boolean }): void {
+  const note = mismatchSaid ? null : versionMismatch(packageVersion(), health.version, health.durable_state_enabled);
+  if (!note) return;
+  mismatchSaid = true;
+  process.stderr.write(`warning: ${note}\n`);
+}
+
 export interface EnsureResult {
   url: string;
   spawned: boolean;
@@ -92,6 +102,7 @@ export async function ensureCanvasRunning(options: { timeoutMs?: number; force?:
       throw foreignServiceError();
     }
     markCanvasIdentityVerified();
+    warnOnMismatch(existing);
     return { url: EXPRESS_SERVER_URL, spawned: false };
   }
 

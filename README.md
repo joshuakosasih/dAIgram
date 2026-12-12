@@ -240,7 +240,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 
 | Command | Description |
 |---------|-------------|
-| `start` / `stop` / `status` | Manage the canvas server (detached; `stop` identity-checks the live server via `/health` before signaling) |
+| `start` / `stop` / `status` | Manage the canvas server (detached; `stop` identity-checks the live server via `/health` before signaling). `status` shows the CLI's and the server's version, and warns when they differ (a server left running across an upgrade): every command warns once on stderr, with what to do |
 | `add [file\|-]` | Batch-create elements from a JSON array (file or stdin); `--one '{...}'` for a single element |
 | `apply [file\|-]` | One-call multi-op patch: `{"create":[...],"update":[{"id":"a","set":{...}}],"delete":["id"]}` |
 | `get <id>` / `delete <id...>` | Read / remove elements |
@@ -260,6 +260,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 | `arrange align\|distribute\|group\|ungroup\|lock\|unlock\|duplicate` | Layout ops (`--ids a,b,c`, `--to left\|horizontal\|...`) |
 | `share` | Encrypted upload → shareable URL (excalidraw.com by default; configurable self-hosted target) |
 | `clear --yes` | Wipe the canvas |
+| `feedback [report.md\|-] [--title <text>]` | Prepare feedback to send: your text plus versions and platform, a copy saved in `~/.daigram/feedback`, and a GitHub issue link with it filled in. Nothing is sent; an agent can do this for you (`submit_feedback`) |
 | `install-skill [--dir <skills-root>] [--target all\|claude\|codex\|<folder>]` | Install the portable agent skill (default: Claude Code and Codex) |
 
 Labels and arrow bindings use the agent-friendly format everywhere in the CLI: `"text"` on any shape, `"startElementId"`/`"endElementId"` on arrows — normalization is automatic. For a native frame, add a `"type":"frame"` element with a `"name"` and set `"frameId"` on its children.

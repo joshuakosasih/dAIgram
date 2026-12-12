@@ -4,6 +4,7 @@ import { ensureCanvasRunning, stopCanvas, canvasPort, isCanvasHealth, foreignSer
 import { getHealth, getSyncStatus } from '../../core/canvas-client.js';
 import { EXPRESS_SERVER_URL } from '../../core/config.js';
 import { readPidFile } from '../../core/pidfile.js';
+import { packageVersion, versionMismatch } from '../../core/version.js';
 
 export async function start(argv: string[]): Promise<void> {
   parseArgs(argv, {});
@@ -57,9 +58,14 @@ export async function status(argv: string[]): Promise<void> {
     sync = await getSyncStatus();
   } catch { /* health is enough */ }
 
+  const cli = packageVersion();
+  const mismatch = versionMismatch(cli, health.version, health.durable_state_enabled);
+  if (mismatch) note(`warning: ${mismatch}`);
   printJson({
     running: true,
     url: EXPRESS_SERVER_URL,
+    // The CLI and the server are installed apart, so they can differ; `server` is absent for one that predates this field.
+    version: { cli, server: health.version, match: health.version === cli, ...(mismatch ? { note: mismatch } : {}) },
     // Prefer the pid the server reports about itself; the pidfile can be stale
     pid: health.pid ?? readPidFile(canvasPort()) ?? undefined,
     elements: health.elements_count,
