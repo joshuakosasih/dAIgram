@@ -23,6 +23,8 @@ await check('equal versions say nothing; an older, a missing and a newer server 
   assert.match(versionMismatch('0.4.0', undefined), /does not report its version.*daigram start/);
   assert.match(versionMismatch('0.4.0', '0.4.1'), /newer than this CLI.*update the CLI/);
   assert.match(versionMismatch('0.4.0', '0.10.0'), /newer/, 'versions are compared by number, not as text');
+  assert.match(versionMismatch('0.4.0', '0.4.0-beta.1'), /older than this CLI/, 'a pre-release is older than its release');
+  assert.match(versionMismatch('0.4.0-beta.1', '0.4.0'), /newer than this CLI/);
   assert.match(versionMismatch('0.4.0', '0.3.0'), /only in memory/);
   assert.match(versionMismatch('0.4.0', '0.3.0', true), /saved to disk/);
 });

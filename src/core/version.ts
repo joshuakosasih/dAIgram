@@ -16,10 +16,18 @@ export const packageVersion = (): string => readPackage().version ?? 'unknown';
 /** Where problems with daigram are reported (the `bugs` URL of package.json). */
 export const issuesUrl = (): string | undefined => readPackage().bugs?.url;
 
-// Negative when `a` is the older version.
+const parse = (version: string): { numbers: number[]; pre: string } => {
+  const [main = '', ...rest] = version.split('-');
+  return { numbers: main.split('.').map(n => parseInt(n, 10) || 0), pre: rest.join('-') };
+};
+
+// Negative when `a` is the older version. A pre-release (0.4.0-beta.1) is older than its release (0.4.0).
 const compare = (a: string, b: string): number => {
-  const [x, y] = [a, b].map(v => v.split('.').map(n => parseInt(n, 10) || 0));
-  return (x!.map((n, i) => n - (y![i] ?? 0)).find(d => d !== 0)) ?? 0;
+  const [x, y] = [parse(a), parse(b)];
+  const numeric = x.numbers.map((n, i) => n - (y.numbers[i] ?? 0)).find(d => d !== 0);
+  if (numeric) return numeric;
+  if (x.pre === y.pre) return 0;
+  return !x.pre ? 1 : !y.pre ? -1 : x.pre < y.pre ? -1 : 1;
 };
 
 /**

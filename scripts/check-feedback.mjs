@@ -54,6 +54,33 @@ await check('a long report is cut in the link only, with the whole of it in the 
   assert.equal(readFileSync(result.savedTo, 'utf8').includes(text.trim()), true);
 });
 
+await check('a long report of characters that take nine in a link is cut until the whole link fits, and without the user\'s home path', async () => {
+  const result = await prepareFeedback('中'.repeat(3000), 'T', { diagnose: false });
+  assert.equal(result.truncated, true);
+  assert.ok(result.issueUrl.length <= 7100, `link is ${result.issueUrl.length} characters`);
+  const shown = new URL(result.issueUrl).searchParams.get('body');
+  assert.match(shown, /the whole report is in ~\/\.daigram\/feedback\/.*\.md/);
+  assert.ok(!decodeURIComponent(result.issueUrl).includes(home), 'the home directory is not in the link');
+});
+
+await check('an emoji at a cut, or half of one, does not break the report; two reports in one millisecond keep both copies', async () => {
+  const cut = await prepareFeedback(`${'x'.repeat(79)}😀 and more`);
+  assert.equal(cut.title.length <= 81, true);
+  assert.doesNotThrow(() => new URL(cut.issueUrl));
+  const lone = await prepareFeedback(`broken \ud83d half`, undefined, { diagnose: false });
+  assert.match(lone.body, /broken \ufffd half/);
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [0])); } };
+  try {
+    const [a, b] = await Promise.all([prepareFeedback('one', 'A'), prepareFeedback('two', 'B')]);
+    assert.notEqual(a.savedTo, b.savedTo);
+    assert.match(readFileSync(a.savedTo, 'utf8'), /one/);
+    assert.match(readFileSync(b.savedTo, 'utf8'), /two/);
+  } finally {
+    globalThis.Date = RealDate;
+  }
+});
+
 await check('the CLI command reads a report from stdin and prints the same, and says nothing was sent', async () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const out = await new Promise((resolve, reject) => {
