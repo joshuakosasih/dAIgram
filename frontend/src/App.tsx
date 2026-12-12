@@ -765,12 +765,17 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     const count = sceneElements.filter((e) => e.frameId && doomed.has(e.frameId)).length
     const what = named.length === 1 ? `"${named[0]!.name}"` : `${named.length} frames`
     if (count > 0 && !window.confirm(`Delete ${what} and its ${count} shape${count === 1 ? '' : 's'}?`)) return
-    updateFrames((all) => all.map((e) => (doomed.has(e.id) || also[e.id] || (e.frameId && doomed.has(e.frameId)) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e)))
+    updateFrames((all) => {
+      const goes = new Set(all.filter((e) => doomed.has(e.id) || also[e.id] || (e.frameId && doomed.has(e.frameId))).map((e) => e.id))
+      // The label of a shape that goes is not selected with it, nor on the frame.
+      return all.map((e) => (goes.has(e.id) || (e.type === 'text' && e.containerId && goes.has(e.containerId)) ? touch(e, { isDeleted: true } as Partial<ExcalidrawElement>) : e))
+    })
   }
   const deleteFrame = (id: string): void => deleteFrames([id])
 
   // Excalidraw's own delete (the key, or the trash button of the left panel) removes only the frame and leaves its shapes behind.
   const deleteSelectedFrames = (): boolean => {
+    if (locked || sceneLoadStatus !== 'ready') return false
     const selected = excalidrawAPIRef.current?.getAppState().selectedElementIds ?? {}
     const ids = frames.filter((f) => selected[f.id]).map((f) => f.id)
     if (ids.length === 0) return false

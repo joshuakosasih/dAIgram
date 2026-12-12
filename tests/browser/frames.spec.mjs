@@ -160,6 +160,16 @@ test('the Delete key and the panel trash button delete a selected frame with its
   expect(messages.length).toBe(2);
 });
 
+test('Select all and Delete removes a frame, its shapes and the labels of the shapes outside it', async ({ page, request }) => {
+  const free = { ...child('free', null, 900, '#ffc9c9', 'a2'), frameId: null, label: { text: 'Hi' } };
+  await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0'), child('ca', 'fa', 200, '#a5d8ff', 'a1'), free]);
+  page.once('dialog', d => d.accept());
+  await page.mouse.click(1000, 800);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await serverElements(request)).map(e => e.id)).toEqual([]);
+});
+
 test('an empty frame is deleted without asking', async ({ page, request }) => {
   await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0')]);
   page.on('dialog', d => { throw new Error(`unexpected dialog: ${d.message()}`); });
