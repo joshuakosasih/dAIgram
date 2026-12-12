@@ -336,6 +336,10 @@ try {
     assert.equal(read.edges.length, 3);
     assert.equal(read.warnings?.length ?? 0, 0);
     assert.ok(read.nodes.every(n => n.contents?.length >= 1), 'each shape knows its other pieces');
+    // Grouping shapes by hand (Ctrl+G) adds an outer group id to every one of them: a shape's pieces still go with their own.
+    for (const e of await scene()) await fetch(`${base}/api/elements/${encodeURIComponent(e.id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ groupIds: [...(e.groupIds ?? []), 'outer'] }) });
+    const regrouped = await tool('extract_diagram', {});
+    assert.ok(regrouped.nodes.every(n => n.contents?.length >= 1) && regrouped.nodes.find(n => n.id === 'db').contents.every(id => id.startsWith('db:')));
     const piecesOf = async id => (await scene()).filter(e => e.groupIds?.some(g => g.startsWith(`${id}:`))).length;
     assert.ok((await piecesOf('db')) >= 3, 'a cylinder is a body, a lid and a box');
 
