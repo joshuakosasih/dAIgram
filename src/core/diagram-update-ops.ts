@@ -18,6 +18,7 @@ import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
 
+const ARROW_ROOM = 12;
 const REF = z.string().min(1).max(80);
 const STYLE = z.enum(['solid', 'dashed', 'dotted']);
 // A new node is described as layout_diagram describes one, plus the group it belongs to.
@@ -198,6 +199,14 @@ export async function updateDiagram(args: unknown) {
   const obstacles: Box[] = remaining
     .filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group)
     .map(boxOf);
+  // A node placed on an arrow already there would hide it, so each segment of one is room taken too.
+  for (const arrow of remaining.filter(e => e.type === 'arrow')) {
+    const points = ((arrow.points ?? []) as Array<[number, number]>).map(([px, py]) => ({ x: arrow.x + px, y: arrow.y + py }));
+    points.slice(1).forEach((to, i) => {
+      const from = points[i]!;
+      obstacles.push({ x: Math.min(from.x, to.x) - ARROW_ROOM, y: Math.min(from.y, to.y) - ARROW_ROOM, width: Math.abs(to.x - from.x) + 2 * ARROW_ROOM, height: Math.abs(to.y - from.y) + 2 * ARROW_ROOM });
+    });
+  }
   const placed = new Map<string, Placed>();
   const grownZones = new Set<string>();
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));

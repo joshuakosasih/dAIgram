@@ -37,7 +37,7 @@ Results are JSON on stdout — except `describe` (plain text) and raw-content ou
 | Scene files | `export [--out scene.excalidraw]`, `import [scene.excalidraw|-] [--replace]` — a `.excalidraw.md` out path writes Obsidian's format (see File I/O) |
 | Mermaid → canvas | `mermaid [diagram.mmd|-]` (or stdin) |
 | Draw a diagram | `layout [diagram.json|-] [--frame <name|id>]`: nodes, edges and groups in, a placed, sized and joined diagram out (see Workflow: Describe, do not place) |
-| Layout check | `check [--frame <name|id>]`: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes, anything clipped by its frame; run it after drawing and fix what it reports |
+| Layout check | `check [--frame <name|id>]`: labels that do not fit, overlaps, arrows through shapes, labels struck out by another arrow, cramped or oversized shapes, anything clipped by its frame; run it after drawing and fix what it reports |
 | Snapshots | `snapshot save\|list\|restore <name>` |
 | Frames | `frame list`, `frame add <name> [--around a,b,c]` (a frame name is its tab's label: keep it short, at most 24 characters, or it is refused), `frame adopt <name> --ids a,b,c`, `frame reorder <name> <position>`, `frame delete <name>`; `--frame <name>` on `add`, `apply`, `update`, `get`, `query`, `describe`, `screenshot` and `comment list` |
 | Comments | `comment list [--open]`, `comment add <text> [--element <id>]`, `comment reply <id> <text>`, `comment resolve <id>... [--note <text>]`, `comment reopen\|delete <id>` |

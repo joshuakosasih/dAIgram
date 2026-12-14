@@ -190,7 +190,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'check_layout',
-    description: 'Look for what makes the diagram hard to read, without drawing it: labels that do not fit their shape, shapes or text on top of each other, arrows passing through shapes, boxes far larger than their text, shapes too close, elements clipped by their frame, arrows joined to nothing. Each issue names the elements and what to do. Run it after drawing and fix what it reports. Sizes of text the browser has not measured are estimates.',
+    description: 'Look for what makes the diagram hard to read, without drawing it: labels that do not fit their shape, shapes or text on top of each other, arrows passing through shapes, another arrow running through the label of an arrow, boxes far larger than their text, shapes too close, elements clipped by their frame, arrows joined to nothing. Each issue names the elements and what to do. Run it after drawing and fix what it reports. Sizes of text the browser has not measured are estimates.',
     inputSchema: {
       type: 'object',
       properties: { frame: { type: 'string', description: 'Check only this frame (name or id); default the whole canvas' } }

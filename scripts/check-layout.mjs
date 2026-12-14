@@ -25,6 +25,16 @@ await check('a tidy scene has no issues', () => {
   assert.equal(report.ok, true);
 });
 
+await check('an arrow through another arrow\'s label is reported, one beside it is not', () => {
+  const labelled = { id: 'l', type: 'arrow', x: 0, y: 0, width: 400, height: 0, points: [[0, 0], [400, 0]], label: { text: 'persist', fontSize: 14 } };
+  const through = { id: 't', type: 'arrow', x: 200, y: -80, width: 0, height: 160, points: [[0, 0], [0, 160]] };
+  const beside = { id: 'b', type: 'arrow', x: 20, y: -80, width: 0, height: 160, points: [[0, 0], [0, 160]] };
+  const hit = checkLayout([labelled, through]).issues.filter(i => i.kind === 'label-crossed');
+  assert.equal(hit.length, 1);
+  assert.deepEqual(hit[0].ids, ['t', 'l']);
+  assert.equal(checkLayout([labelled, beside]).issues.filter(i => i.kind === 'label-crossed').length, 0);
+});
+
 await check('a label that does not fit is reported, with what the box needs', () => {
   const report = checkLayout([box('a', 0, 0, 100, 40, { text: 'Customer subscription renewal service', fontSize: 20 })]);
   assert.deepEqual(kinds(report), ['text-overflow']);

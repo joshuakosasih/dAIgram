@@ -271,6 +271,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
   }
 
+  const openedOnContentRef = useRef(false)
   const applyServerScene = (
     incoming: readonly Partial<ExcalidrawElement>[],
     generation: number,
@@ -306,7 +307,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       // Put the link back so the address bar still shows it
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
+    } else if (!openedOnContentRef.current) {
+      // Content past the screen on first open reads as cut off. Zoom only ever shrinks to fit, never past 100%; frames are tabs and keep their own view.
+      const content = api.getSceneElements()
+      if (content.length && !content.some((e) => e.type === 'frame')) api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
     }
+    if (prepared.length) openedOnContentRef.current = true
   }
 
   useEffect(() => {

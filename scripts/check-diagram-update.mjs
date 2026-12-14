@@ -104,6 +104,21 @@ try {
     for (const other of others) assert.ok(!overlap(cache, other), `overlaps ${other.id}`);
   });
 
+  await check('a node added to a busy shape is not put on the arrows that already reach it', async () => {
+    await clear();
+    const ids = ['web', 'cli', 'mcp', 'api', 'layout', 'state', 'render'];
+    await tool('layout_diagram', { direction: 'down', nodes: ids.map(id => ({ id, label: id })),
+      edges: [['web', 'api'], ['cli', 'api'], ['mcp', 'api'], ['api', 'layout'], ['api', 'state'], ['api', 'render']].map(([from, to]) => ({ from, to })) });
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] } });
+    const after = await scene();
+    const cache = after.find(e => e.id === 'cache');
+    const crossed = after.filter(e => e.type === 'arrow' && e.endBinding?.elementId !== 'cache' && e.end?.id !== 'cache' && e.points.slice(1).some((p, i) => {
+      const [a, b] = [e.points[i], p].map(([px, py]) => [e.x + px, e.y + py]);
+      return Math.max(a[0], b[0]) > cache.x && Math.min(a[0], b[0]) < cache.x + cache.width && Math.max(a[1], b[1]) > cache.y && Math.min(a[1], b[1]) < cache.y + cache.height;
+    }));
+    assert.deepEqual(crossed.map(e => e.id), [], 'an arrow runs through the new node');
+  });
+
   await check('a node added between two others joins both, and the old arrow stays unless it is removed', async () => {
     await fresh();
     const result = await tool('update_diagram', {
