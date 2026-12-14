@@ -308,9 +308,15 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
     } else if (!openedOnContentRef.current) {
-      // Content past the screen on first open reads as cut off. Zoom only ever shrinks to fit, never past 100%; frames are tabs and keep their own view.
+      // Content past the screen on first open reads as cut off, but a view that already shows it all stays put (fitting also re-centres).
+      // Zoom only ever shrinks to fit, never past 100%; frames are tabs and keep their own view.
       const content = api.getSceneElements()
-      if (content.length && !content.some((e) => e.type === 'frame')) api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
+      const { scrollX, scrollY, zoom, width, height } = api.getAppState()
+      const offScreen = content.some((e) => {
+        const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
+        return left < 0 || top < 0 || left + e.width * zoom.value > width || top + e.height * zoom.value > height
+      })
+      if (offScreen && !content.some((e) => e.type === 'frame')) api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
     }
     if (prepared.length) openedOnContentRef.current = true
   }
