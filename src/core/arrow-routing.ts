@@ -319,7 +319,7 @@ function ordered(fan: Run[]): Run[] {
   return best;
 }
 
-const absolutePath = (arrow: ServerElement): Point[] => absolutePath(arrow);
+const absolutePath = (arrow: ServerElement): Point[] => ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]);
 
 // Arrows that meet one side of a box at one point, arriving or leaving, share the stretch there. Each gets its own place along the
 // side, in the order its path comes from so none cross; a round shape and a side too short for the arrows are left as they are.
