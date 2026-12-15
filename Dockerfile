@@ -1,5 +1,5 @@
 # Dockerfile for MCP Excalidraw Server
-# This builds the MCP server only (core product for CI/CD and GHCR)
+# This builds the MCP server only (the image CI builds and publishes to GHCR)
 # The canvas server is optional and runs separately
 
 # Stage 1: Build backend (TypeScript compilation)

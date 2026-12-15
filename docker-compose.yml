@@ -34,7 +34,7 @@ services:
     networks:
       - mcp-network
 
-  # MCP server - Core product (typically run via Claude Desktop, not docker-compose)
+  # MCP server (typically run via Claude Desktop, not docker-compose)
   # This is here for testing or special deployment scenarios
   mcp:
     build:

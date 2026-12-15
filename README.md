@@ -612,7 +612,7 @@ node dist/index.js                # MCP server over stdio (terminal 2, usually l
 node dist/bin.js status           # or drive the CLI straight from the build
 ```
 
-Docker canvas server (run these from `packages/core`):
+Docker canvas server (run these from the repository root):
 ```bash
 docker build -f Dockerfile.canvas -t daigram-canvas .
 docker run -d -p 3000:3000 --name daigram-canvas daigram-canvas:latest
@@ -747,7 +747,7 @@ Your app must load `#json=` links from that same backend (for the alswl fork: `V
 
 ### Does it need an API key or cloud service?
 
-No API key is required. Core drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI (chat or `ai ask`), requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
+No API key is required. Drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI (chat or `ai ask`), requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
 
 ### Can I use it without configuring MCP?
 
