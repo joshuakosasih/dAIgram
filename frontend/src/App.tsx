@@ -271,6 +271,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
   }
 
+  const openedOnContentRef = useRef(false)
   const applyServerScene = (
     incoming: readonly Partial<ExcalidrawElement>[],
     generation: number,
@@ -306,7 +307,19 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       // Put the link back so the address bar still shows it
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
+    } else if (!openedOnContentRef.current) {
+      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames are tabs and keep their own view.
+      const content = api.getSceneElements()
+      const { scrollX, scrollY, zoom, width, height } = api.getAppState()
+      const offScreen = content.some((e) => {
+        const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
+        return left < 0 || top < 0 || left + e.width * zoom.value > width || top + e.height * zoom.value > height
+      })
+      if (offScreen && !content.some((e) => e.type === 'frame')) {
+        api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
+      }
     }
+    if (prepared.length) openedOnContentRef.current = true
   }
 
   useEffect(() => {
@@ -1485,6 +1498,16 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         {canvasPanelOpen && <CanvasPanel currentId={canvasId} onHide={toggleCanvasPanel} onSwitch={(id) => void switchCanvas(id)} />}
         <div className="canvas-stage">
         <div
+          onDoubleClickCapture={(event) => {
+            // The first double-click on a drawn shape (database, queue, cloud, person) only enters its group; the label opens on the next.
+            const target = event.target
+            const api = excalidrawAPIRef.current
+            const inShape = (): boolean => !!api?.getAppState().editingGroupId?.endsWith(':shape')
+            if (!event.isTrusted || !(target instanceof Element) || inShape()) return
+            setTimeout(() => {
+              if (inShape()) target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: event.clientX, clientY: event.clientY, detail: 2 }))
+            }, 0)
+          }}
           onClickCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"]') && deleteSelectedFramesRef.current()) {
               event.preventDefault()

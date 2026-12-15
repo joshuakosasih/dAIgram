@@ -85,6 +85,18 @@ export const intent = (record: Record<string, string>): { customData: { intent: 
 const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
 const linesOf = (text: string): string[] => text.split('\n');
 
+// The words of a text in at most `count` lines of about the same length.
+function wrapWords(text: string, count: number): string[] {
+  const target = Math.ceil(text.length / count);
+  const lines: string[] = [];
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const last = lines.at(-1);
+    if (last !== undefined && (last.length < target || lines.length === count)) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 // Excalidraw has no crow's foot with a zero, so an optional end is drawn as the plain one; the exact value is kept on the arrow.
 const CROWFOOT: Record<Cardinality, string> = { 'one': 'crowfoot_one', 'zero-or-one': 'crowfoot_one', 'one-or-many': 'crowfoot_one_or_many', 'zero-or-many': 'crowfoot_many' };
 
@@ -159,8 +171,12 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowSh
   }
   if (kind === 'decision') {
     // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
-    const [width, height] = [Math.max(150, Math.ceil(textW * 2.2 + 40)), Math.max(100, Math.ceil(textH * 2.2 + 30))];
-    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: label, ...base, ...intent({ id: node.id, kind }) }] };
+    const size = (lines: string[]): [number, number] => [Math.max(150, Math.ceil(widest(lines) * FONT * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * FONT * LINE_EM * 2.2 + 30))];
+    // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
+    const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
+    const lines = labelLines.length > 1 ? labelLines : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
+    const [width, height] = size(lines);
+    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: lines.join('\n'), ...base, ...intent({ id: node.id, kind }) }] };
   }
   if (kind === 'terminator') {
     const [width, height] = [Math.max(120, Math.ceil(textW / 0.55 + 40)), Math.max(60, Math.ceil(textH / 0.7 + 20))];

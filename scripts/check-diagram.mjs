@@ -35,6 +35,15 @@ const flow = {
 };
 const centre = (laid, id) => { const e = laid.elements.find(x => x.id === id); return [e.x + e.width / 2, e.y + e.height / 2]; };
 
+await check('a long question in a diamond is wrapped so the diamond is not a wide flat sliver, and a label with its own line breaks is left alone', async () => {
+  const laid = await layoutDiagram({ nodes: [{ id: 'q', kind: 'decision', label: 'MCP tools in the tool list of this agent?' }, { id: 'p', kind: 'decision', label: 'First line\nsecond line' }], edges: [] });
+  const [q, p] = ['q', 'p'].map(id => laid.elements.find(e => e.id === id));
+  assert.ok(q.width / q.height <= 2.6, `${Math.round(q.width)}x${Math.round(q.height)}`);
+  assert.equal(q.text.replace(/\s+/g, ' '), 'MCP tools in the tool list of this agent?');
+  assert.equal(p.text, 'First line\nsecond line');
+  assert.deepEqual(checkLayout(laid.elements).issues.filter(i => i.kind === 'text-overflow' || i.kind === 'oversized'), []);
+});
+
 await check('what cannot be drawn is left out and reported, and the rest is drawn', async () => {
   const laid = await layoutDiagram({
     nodes: [{ id: 'a' }, { id: 'a' }, { id: 'b' }],

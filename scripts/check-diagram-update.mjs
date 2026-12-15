@@ -104,6 +104,31 @@ try {
     for (const other of others) assert.ok(!overlap(cache, other), `overlaps ${other.id}`);
   });
 
+  await check('a node added to a busy shape is not put on the arrows that already reach it', async () => {
+    await clear();
+    const ids = ['web', 'cli', 'mcp', 'api', 'layout', 'state', 'render'];
+    await tool('layout_diagram', { direction: 'down', nodes: ids.map(id => ({ id, label: id })),
+      edges: [['web', 'api'], ['cli', 'api'], ['mcp', 'api'], ['api', 'layout'], ['api', 'state'], ['api', 'render']].map(([from, to]) => ({ from, to })) });
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] } });
+    const after = await scene();
+    const cache = after.find(e => e.id === 'cache');
+    const crossed = after.filter(e => e.type === 'arrow' && e.endBinding?.elementId !== 'cache' && e.end?.id !== 'cache' && e.points.slice(1).some((p, i) => {
+      const [a, b] = [e.points[i], p].map(([px, py]) => [e.x + px, e.y + py]);
+      return Math.max(a[0], b[0]) > cache.x && Math.min(a[0], b[0]) < cache.x + cache.width && Math.max(a[1], b[1]) > cache.y && Math.min(a[1], b[1]) < cache.y + cache.height;
+    }));
+    assert.deepEqual(crossed.map(e => e.id), [], 'an arrow runs through the new node');
+  });
+
+  await check('a slanted arrow across the canvas does not push a new node far away', async () => {
+    await clear();
+    await tool('layout_diagram', { direction: 'down', nodes: [{ id: 'api', label: 'API' }, { id: 'db', label: 'DB' }], edges: [{ from: 'api', to: 'db' }] });
+    const api = (await scene()).find(e => e.id === 'api');
+    await fetch(`${base}/api/elements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'slant', type: 'arrow', x: api.x - 500, y: api.y - 500, width: 2000, height: 2000, points: [[0, 0], [2000, 2000]] }) });
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] } });
+    const cache = (await scene()).find(e => e.id === 'cache');
+    assert.ok(Math.hypot(cache.x - api.x, cache.y - api.y) < 600, `placed ${Math.round(Math.hypot(cache.x - api.x, cache.y - api.y))} px away`);
+  });
+
   await check('a node added between two others joins both, and the old arrow stays unless it is removed', async () => {
     await fresh();
     const result = await tool('update_diagram', {

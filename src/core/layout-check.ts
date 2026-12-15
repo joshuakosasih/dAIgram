@@ -1,6 +1,6 @@
 import type { ServerElement } from '../types.js';
 
-export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow' | 'detached-arrow';
+export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'label-crossed' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow' | 'detached-arrow';
 
 export interface LayoutIssue {
   kind: IssueKind;
@@ -18,7 +18,7 @@ export interface LayoutReport {
 
 const MAX_ISSUES = 25;
 // The worst first: a label that does not fit or a shape under another is wrong, a tight gap is only untidy.
-const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'outside-frame', 'unattached-arrow', 'detached-arrow', 'oversized', 'cramped'];
+const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'label-crossed', 'outside-frame', 'unattached-arrow', 'detached-arrow', 'oversized', 'cramped'];
 
 const SHAPES = new Set(['rectangle', 'diamond', 'ellipse', 'image', 'embeddable', 'iframe']);
 const FRAMES = new Set(['frame', 'magicframe']);
@@ -73,9 +73,24 @@ function textNeeds(text: string, fontSize: number, width: number): { w: number; 
   return { w: widest, h: lines * fontSize * LINE_EM };
 }
 
-function pathOf(arrow: ServerElement): Pt[] {
+export function pathOf(arrow: ServerElement): Pt[] {
   const points = ((arrow as { points?: Array<Pt | { x: number; y: number }> }).points ?? []).map((p): Pt => (Array.isArray(p) ? p : [p.x, p.y]));
   return points.length >= 2 ? points.map(([px, py]): Pt => [arrow.x + px, arrow.y + py]) : [[arrow.x, arrow.y], [arrow.x + (arrow.width ?? 0), arrow.y + (arrow.height ?? 0)]];
+}
+
+// Where an arrow's label is drawn: where its text element is, or else centred on the middle of its path, as the editor puts it.
+function labelBoxOf(arrow: ServerElement, path: readonly Pt[], text?: ServerElement): { box: Box; text: string } | null {
+  if (text?.width && text.height) return { box: boxOf(text), text: text.text ?? '' };
+  const label = (arrow as { label?: { text?: string; fontSize?: number } }).label;
+  if (!label?.text) return null;
+  const lengths = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i]![0], p[1] - path[i]![1]));
+  let left = lengths.reduce((a, b) => a + b, 0) / 2;
+  const at = lengths.findIndex(len => (left -= len) <= 0);
+  if (at < 0) return null;
+  const [a, b, len] = [path[at]!, path[at + 1]!, lengths[at]!];
+  const t = len ? 1 + left / len : 0;
+  const size = textNeeds(label.text, label.fontSize ?? 14, Infinity);
+  return { box: { x: a[0] + (b[0] - a[0]) * t - size.w / 2, y: a[1] + (b[1] - a[1]) * t - size.h / 2, w: size.w, h: size.h }, text: label.text };
 }
 
 const crossesInterior = (a: Pt, b: Pt, r: Box): boolean =>
@@ -172,8 +187,9 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
   }
 
   // 3. Arrows through shapes they do not join, and arrows joined to nothing.
+  const paths = new Map(arrows.map(a => [a.id, pathOf(a)]));
   for (const arrow of arrows) {
-    const path = pathOf(arrow);
+    const path = paths.get(arrow.id)!;
     const [start, end] = arrowEnds(arrow);
     const joined = new Set([start, end].filter((id): id is string => !!id));
     const backdrops = [...joined].map(id => byId.get(id)).filter((e): e is ServerElement => !!e).map(boxOf);
@@ -186,6 +202,16 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       if (contains(box, { x: path[0]![0], y: path[0]![1], w: 0, h: 0 })) continue;
       if (path.slice(1).some((p, i) => segmentCrosses(path[i]!, p, box))) {
         add('arrow-crosses-shape', [arrow.id, s.id], `arrow ${arrow.id} passes through ${label(s)}: re-route it with route_arrows, or move the shape`);
+      }
+    }
+    const drawn = labelBoxOf(arrow, path, boundText.get(arrow.id));
+    if (drawn) {
+      for (const other of arrows) {
+        if (other.id === arrow.id) continue;
+        const line = paths.get(other.id)!;
+        if (line.slice(1).some((p, i) => segmentCrosses(line[i]!, p, drawn.box))) {
+          add('label-crossed', [other.id, arrow.id], `arrow ${other.id} runs through the label "${drawn.text}" of arrow ${arrow.id}: re-route one of them with route_arrows, or move a shape`);
+        }
       }
     }
     // An arrow joined to a shape has its end on the shape: one left behind by a move is joined on paper only.
