@@ -319,9 +319,10 @@ function ordered(fan: Run[]): Run[] {
   return best;
 }
 
-// Arrows that meet one side of a box at the same point, arriving or leaving, share their stretch there and cannot be told apart. Each gets its
-// own place along the side, in the order its path comes from, so they do not cross. A round shape is met only at the middle
-// of a side, and a side too short for the arrows is left as it is.
+const absolutePath = (arrow: ServerElement): Point[] => absolutePath(arrow);
+
+// Arrows that meet one side of a box at one point, arriving or leaving, share the stretch there. Each gets its own place along the
+// side, in the order its path comes from so none cross; a round shape and a side too short for the arrows are left as they are.
 const END_GAP = 14;
 const END_MARGIN = 10;
 
@@ -330,7 +331,7 @@ interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; a
 function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
   const groups = new Map<string, End[]>();
   // One path per arrow, replaced as its ends are placed: an arrow can end in two fans.
-  const paths = new Map(arrows.map(arrow => [arrow, ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py])]));
+  const paths = new Map(arrows.map(arrow => [arrow, absolutePath(arrow)]));
   for (const [arrow, path] of paths) {
     if (path.length < 3) continue;
     const ends = arrowEnds(arrow);
@@ -363,9 +364,9 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
 }
 
 /** Moves apart the arrows that lie on one another, for arrows routed in the same call: the ends that meet a side at one point, and the middle runs. */
-export function spreadParallel(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement> = new Map()): void {
+export function spreadParallel(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
   spreadEnds(arrows, shapes);
-  const paths = arrows.map(arrow => ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]));
+  const paths = arrows.map(arrow => absolutePath(arrow));
   const runs: Run[] = [];
   paths.forEach((path, arrow) => {
     for (let k = 1; k < path.length - 2; k++) {

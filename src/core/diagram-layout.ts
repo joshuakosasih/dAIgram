@@ -173,7 +173,8 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowSh
     // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
     const size = (lines: string[]): [number, number] => [Math.max(150, Math.ceil(widest(lines) * FONT * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * FONT * LINE_EM * 2.2 + 30))];
     // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
-    const lines = labelLines.length > 1 ? labelLines : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (Math.abs(size(next)[0] / size(next)[1] - 2) < Math.abs(size(best)[0] / size(best)[1] - 2) ? next : best));
+    const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
+    const lines = labelLines.length > 1 ? labelLines : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
     const [width, height] = size(lines);
     return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: lines.join('\n'), ...base, ...intent({ id: node.id, kind }) }] };
   }

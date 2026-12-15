@@ -16,7 +16,7 @@ const absolute = a => a.points.map(([x, y]) => [a.x + x, a.y + y]);
 
 check('two arrows sharing a vertical run are moved apart, and their ends and first and last runs stay', () => {
   const [a, b] = [arrow('a', [0, 0], [100, 0], [100, 200], [150, 200]), arrow('b', [0, 100], [100, 100], [100, 200], [150, 200])];
-  spreadParallel([a, b]);
+  spreadParallel([a, b], new Map());
   const [pa, pb] = [absolute(a), absolute(b)];
   assert.equal(Math.abs(pa[1][0] - pb[1][0]), 10);
   assert.deepEqual([pa[0], pa.at(-1), pb[0], pb.at(-1)], [[0, 0], [150, 200], [0, 100], [150, 200]]);
@@ -27,7 +27,7 @@ check('two arrows sharing a vertical run are moved apart, and their ends and fir
 
 check('three arrows on one run fan out evenly around it', () => {
   const list = [0, 1, 2].map(i => arrow(`a${i}`, [0, 50 * i], [100, 50 * i], [100, 300], [140, 300]));
-  spreadParallel(list);
+  spreadParallel(list, new Map());
   // The one that turns off the run lowest is on the left, so its stub crosses no trunk of the others.
   assert.deepEqual(list.map(a => absolute(a)[1][0]), [110, 100, 90]);
 });
@@ -35,20 +35,20 @@ check('three arrows on one run fan out evenly around it', () => {
 check('arrows that only touch, or run on different lines, are left alone', () => {
   const [a, b, c] = [arrow('a', [0, 0], [100, 0], [100, 100], [150, 100]), arrow('b', [0, 200], [100, 200], [100, 300], [150, 300]), arrow('c', [0, 50], [120, 50], [120, 100], [150, 100])];
   const before = JSON.stringify([a, b, c]);
-  spreadParallel([a, b, c]);
+  spreadParallel([a, b, c], new Map());
   assert.equal(JSON.stringify([a, b, c]), before);
 });
 
 check('a straight arrow or one with one bend is not touched, and one arrow alone is not moved', () => {
   const [a, b] = [arrow('a', [0, 0], [100, 0]), arrow('b', [0, 10], [100, 10], [100, 50])];
   const before = JSON.stringify([a, b]);
-  spreadParallel([a, b]);
+  spreadParallel([a, b], new Map());
   assert.equal(JSON.stringify([a, b]), before);
 });
 
 check('horizontal runs are fanned too', () => {
   const [a, b] = [arrow('a', [0, 0], [0, 100], [200, 100], [200, 160]), arrow('b', [30, 0], [30, 100], [200, 100], [200, 160])];
-  spreadParallel([a, b]);
+  spreadParallel([a, b], new Map());
   assert.equal(Math.abs(absolute(a)[1][1] - absolute(b)[1][1]), 10);
   assert.deepEqual([absolute(a).at(-1), absolute(b).at(-1)], [[200, 160], [200, 160]]);
 });
@@ -57,7 +57,7 @@ check('an arrow whose last run would shrink to nothing or turn round is left as 
   // The run before the last is shared by five arrows, so the last one would be moved 16 px towards the target, more than the 10 px last run.
   const list = [0, 1, 2, 3, 4].map(i => arrow(`a${i}`, [0, 40 * i], [100, 40 * i], [100, 400], [110, 400]));
   const before = list.map(a => JSON.stringify(a));
-  spreadParallel(list);
+  spreadParallel(list, new Map());
   list.forEach(a => {
     const path = absolute(a);
     assert.deepEqual(path.at(-1), [110, 400]);
@@ -80,7 +80,7 @@ const tangles = (list) => {
 check('the arrows of a fan are ordered so that those coming from the left are on the left', () => {
   const [left, right] = [arrow('left', [0, 0], [100, 0], [100, 200], [150, 200]), arrow('right', [200, 0], [100, 0], [100, 200], [150, 200])];
   // Both start on y 0, one from each side, and share the run at x 100; the other order would make them cross.
-  spreadParallel([right, left]);
+  spreadParallel([right, left], new Map());
   assert.ok(absolute(left)[1][0] < absolute(right)[1][0]);
   assert.equal(tangles([left, right]), 0);
 });
@@ -90,7 +90,7 @@ check('three arrows that share a trunk and are fed from both sides are ordered s
   const canvas = arrow('canvas', [1043, 273], [1024, 273], [1024, 471], [966, 471]);
   const createdBy = arrow('created_by', [999, 171], [1024, 171], [1024, 471], [966, 471]);
   const usedBy = arrow('used_by', [999, 273], [1024, 273], [1024, 471], [966, 471]);
-  spreadParallel([canvas, createdBy, usedBy]);
+  spreadParallel([canvas, createdBy, usedBy], new Map());
   assert.equal(tangles([canvas, createdBy, usedBy]), 0);
   const trunk = a => absolute(a)[1][0];
   assert.ok(trunk(usedBy) < trunk(createdBy) && trunk(createdBy) < trunk(canvas));
@@ -102,7 +102,7 @@ check('runs a few px apart are fanned together, so the one routed on the wrong s
   const canvas = arrow('canvas', [1043, 273], [1013, 273], [1013, 471], [966, 471]);
   const createdBy = arrow('created_by', [999, 171], [1029, 171], [1029, 471], [966, 471]);
   const usedBy = arrow('used_by', [999, 273], [1029, 273], [1029, 471], [966, 471]);
-  spreadParallel([canvas, createdBy, usedBy]);
+  spreadParallel([canvas, createdBy, usedBy], new Map());
   assert.equal(tangles([canvas, createdBy, usedBy]), 0);
   const trunk = a => absolute(a)[1][0];
   assert.ok(trunk(usedBy) < trunk(createdBy) && trunk(createdBy) < trunk(canvas));
@@ -112,14 +112,14 @@ check('runs that only chain from one to the next, ending far apart, are not trea
   // x 0, 16, 32 and 48, each overlapping only the next one: not stacked, so left as they are.
   const list = [0, 1, 2, 3].map(i => arrow(`c${i}`, [-50, 60 * i], [16 * i, 60 * i], [16 * i, 60 * i + 100], [100, 60 * i + 100]));
   const before = JSON.stringify(list);
-  spreadParallel(list);
+  spreadParallel(list, new Map());
   assert.equal(JSON.stringify(list), before);
 });
 
 check('no run moves further than the margin the router keeps clear, whatever order it is put in', () => {
   const list = [[0, 'a'], [8, 'b'], [16, 'c']].map(([x, id], i) => arrow(id, [i % 2 ? 200 : -200, 0], [x, 0], [x, 200], [i % 2 ? -200 : 200, 200]));
   const before = list.map(a => absolute(a)[1][0]);
-  spreadParallel(list);
+  spreadParallel(list, new Map());
   list.forEach((a, i) => assert.ok(Math.abs(absolute(a)[1][0] - before[i]) <= 16, `${a.id} moved ${absolute(a)[1][0] - before[i]}`));
 });
 
