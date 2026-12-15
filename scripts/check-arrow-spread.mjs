@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Arrows routed together that run on one another are fanned apart, keeping their ends and their first and last runs.
+// Arrows routed together that run on one another are fanned apart; their ends too, when they meet one side of a box at one point.
 import assert from 'node:assert/strict';
 import { spreadParallel } from '../dist/core/arrow-routing.js';
 
@@ -121,6 +121,40 @@ check('no run moves further than the margin the router keeps clear, whatever ord
   const before = list.map(a => absolute(a)[1][0]);
   spreadParallel(list);
   list.forEach((a, i) => assert.ok(Math.abs(absolute(a)[1][0] - before[i]) <= 16, `${a.id} moved ${absolute(a)[1][0] - before[i]}`));
+});
+
+const box = (id, x, y, width, height, type = 'rectangle') => ({ id, type, x, y, width, height });
+const joined = (id, from, to, ...path) => ({ ...arrow(id, ...path), start: { id: from }, end: { id: to } });
+
+check('arrows meeting one side of a box at one point get a place each along it, in the order they come from so none cross, and stay on the side', () => {
+  const api = box('api', 400, 100, 120, 100);
+  const [a, b, c] = [joined('a', 'x', 'api', [0, 50], [300, 50], [300, 150], [400, 150]), joined('b', 'y', 'api', [0, 400], [200, 400], [200, 150], [400, 150]), joined('c', 'z', 'api', [0, 300], [350, 300], [350, 150], [400, 150])];
+  spreadParallel([a, b, c], new Map([['api', api]]));
+  const ends = [a, b, c].map(arrow => absolute(arrow).at(-1));
+  assert.equal(new Set(ends.map(p => p[1])).size, 3, 'three different places');
+  assert.ok(ends.every(p => p[0] === 400 && p[1] > 100 && p[1] < 200), 'on the left side of the box');
+  assert.ok(ends[0][1] < ends[2][1] && ends[2][1] < ends[1][1], 'the arrow that comes from highest up takes the highest place, so none cross');
+});
+
+check('an arrow arriving at a point and one leaving from it are told apart', () => {
+  const rest = box('rest', 50, 100, 200, 60);
+  const [into, out] = [joined('into', 'x', 'rest', [300, 0], [300, 130], [250, 130]), joined('out', 'rest', 'y', [250, 130], [300, 130], [300, 400], [450, 400])];
+  spreadParallel([into, out], new Map([['rest', rest]]));
+  assert.notEqual(absolute(into).at(-1)[1], absolute(out)[0][1]);
+});
+
+check('a round shape, a side too short for the arrows and arrows already apart are left as they are', () => {
+  const make = shape => [joined('a', 'x', shape.id, [0, 50], [300, 50], [300, 150], [400, 150]), joined('b', 'y', shape.id, [0, 400], [200, 400], [200, 150], [400, 150])];
+  for (const shape of [box('s', 400, 100, 120, 100, 'diamond'), box('s', 400, 140, 120, 20)]) {
+    const arrows = make(shape);
+    const before = arrows.map(absolute);
+    spreadParallel(arrows, new Map([['s', shape]]));
+    assert.deepEqual(arrows.map(absolute), before, shape.type);
+  }
+  const apart = [joined('a', 'x', 's', [0, 50], [300, 50], [300, 120], [400, 120]), joined('b', 'y', 's', [0, 400], [200, 400], [200, 180], [400, 180])];
+  const before = apart.map(absolute);
+  spreadParallel(apart, new Map([['s', box('s', 400, 100, 120, 100)]]));
+  assert.deepEqual(apart.map(absolute), before);
 });
 
 process.exit(failed ? 1 : 0);

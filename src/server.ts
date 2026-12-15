@@ -915,7 +915,7 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
     // Excalidraw's frontend `convertToExcalidrawElements` method looks for these exact properties
     // to calculate mathematically sound `startBinding`, `endBinding`, `focus`, `gap`, and `boundElements`.
   }
-  spreadParallel(routed);
+  spreadParallel(routed, elementMap);
 }
 
 // After a shape's geometry changes, recompute every arrow bound to it so the
@@ -1045,7 +1045,7 @@ app.post('/api/elements/route', (req: Request, res: Response) => {
         routed.push(arrow);
       }
     }
-    spreadParallel(routed);
+    spreadParallel(routed, canvas.elements);
   });
   for (const arrow of routed) broadcast(canvas, { type: 'element_updated', element: arrow } as ElementUpdatedMessage);
   res.json({ success: true, routed: routed.map(a => a.id), skipped });

@@ -1,4 +1,5 @@
 import type { ServerElement } from '../types.js';
+import { arrowEnds } from './layout-check.js';
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export type Point = [number, number];
@@ -318,8 +319,50 @@ function ordered(fan: Run[]): Run[] {
   return best;
 }
 
-/** Moves apart the middle runs of arrows that lie on one another, for arrows routed in the same call. */
-export function spreadParallel(arrows: readonly ServerElement[]): void {
+// Arrows that meet one side of a box at the same point, arriving or leaving, share their stretch there and cannot be told apart. Each gets its
+// own place along the side, in the order its path comes from, so they do not cross. A round shape is met only at the middle
+// of a side, and a side too short for the arrows is left as it is.
+const END_GAP = 14;
+const END_MARGIN = 10;
+
+interface End { arrow: ServerElement; path: Point[]; first: boolean; shape: ServerElement; vertical: boolean; across: number; from: number }
+
+function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
+  const groups = new Map<string, End[]>();
+  for (const arrow of arrows) {
+    const path = ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]);
+    if (path.length < 3) continue;
+    const ends = arrowEnds(arrow);
+    for (const first of [true, false]) {
+      const shape = shapes.get((first ? ends[0] : ends[1]) ?? '');
+      const [at, next, further] = first ? [path[0]!, path[1]!, path[2]!] : [path.at(-1)!, path.at(-2)!, path.at(-3)!];
+      if (!shape || shape.type === 'diamond' || shape.type === 'ellipse' || (at[0] !== next[0] && at[1] !== next[1])) continue;
+      const vertical = at[0] === next[0];
+      const [across, along] = vertical ? [at[0], at[1]] : [at[1], at[0]];
+      const key = `${shape.id}|${vertical}|${Math.round(along)}|${Math.round(across)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push({ arrow, path, first, shape, vertical, across, from: vertical ? further[0] : further[1] });
+    }
+  }
+  for (const fan of groups.values()) {
+    if (fan.length < 2) continue;
+    const { shape, vertical, across } = fan[0]!;
+    const [lo, hi] = vertical ? [shape.x, shape.x + (shape.width ?? 0)] : [shape.y, shape.y + (shape.height ?? 0)];
+    const gap = Math.min(END_GAP, (hi - lo - 2 * END_MARGIN) / (fan.length - 1));
+    if (gap < SPREAD_MIN_RUN) continue;
+    fan.sort((a, b) => a.from - b.from).forEach((end, i) => {
+      const moved = end.path.map((point): Point => [...point]);
+      const [k0, k1] = end.first ? [0, 1] : [moved.length - 1, moved.length - 2];
+      const target = Math.max(lo + END_MARGIN, Math.min(hi - END_MARGIN, across + (i - (fan.length - 1) / 2) * gap));
+      for (const k of [k0, k1]) moved[k]![vertical ? 0 : 1] = target;
+      if (keepsShape(end.path, moved)) { setPath(end.arrow, moved); end.path = moved; }
+    });
+  }
+}
+
+/** Moves apart the arrows that lie on one another, for arrows routed in the same call: the ends that meet a side at one point, and the middle runs. */
+export function spreadParallel(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement> = new Map()): void {
+  spreadEnds(arrows, shapes);
   const paths = arrows.map(arrow => ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]));
   const runs: Run[] = [];
   paths.forEach((path, arrow) => {
