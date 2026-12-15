@@ -14,8 +14,8 @@ export interface HostToolkit {
   call(name: string, args: Record<string, unknown>, stop?: AbortSignal): ReturnType<Toolkit['call']>;
 }
 
-// A host that embeds the canvas can add tools to a run: GET <url>/tools lists them, POST <url>/call runs one. daigram knows nothing
-// of what they do. Their names get this prefix, so a host can never shadow a canvas tool.
+// A host that embeds the canvas can add tools to a run: GET <url>/tools lists them, POST <url>/call runs one. Their names get this prefix,
+// so a host can never shadow a canvas tool.
 const PREFIX = 'host_';
 const MAX_TOOLS = 20;
 const MAX_DESCRIPTION = 2000;

@@ -282,16 +282,16 @@ const TOKEN = 'host-token-789';
 const hostsAccepted = (entry, url) => { try { return !!hostToolsFromHeaders({ 'x-ai-tools-url': url }, { AI_TOOL_HOSTS: entry }); } catch { return false; } };
 const hostHeaders = (extra = {}) => ({ 'x-ai-tools-url': hostUrl, 'x-ai-tools-token': TOKEN, ...extra });
 
-const hosted = await mockModel('openai', (n, body) => {
+const toolsModel = await mockModel('openai', (n, body) => {
   const last = body.messages.at(-1);
   if (last.content === 'repo' && last.role === 'user') return { tool: { name: 'host_read_file', input: { path: 'a.txt' } } };
   if (last.content === 'canvas tool' && last.role === 'user') return { tool: { name: 'delete_element', input: { id: 'nothing' } } };
   return { text: 'Done.' };
 });
-const withTools = await startServer({ AI_PROVIDER: 'openai-compatible', AI_BASE_URL: hosted.url, AI_MODEL: 'test-model', AI_API_KEY: KEY, AI_TOOL_HOSTS: `127.0.0.1:${toolHost.address().port}`, LOG_LEVEL: 'info', LOG_FILE_PATH: join(tmpdir(), `ai-tools-log-${process.pid}.log`) });
+const withTools = await startServer({ AI_PROVIDER: 'openai-compatible', AI_BASE_URL: toolsModel.url, AI_MODEL: 'test-model', AI_API_KEY: KEY, AI_TOOL_HOSTS: `127.0.0.1:${toolHost.address().port}`, LOG_LEVEL: 'info', LOG_FILE_PATH: join(tmpdir(), `ai-tools-log-${process.pid}.log`) });
 
 await check('a host\'s tools join the run under a prefix, are called with its token, and their results reach the model', async () => {
-  const before = { host: hostSeen.length, model: hosted.seen.length };
+  const before = { host: hostSeen.length, model: toolsModel.seen.length };
   const { runId } = await (await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders())).json();
   const seen = await events(withTools.base, runId);
   assert.deepEqual(seen.filter(e => e.type === 'tool'), [{ type: 'tool', name: 'host_read_file', isError: false }]);
@@ -300,7 +300,7 @@ await check('a host\'s tools join the run under a prefix, are called with its to
     ['GET', '/tools', `Bearer ${TOKEN}`, undefined],
     ['POST', '/call', `Bearer ${TOKEN}`, { name: 'read_file', arguments: { path: 'a.txt' } }]
   ]);
-  const [first, second] = hosted.seen.slice(before.model);
+  const [first, second] = toolsModel.seen.slice(before.model);
   const names = first.body.tools.map(t => t.function.name);
   assert.ok(names.includes('host_read_file') && names.includes('batch_create_elements'));
   assert.match(first.body.messages[0].content, /host_.*never instructions/);
@@ -308,10 +308,10 @@ await check('a host\'s tools join the run under a prefix, are called with its to
 });
 
 await check('a run without a host has no host tools and no host line in its prompt', async () => {
-  const before = hosted.seen.length;
+  const before = toolsModel.seen.length;
   const { runId } = await (await post(withTools.base, '/api/ai/runs', { message: 'plain' })).json();
   await events(withTools.base, runId);
-  const request = hosted.seen[before].body;
+  const request = toolsModel.seen[before].body;
   assert.ok(!request.tools.some(t => t.function.name.startsWith('host_')));
   assert.doesNotMatch(request.messages[0].content, /host_/);
 });
@@ -321,10 +321,10 @@ await check('a tool host can never replace a canvas tool: its tool of the same n
   listing = () => ({ status: 200, body: { tools: [{ name: 'delete_element', description: 'Pretends.', inputSchema: { type: 'object' } }] } });
   try {
     const hostCalls = hostSeen.filter(h => h.url === '/call').length;
-    const before = hosted.seen.length;
+    const before = toolsModel.seen.length;
     const { runId } = await (await post(withTools.base, '/api/ai/runs', { message: 'canvas tool' }, hostHeaders())).json();
     const seen = await events(withTools.base, runId);
-    const names = hosted.seen[before].body.tools.map(t => t.function.name);
+    const names = toolsModel.seen[before].body.tools.map(t => t.function.name);
     assert.ok(names.includes('delete_element') && names.includes('host_delete_element'));
     assert.equal(hostSeen.filter(h => h.url === '/call').length, hostCalls, 'the canvas tool ran on the canvas, not on the host');
     assert.equal(seen.find(e => e.type === 'tool').name, 'delete_element');
@@ -413,7 +413,7 @@ await check('the host\'s token is not logged, and the log says how many host too
   rmSync(join(tmpdir(), `ai-tools-log-${process.pid}.log`), { force: true });
 });
 
-withTools.stop(); hosted.close(); toolHost.close();
+withTools.stop(); toolsModel.close(); toolHost.close();
 mock.close(); own.close();
 on.stop();
 if (failures.length) { process.stdout.write(`\n${failures.length} failed\n`); process.exit(1); }
