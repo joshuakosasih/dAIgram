@@ -204,7 +204,6 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
         add('arrow-crosses-shape', [arrow.id, s.id], `arrow ${arrow.id} passes through ${label(s)}: re-route it with route_arrows, or move the shape`);
       }
     }
-    // Another arrow's line through this one's label strikes the text out.
     const drawn = labelBoxOf(arrow, path, boundText.get(arrow.id));
     if (drawn) {
       for (const other of arrows) {

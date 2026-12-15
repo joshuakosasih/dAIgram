@@ -53,7 +53,7 @@ try {
   await check('with a column edge every table is drawn with a shape per column, grouped with its card, and the arrows join the rows', async () => {
     await clear();
     const result = await tool('layout_diagram', schema);
-    // The self-reference's label sits on the trunk the other arrow shares into users.id: reported, not yet avoided by the layout.
+    // The self-reference's label sits on the trunk the other arrow shares into users.id.
     assert.deepEqual((result.issues ?? []).map(i => i.kind), ['label-crossed']);
     assert.equal(result.warnings.length, 1);
     assert.match(result.warnings[0], /"nope" is not a row of the table "orders"/);

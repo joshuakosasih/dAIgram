@@ -17,7 +17,7 @@ async function draw(request) {
 
 const editorText = (page) => page.evaluate(() => document.querySelector('textarea.excalidraw-wysiwyg')?.value ?? null);
 
-async function openLowered(page, request) {
+async function open(page, request) {
   await request.delete('/api/elements/clear');
   await draw(request);
   await page.goto('/');
@@ -33,21 +33,14 @@ test.describe('double-clicking a drawn shape', () => {
   test.use({ viewport: { width: 1200, height: 800 } });
 
   test('opens the label of a box at once', async ({ page, request }) => {
-    await openLowered(page, request);
+    await open(page, request);
     const box = await painted(page, BOX);
     await page.mouse.dblclick((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     await expect.poll(() => editorText(page)).toBe('API');
   });
 
-  test('opens the label of a database at once, not only on the second double-click', async ({ page, request }) => {
-    await openLowered(page, request);
-    const box = await painted(page, DATABASE);
-    await page.mouse.dblclick((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-    await expect.poll(() => editorText(page)).toBe('Orders DB');
-  });
-
-  test('a second double-click inside the group opens the same label, not a new text', async ({ page, request }) => {
-    await openLowered(page, request);
+  test('opens the label of a database at once, and a second double-click opens the same label, not a new text', async ({ page, request }) => {
+    await open(page, request);
     const box = await painted(page, DATABASE);
     const [x, y] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
     await page.mouse.dblclick(x, y);
