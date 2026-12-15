@@ -5,12 +5,15 @@ import { loadAiConfig, envSecretResolver } from './config.js';
 import { settingsFromHeaders } from './request-settings.js';
 import type { RequestAiSettings } from './request-settings.js';
 import { runConversation } from './runner.js';
+import { hostToolsFromHeaders, loadHostTools } from './host-tools.js';
 import { createToolkit } from './tools.js';
 import { frameScope } from '../core/frame-ops.js';
 import { withCanvas } from '../core/canvas-client.js';
 import logger from '../utils/logger.js';
 import { systemPrompt } from './system.js';
 import type { Message, RunEvent, SecretResolver } from './types.js';
+
+type HostToolkit = Awaited<ReturnType<typeof loadHostTools>>;
 
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_HISTORY_TURNS = 40;
@@ -63,7 +66,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
     for (const listener of run.listeners) listener(event);
   };
 
-  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], own?: RequestAiSettings): Run => {
+  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], own?: RequestAiSettings, host?: HostToolkit): Run => {
     const config = loadAiConfig(process.env, own);
     const toolkit = createToolkit(frame);
     const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), listeners: new Set() };
@@ -71,15 +74,15 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
     if (runs.size > KEPT_RUNS) runs.delete(runs.keys().next().value!);
     active.set(canvasId, run);
     const tag = `[ai ${run.id.slice(0, 8)}]`;
-    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} message=${message.length} chars history=${history.length} turns`);
+    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} message=${message.length} chars history=${history.length} turns`);
     // The tools reach the canvas through its HTTP address; the run's calls are scoped to this canvas.
     void withCanvas(canvasId, async () => {
       try {
         for await (const event of runConversation(message, {
           ...config,
-          system: systemPrompt(frame),
-          tools: toolkit.specs,
-          callTool: toolkit.call,
+          system: systemPrompt(frame, !!host),
+          tools: [...toolkit.specs, ...(host?.specs ?? [])],
+          callTool: (name, args) => (host?.owns(name) ? host.call(name, args) : toolkit.call(name, args)),
           resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
           history,
           log: line => logger.info(`${tag} ${line}`),
@@ -123,10 +126,15 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
     if (typeof frame === 'string') {
       try { await withCanvas(req.canvas.id, () => frameScope(frame)); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     }
+    let requested;
+    try { requested = hostToolsFromHeaders(req.headers); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
+    let host: HostToolkit | undefined;
+    try { host = requested && await loadHostTools(requested); } catch (error) { res.status(502).json({ error: (error as Error).message }); return; }
+    // Nothing is awaited between this check and the start of the run, so two requests cannot both pass it.
     const running = active.get(req.canvas.id);
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
-      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, chosen.own).id });
+      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, chosen.own, host).id });
     } catch (error) {
       res.status(503).json({ error: (error as Error).message });
     }
