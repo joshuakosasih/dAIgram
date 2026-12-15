@@ -16,8 +16,9 @@ const MAX_BODY_BYTES = 200_000;
 const TIMEOUT_MS = 30_000;
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
-// AI_TOOL_HOSTS (comma-separated host names) says where tools may come from. Unset, a request cannot bring any: unlike a model,
-// a tool host is called with whatever the model decides to send, so only an address the operator named is used.
+// AI_TOOL_HOSTS (comma-separated, each `host` or `host:port`) says where tools may come from. Unset, a request cannot bring any:
+// unlike a model, a tool host is called with whatever the model decides to send, so only an address the operator named is used,
+// port included: another service on the same machine is not the one that was named.
 export function hostToolsFromHeaders(headers: IncomingHttpHeaders, env: NodeJS.ProcessEnv = process.env): HostTools | undefined {
   const value = (name: string): string => {
     const text = String(headers[name] ?? '').trim();
@@ -32,19 +33,20 @@ export function hostToolsFromHeaders(headers: IncomingHttpHeaders, env: NodeJS.P
   let parsed: URL;
   try { parsed = new URL(url); } catch { throw new Error('X-AI-Tools-Url is not a URL'); }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('X-AI-Tools-Url must be http or https');
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error('X-AI-Tools-Url must not contain credentials, a query or a fragment');
+  if (parsed.username || parsed.password || /[?#]/.test(url)) throw new Error('X-AI-Tools-Url must not contain credentials, a query or a fragment');
   const hosts = (env.AI_TOOL_HOSTS ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean);
   if (hosts.length === 0) throw new Error('This server does not accept tools sent with the request');
-  if (!hosts.includes(parsed.hostname.toLowerCase())) throw new Error(`This server only accepts tools from: ${hosts.join(', ')}`);
+  // `host` keeps a port that is not the scheme's own.
+  if (!hosts.includes(parsed.host.toLowerCase())) throw new Error(`This server only accepts tools from: ${hosts.join(', ')}`);
   return { url: url.replace(/\/+$/, ''), ...(token ? { token } : {}) };
 }
 
-async function exchange(host: HostTools, path: string, body?: unknown): Promise<Record<string, unknown>> {
+async function exchange(host: HostTools, path: string, body?: unknown, stop?: AbortSignal): Promise<Record<string, unknown>> {
   // A redirect could lead anywhere, past the list of hosts.
   const response = await fetch(`${host.url}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     redirect: 'error',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(host.token ? { Authorization: `Bearer ${host.token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
@@ -59,13 +61,15 @@ async function exchange(host: HostTools, path: string, body?: unknown): Promise<
     if (size > MAX_BODY_BYTES) { await reader.cancel(); throw new Error('the tool host answered with more than 200 KB'); }
     chunks.push(Buffer.from(value));
   }
-  const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  let parsed: unknown;
+  // A parse error would quote the start of what the host sent.
+  try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new Error('the tool host did not answer with JSON'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('the tool host did not answer with a JSON object');
   return parsed as Record<string, unknown>;
 }
 
 /** The host's tools, listed now. Throws when they cannot be: a run that expects them must not start without them. */
-export async function loadHostTools(host: HostTools): Promise<{ specs: ToolSpec[]; call: Toolkit['call']; owns(name: string): boolean }> {
+export async function loadHostTools(host: HostTools): Promise<{ specs: ToolSpec[]; call(name: string, args: Record<string, unknown>, stop?: AbortSignal): ReturnType<Toolkit['call']>; owns(name: string): boolean }> {
   const specs: ToolSpec[] = [];
   try {
     const { tools } = await exchange(host, '/tools');
@@ -85,9 +89,9 @@ export async function loadHostTools(host: HostTools): Promise<{ specs: ToolSpec[
   return {
     specs,
     owns,
-    async call(name, args) {
+    async call(name, args, stop) {
       if (!owns(name)) throw new Error(`The tool "${name}" is not available.`);
-      const { text, isError } = await exchange(host, '/call', { name: name.slice(PREFIX.length), arguments: args });
+      const { text, isError } = await exchange(host, '/call', { name: name.slice(PREFIX.length), arguments: args }, stop);
       if (typeof text !== 'string') throw new Error('the tool host answered without text');
       return { text, isError: isError === true };
     }

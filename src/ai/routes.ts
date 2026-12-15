@@ -82,7 +82,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
           ...config,
           system: systemPrompt(frame, !!host),
           tools: [...toolkit.specs, ...(host?.specs ?? [])],
-          callTool: (name, args) => (host?.owns(name) ? host.call(name, args) : toolkit.call(name, args)),
+          callTool: (name, args) => (host?.owns(name) ? host.call(name, args, run.abort.signal) : toolkit.call(name, args)),
           resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
           history,
           log: line => logger.info(`${tag} ${line}`),

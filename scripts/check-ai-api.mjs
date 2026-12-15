@@ -271,8 +271,8 @@ const toolHost = http.createServer((req, res) => {
     hostSeen.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });
     const reply = req.url === '/tools' ? listing() : answer(JSON.parse(raw));
     if (reply.location) { res.writeHead(302, { location: reply.location }); res.end(); return; }
-    res.writeHead(reply.status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(reply.body));
+    const send = () => { res.writeHead(reply.status, { 'content-type': 'application/json' }); res.end(reply.raw ?? JSON.stringify(reply.body)); };
+    if (reply.delay) setTimeout(send, reply.delay); else send();
   });
 });
 await new Promise(resolve => toolHost.listen(0, '127.0.0.1', resolve));
@@ -286,7 +286,7 @@ const hosted = await mockModel('openai', (n, body) => {
   if (last.content === 'canvas tool' && last.role === 'user') return { tool: { name: 'delete_element', input: { id: 'nothing' } } };
   return { text: 'Done.' };
 });
-const withTools = await startServer({ AI_PROVIDER: 'openai-compatible', AI_BASE_URL: hosted.url, AI_MODEL: 'test-model', AI_API_KEY: KEY, AI_TOOL_HOSTS: '127.0.0.1', LOG_LEVEL: 'info', LOG_FILE_PATH: join(tmpdir(), `ai-tools-log-${process.pid}.log`) });
+const withTools = await startServer({ AI_PROVIDER: 'openai-compatible', AI_BASE_URL: hosted.url, AI_MODEL: 'test-model', AI_API_KEY: KEY, AI_TOOL_HOSTS: `127.0.0.1:${toolHost.address().port}`, LOG_LEVEL: 'info', LOG_FILE_PATH: join(tmpdir(), `ai-tools-log-${process.pid}.log`) });
 
 await check('a host\'s tools join the run under a prefix, are called with its token, and their results reach the model', async () => {
   const before = { host: hostSeen.length, model: hosted.seen.length };
@@ -347,8 +347,10 @@ await check('tools are refused unless the operator named the host, and a bad hea
   assert.match((await refused.json()).error, /does not accept tools/);
   const other = await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders({ 'x-ai-tools-url': 'http://example.invalid:9' }));
   assert.equal(other.status, 400);
-  assert.match((await other.json()).error, /only accepts tools from: 127\.0\.0\.1/);
-  for (const bad of [{ 'x-ai-tools-url': 'ftp://127.0.0.1/x' }, { 'x-ai-tools-url': `${hostUrl}/?a=1` }, { 'x-ai-tools-url': `http://u:p@127.0.0.1:${toolHost.address().port}` }, { 'x-ai-tools-url': 'nonsense' }, { 'x-ai-tools-token': 'a,b' }]) {
+  assert.match((await other.json()).error, /only accepts tools from: 127\.0\.0\.1:\d+/);
+  const otherPort = await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders({ 'x-ai-tools-url': 'http://127.0.0.1:9' }));
+  assert.equal(otherPort.status, 400, 'the same machine on another port is not the host that was named');
+  for (const bad of [{ 'x-ai-tools-url': 'ftp://127.0.0.1/x' }, { 'x-ai-tools-url': `${hostUrl}/?a=1` }, { 'x-ai-tools-url': `${hostUrl}?` }, { 'x-ai-tools-url': `${hostUrl}#` }, { 'x-ai-tools-url': `http://u:p@127.0.0.1:${toolHost.address().port}` }, { 'x-ai-tools-url': 'nonsense' }, { 'x-ai-tools-token': 'a,b' }]) {
     assert.equal((await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders(bad))).status, 400, JSON.stringify(bad));
   }
   assert.equal((await post(withTools.base, '/api/ai/runs', { message: 'repo' }, { 'x-ai-tools-token': TOKEN })).status, 400, 'a token alone');
@@ -365,19 +367,37 @@ await check('tools that cannot be loaded refuse the run, rather than start it wi
     () => ({ status: 200, body: { tools: [{ name: 'dup', description: 'x', inputSchema: { type: 'object' } }, { name: 'dup', description: 'x', inputSchema: { type: 'object' } }] } }),
     () => ({ status: 200, body: { tools: Array.from({ length: 21 }, (_, i) => ({ name: `t${i}`, description: 'x', inputSchema: { type: 'object' } })) } }),
     () => ({ status: 200, body: { tools: 'none' } }),
-    () => ({ status: 200, body: { tools: [], padding: 'x'.repeat(300_000) } })
+    () => ({ status: 200, body: { tools: [], padding: 'x'.repeat(300_000) } }),
+    () => ({ status: 200, raw: 'secret-body, not JSON' })
   ];
   try {
     for (const make of bad) {
       listing = make;
       const response = await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders());
       assert.equal(response.status, 502, JSON.stringify(make()));
-      assert.match((await response.json()).error, /^The tools could not be loaded/);
+      const { error } = await response.json();
+      assert.match(error, /^The tools could not be loaded/);
+      assert.ok(!error.includes('secret-body'), 'what the host sent is not echoed');
     }
   } finally { listing = was; }
   const ok = await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders());
   assert.equal(ok.status, 202, 'a failed load left nothing running');
   await events(withTools.base, (await ok.json()).runId);
+});
+
+await check('Stop ends a run that is waiting on a tool host, quickly, and frees the canvas', async () => {
+  const was = answer;
+  answer = () => ({ status: 200, body: { text: 'late', isError: false }, delay: 20_000 });
+  try {
+    const { runId } = await (await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders())).json();
+    await sleep(500);
+    const stopped = Date.now();
+    await post(withTools.base, `/api/ai/runs/${runId}/stop`, {});
+    const seen = await events(withTools.base, runId);
+    assert.ok(Date.now() - stopped < 5000, 'did not wait for the host');
+    assert.deepEqual(seen.at(-1), { type: 'done', steps: seen.at(-1).steps, stopped: true });
+    assert.equal((await post(withTools.base, '/api/ai/runs', { message: 'plain' })).status, 202, 'the canvas is free again');
+  } finally { answer = was; }
 });
 
 await check('the host\'s token is not logged, and the log says how many host tools a run had', async () => {
