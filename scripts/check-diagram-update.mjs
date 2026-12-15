@@ -119,6 +119,16 @@ try {
     assert.deepEqual(crossed.map(e => e.id), [], 'an arrow runs through the new node');
   });
 
+  await check('a slanted arrow across the canvas does not push a new node far away', async () => {
+    await clear();
+    await tool('layout_diagram', { direction: 'down', nodes: [{ id: 'api', label: 'API' }, { id: 'db', label: 'DB' }], edges: [{ from: 'api', to: 'db' }] });
+    const api = (await scene()).find(e => e.id === 'api');
+    await fetch(`${base}/api/elements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'slant', type: 'arrow', x: api.x - 500, y: api.y - 500, width: 2000, height: 2000, points: [[0, 0], [2000, 2000]] }) });
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] } });
+    const cache = (await scene()).find(e => e.id === 'cache');
+    assert.ok(Math.hypot(cache.x - api.x, cache.y - api.y) < 600, `placed ${Math.round(Math.hypot(cache.x - api.x, cache.y - api.y))} px away`);
+  });
+
   await check('a node added between two others joins both, and the old arrow stays unless it is removed', async () => {
     await fresh();
     const result = await tool('update_diagram', {

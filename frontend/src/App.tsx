@@ -1497,13 +1497,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         {canvasPanelOpen && <CanvasPanel currentId={canvasId} onHide={toggleCanvasPanel} onSwitch={(id) => void switchCanvas(id)} />}
         <div className="canvas-stage">
         <div
-          onDoubleClick={(event) => {
+          onDoubleClickCapture={(event) => {
             // The first double-click on a drawn shape (database, queue, cloud, person) only enters its group; the label opens on the next.
             const target = event.target
-            if (!event.isTrusted || !(target instanceof Element)) return
+            const api = excalidrawAPIRef.current
+            const inShape = (): boolean => !!api?.getAppState().editingGroupId?.endsWith(':shape')
+            if (!event.isTrusted || !(target instanceof Element) || inShape()) return
             setTimeout(() => {
-              if (!excalidrawAPIRef.current?.getAppState().editingGroupId?.endsWith(':shape')) return
-              target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: event.clientX, clientY: event.clientY, detail: 2 }))
+              if (inShape()) target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: event.clientX, clientY: event.clientY, detail: 2 }))
             }, 0)
           }}
           onClickCapture={(event) => {

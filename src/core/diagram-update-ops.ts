@@ -15,7 +15,7 @@ import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-e
 import { findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
-import { arrowEnds } from './layout-check.js';
+import { arrowEnds, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
 
 const ARROW_ROOM = 12;
@@ -199,12 +199,17 @@ export async function updateDiagram(args: unknown) {
   const obstacles: Box[] = remaining
     .filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group)
     .map(boxOf);
-  // A node placed on an arrow already there would hide it, so each segment of one is room taken too.
+  // A node placed on an arrow already there would hide it, so the line of each arrow is room taken too: a slanted segment as a
+  // run of small boxes, not the one big box between its ends.
   for (const arrow of remaining.filter(e => e.type === 'arrow')) {
-    const points = ((arrow.points ?? []) as Array<[number, number]>).map(([px, py]) => ({ x: arrow.x + px, y: arrow.y + py }));
+    const points = pathOf(arrow);
     points.slice(1).forEach((to, i) => {
       const from = points[i]!;
-      obstacles.push({ x: Math.min(from.x, to.x) - ARROW_ROOM, y: Math.min(from.y, to.y) - ARROW_ROOM, width: Math.abs(to.x - from.x) + 2 * ARROW_ROOM, height: Math.abs(to.y - from.y) + 2 * ARROW_ROOM });
+      const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (2 * ARROW_ROOM)));
+      for (let k = 0; k <= steps; k++) {
+        const [x, y] = [from[0] + ((to[0] - from[0]) * k) / steps, from[1] + ((to[1] - from[1]) * k) / steps];
+        obstacles.push({ x: x - ARROW_ROOM, y: y - ARROW_ROOM, width: 2 * ARROW_ROOM, height: 2 * ARROW_ROOM });
+      }
     });
   }
   const placed = new Map<string, Placed>();

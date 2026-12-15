@@ -45,4 +45,17 @@ test.describe('double-clicking a drawn shape', () => {
     await page.mouse.dblclick((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     await expect.poll(() => editorText(page)).toBe('Orders DB');
   });
+
+  test('a second double-click inside the group opens the same label, not a new text', async ({ page, request }) => {
+    await openLowered(page, request);
+    const box = await painted(page, DATABASE);
+    const [x, y] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    await page.mouse.dblclick(x, y);
+    await expect.poll(() => editorText(page)).toBe('Orders DB');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => editorText(page)).toBeNull();
+    await page.mouse.dblclick(x, y);
+    await expect.poll(() => editorText(page)).toBe('Orders DB');
+    expect(await page.locator('textarea.excalidraw-wysiwyg').count()).toBe(1);
+  });
 });
