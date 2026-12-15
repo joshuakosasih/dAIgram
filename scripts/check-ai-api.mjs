@@ -278,7 +278,7 @@ const toolHost = http.createServer((req, res) => {
 });
 await new Promise(resolve => toolHost.listen(0, '127.0.0.1', resolve));
 const hostUrl = `http://127.0.0.1:${toolHost.address().port}`;
-const TOKEN = 'cloud-token-789';
+const TOKEN = 'host-token-789';
 const hostsAccepted = (entry, url) => { try { return !!hostToolsFromHeaders({ 'x-ai-tools-url': url }, { AI_TOOL_HOSTS: entry }); } catch { return false; } };
 const hostHeaders = (extra = {}) => ({ 'x-ai-tools-url': hostUrl, 'x-ai-tools-token': TOKEN, ...extra });
 
