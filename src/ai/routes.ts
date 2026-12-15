@@ -6,14 +6,13 @@ import { settingsFromHeaders } from './request-settings.js';
 import type { RequestAiSettings } from './request-settings.js';
 import { runConversation } from './runner.js';
 import { hostToolsFromHeaders, loadHostTools } from './host-tools.js';
+import type { HostTools, HostToolkit } from './host-tools.js';
 import { createToolkit } from './tools.js';
 import { frameScope } from '../core/frame-ops.js';
 import { withCanvas } from '../core/canvas-client.js';
 import logger from '../utils/logger.js';
 import { systemPrompt } from './system.js';
 import type { Message, RunEvent, SecretResolver } from './types.js';
-
-type HostToolkit = Awaited<ReturnType<typeof loadHostTools>>;
 
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_HISTORY_TURNS = 40;
@@ -126,7 +125,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
     if (typeof frame === 'string') {
       try { await withCanvas(req.canvas.id, () => frameScope(frame)); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     }
-    let requested;
+    let requested: HostTools | undefined;
     try { requested = hostToolsFromHeaders(req.headers); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     let host: HostToolkit | undefined;
     try { host = requested && await loadHostTools(requested); } catch (error) { res.status(502).json({ error: (error as Error).message }); return; }

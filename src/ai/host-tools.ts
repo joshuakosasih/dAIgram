@@ -1,10 +1,17 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { headerValue } from './request-settings.js';
 import type { Toolkit } from './tools.js';
 import type { ToolSpec } from './types.js';
 
 export interface HostTools {
   url: string;
   token?: string;
+}
+
+export interface HostToolkit {
+  specs: ToolSpec[];
+  owns(name: string): boolean;
+  call(name: string, args: Record<string, unknown>, stop?: AbortSignal): ReturnType<Toolkit['call']>;
 }
 
 // A host that embeds the canvas can add tools to a run: GET <url>/tools lists them, POST <url>/call runs one. Core knows nothing
@@ -20,13 +27,8 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 // unlike a model, a tool host is called with whatever the model decides to send, so only an address the operator named is used,
 // port included: another service on the same machine is not the one that was named.
 export function hostToolsFromHeaders(headers: IncomingHttpHeaders, env: NodeJS.ProcessEnv = process.env): HostTools | undefined {
-  const value = (name: string): string => {
-    const text = String(headers[name] ?? '').trim();
-    if (text.includes(',')) throw new Error(`${name} must be sent once and must not contain a comma`);
-    return text;
-  };
-  const url = value('x-ai-tools-url');
-  const token = value('x-ai-tools-token');
+  const url = headerValue(headers, 'x-ai-tools-url');
+  const token = headerValue(headers, 'x-ai-tools-token');
   if (!url && !token) return undefined;
   if (!url) throw new Error('X-AI-Tools-Token needs X-AI-Tools-Url');
   if (token.length > 500) throw new Error('X-AI-Tools-Token is too long');
@@ -52,15 +54,13 @@ async function exchange(host: HostTools, path: string, body?: unknown, stop?: Ab
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
   if (!response.ok) throw new Error(`the tool host answered ${response.status}`);
-  const reader = response.body?.getReader();
   const chunks: Buffer[] = [];
   let size = 0;
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > MAX_BODY_BYTES) { await reader.cancel(); throw new Error('the tool host answered with more than 200 KB'); }
-    chunks.push(Buffer.from(value));
+  // Leaving the loop early cancels the stream.
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new Error('the tool host answered with too much');
+    chunks.push(Buffer.from(chunk));
   }
   let parsed: unknown;
   // A parse error would quote the start of what the host sent.
@@ -70,7 +70,7 @@ async function exchange(host: HostTools, path: string, body?: unknown, stop?: Ab
 }
 
 /** The host's tools, listed now. Throws when they cannot be: a run that expects them must not start without them. */
-export async function loadHostTools(host: HostTools): Promise<{ specs: ToolSpec[]; call(name: string, args: Record<string, unknown>, stop?: AbortSignal): ReturnType<Toolkit['call']>; owns(name: string): boolean }> {
+export async function loadHostTools(host: HostTools): Promise<HostToolkit> {
   const specs: ToolSpec[] = [];
   try {
     const { tools } = await exchange(host, '/tools');
@@ -91,7 +91,6 @@ export async function loadHostTools(host: HostTools): Promise<{ specs: ToolSpec[
     specs,
     owns,
     async call(name, args, stop) {
-      if (!owns(name)) throw new Error(`The tool "${name}" is not available.`);
       const { text, isError } = await exchange(host, '/call', { name: name.slice(PREFIX.length), arguments: args }, stop);
       if (typeof text !== 'string') throw new Error('the tool host answered without text');
       return { text, isError: isError === true };

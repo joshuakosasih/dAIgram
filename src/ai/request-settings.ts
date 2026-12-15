@@ -15,15 +15,17 @@ const allowedHosts = (env: NodeJS.ProcessEnv): string[] | null => {
   return list.length ? list : null;
 };
 
+// Node joins a repeated header with a comma; none of these values contains one.
+export function headerValue(headers: IncomingHttpHeaders, name: string): string {
+  const text = String(headers[name] ?? '').trim();
+  if (text.includes(',')) throw new Error(`${name} must be sent once and must not contain a comma`);
+  return text;
+}
+
 // The caller's own model, sent as headers with the run (never in a body that could be logged or replayed from history).
 // All of it or none of it: a half-filled request is refused, not run on the server's model.
 export function settingsFromHeaders(headers: IncomingHttpHeaders, env: NodeJS.ProcessEnv = process.env): RequestAiSettings | undefined {
-  // Node joins a repeated header with a comma; none of these values contains one.
-  const value = (name: string): string => {
-    const text = String(headers[name] ?? '').trim();
-    if (text.includes(',')) throw new Error(`${name} must be sent once and must not contain a comma`);
-    return text;
-  };
+  const value = (name: string): string => headerValue(headers, name);
   const provider = value('x-ai-provider');
   const model = value('x-ai-model');
   const baseUrl = value('x-ai-base-url');
