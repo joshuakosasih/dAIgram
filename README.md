@@ -11,7 +11,7 @@ One canvas, three ways to drive it:
 - **MCP Server** — tools over stdio for any Model Context Protocol client (Claude Desktop, Cursor, Codex CLI, Antigravity, ...). Speaks MCP `2026-07-28` (`server/discover`, per-request `_meta` envelope, tool calls without a handshake) and stays compatible with 2025-era clients that open with `initialize`.
 - **REST API** — plain HTTP for LangChain and custom frameworks.
 
-Core drawing runs locally (Node ≥ 20, AGPL-3.0) — no API keys or accounts. Mermaid conversion runs headless in the canvas server (Pele layout, no browser tab); `share` is optional and uploads an encrypted scene to excalidraw.com by default (or your own instance).
+Drawing runs locally (Node ≥ 20.3, AGPL-3.0) — no API keys or accounts. Mermaid conversion runs headless in the canvas server (Pele layout, no browser tab); `share` is optional and uploads an encrypted scene to excalidraw.com by default (or your own instance).
 
 ## What makes it different
 
@@ -101,7 +101,7 @@ daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_ex
 
 ## Installation
 
-The only prerequisite is **Node.js ≥ 20**.
+The only prerequisite is **Node.js ≥ 20.3**.
 
 ### Easiest: let your agent install it
 
