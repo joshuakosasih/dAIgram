@@ -602,7 +602,7 @@ Viewport group focus can tune framing with `viewportZoomFactor`:
 
 ## Quick Start (From Source / Docker)
 
-From source (Node >= 20):
+From source (Node >= 20.3):
 
 ```bash
 npm ci
