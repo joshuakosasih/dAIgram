@@ -325,12 +325,13 @@ function ordered(fan: Run[]): Run[] {
 const END_GAP = 14;
 const END_MARGIN = 10;
 
-interface End { arrow: ServerElement; path: Point[]; first: boolean; shape: ServerElement; vertical: boolean; across: number; from: number }
+interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; from: number; first: boolean }
 
 function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
   const groups = new Map<string, End[]>();
-  for (const arrow of arrows) {
-    const path = ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py]);
+  // One path per arrow, replaced as its ends are placed: an arrow can end in two fans.
+  const paths = new Map(arrows.map(arrow => [arrow, ((arrow.points ?? []) as Point[]).map(([px, py]): Point => [arrow.x + px, arrow.y + py])]));
+  for (const [arrow, path] of paths) {
     if (path.length < 3) continue;
     const ends = arrowEnds(arrow);
     for (const first of [true, false]) {
@@ -341,7 +342,7 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
       const [across, along] = vertical ? [at[0], at[1]] : [at[1], at[0]];
       const key = `${shape.id}|${vertical}|${Math.round(along)}|${Math.round(across)}`;
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push({ arrow, path, first, shape, vertical, across, from: vertical ? further[0] : further[1] });
+      groups.get(key)!.push({ arrow, shape, vertical, across, from: vertical ? further[0] : further[1], first });
     }
   }
   for (const fan of groups.values()) {
@@ -351,11 +352,12 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
     const gap = Math.min(END_GAP, (hi - lo - 2 * END_MARGIN) / (fan.length - 1));
     if (gap < SPREAD_MIN_RUN) continue;
     fan.sort((a, b) => a.from - b.from).forEach((end, i) => {
-      const moved = end.path.map((point): Point => [...point]);
+      const path = paths.get(end.arrow)!;
+      const moved = path.map((point): Point => [...point]);
       const [k0, k1] = end.first ? [0, 1] : [moved.length - 1, moved.length - 2];
       const target = Math.max(lo + END_MARGIN, Math.min(hi - END_MARGIN, across + (i - (fan.length - 1) / 2) * gap));
       for (const k of [k0, k1]) moved[k]![vertical ? 0 : 1] = target;
-      if (keepsShape(end.path, moved)) { setPath(end.arrow, moved); end.path = moved; }
+      if (keepsShape(path, moved)) { setPath(end.arrow, moved); paths.set(end.arrow, moved); }
     });
   }
 }

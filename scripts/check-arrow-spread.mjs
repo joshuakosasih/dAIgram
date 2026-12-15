@@ -157,4 +157,15 @@ check('a round shape, a side too short for the arrows and arrows already apart a
   assert.deepEqual(apart.map(absolute), before);
 });
 
+check('an arrow that ends in a fan at both ends is placed at both', () => {
+  const [p, q] = [box('p', 0, 100, 100, 100), box('q', 400, 100, 100, 100)];
+  const mid = joined('mid', 'p', 'q', [100, 150], [200, 150], [200, 300], [300, 300], [300, 150], [400, 150]);
+  const [pa, qa] = [joined('pa', 'x', 'p', [200, 400], [200, 150], [100, 150]), joined('qa', 'q', 'y', [400, 150], [300, 150], [300, 400], [500, 400])];
+  spreadParallel([mid, pa, qa], new Map([['p', p], ['q', q]]));
+  const [m, a, b] = [mid, pa, qa].map(absolute);
+  assert.notEqual(m[0][1], a.at(-1)[1], 'apart where it leaves p');
+  assert.notEqual(m.at(-1)[1], b[0][1], 'apart where it arrives at q');
+  assert.ok(m[0][1] !== 150 && m.at(-1)[1] !== 150, 'moved at both ends, not put back by the second');
+});
+
 process.exit(failed ? 1 : 0);
