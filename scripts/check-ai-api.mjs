@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hostToolsFromHeaders } from '../dist/ai/host-tools.js';
 import { mockModel } from './lib/mock-model.mjs';
 import { freePort } from './lib/free-port.mjs';
 
@@ -272,12 +273,13 @@ const toolHost = http.createServer((req, res) => {
     const reply = req.url === '/tools' ? listing() : answer(JSON.parse(raw));
     if (reply.location) { res.writeHead(302, { location: reply.location }); res.end(); return; }
     const send = () => { res.writeHead(reply.status, { 'content-type': 'application/json' }); res.end(reply.raw ?? JSON.stringify(reply.body)); };
-    if (reply.delay) setTimeout(send, reply.delay); else send();
+    if (reply.delay) setTimeout(send, reply.delay).unref(); else send();
   });
 });
 await new Promise(resolve => toolHost.listen(0, '127.0.0.1', resolve));
 const hostUrl = `http://127.0.0.1:${toolHost.address().port}`;
 const TOKEN = 'cloud-token-789';
+const hostsAccepted = (entry, url) => { try { return !!hostToolsFromHeaders({ 'x-ai-tools-url': url }, { AI_TOOL_HOSTS: entry }); } catch { return false; } };
 const hostHeaders = (extra = {}) => ({ 'x-ai-tools-url': hostUrl, 'x-ai-tools-token': TOKEN, ...extra });
 
 const hosted = await mockModel('openai', (n, body) => {
@@ -350,6 +352,9 @@ await check('tools are refused unless the operator named the host, and a bad hea
   assert.match((await other.json()).error, /only accepts tools from: 127\.0\.0\.1:\d+/);
   const otherPort = await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders({ 'x-ai-tools-url': 'http://127.0.0.1:9' }));
   assert.equal(otherPort.status, 400, 'the same machine on another port is not the host that was named');
+  assert.equal(hostsAccepted('example.com:443', 'https://example.com/x'), true, 'a default port may be named');
+  assert.equal(hostsAccepted('example.com', 'https://example.com:443'), true);
+  assert.equal(hostsAccepted('example.com:8443', 'https://example.com/x'), false);
   for (const bad of [{ 'x-ai-tools-url': 'ftp://127.0.0.1/x' }, { 'x-ai-tools-url': `${hostUrl}/?a=1` }, { 'x-ai-tools-url': `${hostUrl}?` }, { 'x-ai-tools-url': `${hostUrl}#` }, { 'x-ai-tools-url': `http://u:p@127.0.0.1:${toolHost.address().port}` }, { 'x-ai-tools-url': 'nonsense' }, { 'x-ai-tools-token': 'a,b' }]) {
     assert.equal((await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders(bad))).status, 400, JSON.stringify(bad));
   }

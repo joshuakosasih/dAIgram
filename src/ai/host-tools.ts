@@ -36,8 +36,9 @@ export function hostToolsFromHeaders(headers: IncomingHttpHeaders, env: NodeJS.P
   if (parsed.username || parsed.password || /[?#]/.test(url)) throw new Error('X-AI-Tools-Url must not contain credentials, a query or a fragment');
   const hosts = (env.AI_TOOL_HOSTS ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean);
   if (hosts.length === 0) throw new Error('This server does not accept tools sent with the request');
-  // `host` keeps a port that is not the scheme's own.
-  if (!hosts.includes(parsed.host.toLowerCase())) throw new Error(`This server only accepts tools from: ${hosts.join(', ')}`);
+  // `host` leaves out a port that is the scheme's own, so an entry may name it either way.
+  const named = [parsed.host, `${parsed.hostname}:${parsed.port || (parsed.protocol === 'https:' ? 443 : 80)}`].map(entry => entry.toLowerCase());
+  if (!hosts.some(entry => named.includes(entry))) throw new Error(`This server only accepts tools from: ${hosts.join(', ')}`);
   return { url: url.replace(/\/+$/, ''), ...(token ? { token } : {}) };
 }
 
