@@ -16,7 +16,7 @@
 #   1. Runtime base is alpine + `apk add nodejs`, not node:20-alpine.
 #      The node:20-alpine image is ~190 MB, and its npm/corepack/yarn stack
 #      is never invoked by this image at runtime (the package is prebuilt
-#      in stage 2). Dropping it saves ~90 MB. The runtime requires Node >= 20
+#      in stage 2). Dropping it saves ~90 MB. The runtime requires Node >= 20.3
 #      (see manifest engines); the alpine-package Node satisfies that and is
 #      asserted at build time below.
 #   2. resvg's native prebuild is swapped to the runtime libc (musl) in
@@ -99,10 +99,10 @@ RUN VERS=$(node -p "require('./node_modules/@resvg/resvg-js/package.json').versi
 FROM alpine:3.23 AS production
 
 # Node.js from the alpine repo (no npm/yarn/corepack). Manifest requires
-# node >= 20; the package currently provides Node 24. Assert rather than
+# node >= 20.3; the package currently provides Node 24. Assert rather than
 # pin: a future alpine repo downgrade must break the build visibly.
 RUN apk add --no-cache nodejs && \
-    node -e "const v = parseInt(process.versions.node, 10); if (v < 20) { console.error('alpine nodejs is ' + process.versions.node + ' < 20'); process.exit(1); }"
+    node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major < 20 || (major === 20 && minor < 3)) { console.error('alpine nodejs is ' + process.versions.node + ' < 20.3'); process.exit(1); }"
 
 # Create non-root user for security, with a real home directory. The server
 # writes its pidfile/logs under homedir() at runtime.

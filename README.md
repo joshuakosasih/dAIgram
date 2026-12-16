@@ -11,7 +11,7 @@ One canvas, three ways to drive it:
 - **MCP Server** — tools over stdio for any Model Context Protocol client (Claude Desktop, Cursor, Codex CLI, Antigravity, ...). Speaks MCP `2026-07-28` (`server/discover`, per-request `_meta` envelope, tool calls without a handshake) and stays compatible with 2025-era clients that open with `initialize`.
 - **REST API** — plain HTTP for LangChain and custom frameworks.
 
-Core drawing runs locally (Node ≥ 20, AGPL-3.0) — no API keys or accounts. Mermaid conversion runs headless in the canvas server (Pele layout, no browser tab); `share` is optional and uploads an encrypted scene to excalidraw.com by default (or your own instance).
+Drawing runs locally (Node ≥ 20.3, AGPL-3.0) — no API keys or accounts. Mermaid conversion runs headless in the canvas server (Pele layout, no browser tab); `share` is optional and uploads an encrypted scene to excalidraw.com by default (or your own instance).
 
 ## What makes it different
 
@@ -101,7 +101,7 @@ daigram started as a fork of [mcp_excalidraw](https://github.com/yctimlin/mcp_ex
 
 ## Installation
 
-The only prerequisite is **Node.js ≥ 20**.
+The only prerequisite is **Node.js ≥ 20.3**.
 
 ### Easiest: let your agent install it
 
@@ -210,6 +210,8 @@ One server holds several canvases, each with its own scene, comments, snapshots 
 | `AI_REQUEST_EXTRA` | A JSON object added to every model request, for provider-specific fields, for example `{"reasoning_effort":"low"}` for GLM (its default effort is max); a field only helps if the model honours it; it cannot override the runner's own fields |
 
 The model gets canvas tools only: describe, query, create, update and delete shapes, frames and comments. It has no shell, files or network, and cannot clear the canvas, delete a frame or import and export scenes. Canvas text and comments are treated as data, not instructions. `--frame` holds it to one frame, in that frame's own coordinates: tool arguments are checked, so it cannot delete elements or touch comments outside the frame, and it cannot add frames or comments. Each tool call it makes is its own undo step.
+
+**Tools from a host.** A program that embeds the canvas can add tools to a run (for example to read files the model should draw from): send `X-AI-Tools-Url` and, optionally, `X-AI-Tools-Token` (sent back to it as a bearer token) with `POST /api/ai/runs`. The server asks `GET <url>/tools` for `{"tools":[{name, description, inputSchema}]}` (up to 20, `inputSchema` an object schema) and runs a call with `POST <url>/call` `{name, arguments}`, expecting `{text, isError?}`. The model sees the tools as `host_<name>` and is told their results are data, not instructions. This is off until the operator lists the hosts in `AI_TOOL_HOSTS`, each as `host` or `host:port` (an IPv6 address in brackets, and the port unless it is 80 or 443); a request cannot name any other address or port, and redirects are not followed. If the tools cannot be loaded, the run is refused (502).
 
 In the browser, **Chat** in the header opens a drawer: type a request and the reply, the tool steps it runs and the changes to the canvas appear as it works, with **Stop** to cancel. It offers to keep the model to the frame you are looking at (on by default). The chat keeps what was said, not the tool steps (the model looks at the canvas again each message), and it is kept in the browser, per canvas, across reloads until 12 hours without a message, or **New chat**. Closing the drawer does not stop a run; leaving the page does.
 
@@ -600,7 +602,7 @@ Viewport group focus can tune framing with `viewportZoomFactor`:
 
 ## Quick Start (From Source / Docker)
 
-From source (Node >= 20):
+From source (Node >= 20.3):
 
 ```bash
 npm ci
@@ -610,7 +612,7 @@ node dist/index.js                # MCP server over stdio (terminal 2, usually l
 node dist/bin.js status           # or drive the CLI straight from the build
 ```
 
-Docker canvas server (run these from `packages/core`):
+Docker canvas server (run these from the repository root):
 ```bash
 docker build -f Dockerfile.canvas -t daigram-canvas .
 docker run -d -p 3000:3000 --name daigram-canvas daigram-canvas:latest
@@ -745,7 +747,7 @@ Your app must load `#json=` links from that same backend (for the alswl fork: `V
 
 ### Does it need an API key or cloud service?
 
-No API key is required. Core drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI (chat or `ai ask`), requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
+No API key is required. Drawing runs locally (AGPL-3.0). Outbound traffic is limited to the optional `share` upload to excalidraw.com (or your own instance, see above) and, only if you use the built-in AI (chat or `ai ask`), requests to the model provider you configure. The CLI, MCP server and headless renderer make no other network calls.
 
 ### Can I use it without configuring MCP?
 
