@@ -74,7 +74,7 @@ function textNeeds(text: string, fontSize: number, width: number): { w: number; 
 }
 
 // An arrow that runs left or up has a positive width but starts at x, so the box it fills comes from its points.
-function reachOf(e: ServerElement): Box {
+export function extentOf(e: ServerElement): Box {
   if (!((e as { points?: unknown[] }).points?.length)) return boxOf(e);
   const path = pathOf(e);
   const [xs, ys] = [path.map(p => p[0]), path.map(p => p[1])];
@@ -255,7 +255,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     if (!e.frameId || FRAMES.has(e.type)) continue;
     const frame = byId.get(e.frameId);
     if (!frame) continue;
-    if (!contains(boxOf(frame), reachOf(e), 2)) add('outside-frame', [e.id, frame.id], `${label(e)} reaches outside the frame "${(frame as { name?: string }).name ?? frame.id}", where it is clipped`);
+    if (!contains(boxOf(frame), extentOf(e), 2)) add('outside-frame', [e.id, frame.id], `${label(e)} reaches outside the frame "${(frame as { name?: string }).name ?? frame.id}", where it is clipped`);
   }
 
   const order = (kind: IssueKind): number => SEVERITY.indexOf(kind);
