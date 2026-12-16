@@ -252,7 +252,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 | `describe` | AI-readable scene summary (plain text) |
 | `screenshot` | Render the canvas headless (no browser tab): `--out f.png\|f.svg`, `--format png\|svg`, `--scale 1-4`, `--dark`, `--padding N`, `--no-background`, `--ids a,b`, `--frame <id>`, `--no-embed-fonts`, `--embed-scene` (editable PNG); `--renderer browser` uses an open tab instead |
 | `render [file\|-]` | Render a `.excalidraw` / `.excalidraw.md` / embedded-scene PNG file to PNG/SVG offline — no canvas server, same flags as `screenshot` |
-| `export [--out f.excalidraw] [--format json\|obsidian]` / `import [file\|-] [--replace]` | Scene file I/O — a `.md` out path writes Obsidian's `.excalidraw.md` format; `import` also reads PNGs with embedded scenes |
+| `export [--out f.excalidraw] [--format json\|obsidian]` / `import [file\|-] [--replace]` | Scene file I/O — a `.md` out path writes Obsidian's `.excalidraw.md` format; `import` also reads PNGs with embedded scenes; over HTTP, `POST /api/import` takes the file as the body (`image/png` for a picture, JSON for a scene; `?mode=replace` swaps the canvas's elements, the default adds) |
 | `mermaid [file\|-]` | Mermaid → canvas, converted headless in the server (no browser tab) |
 | `canvases list\|create\|rename\|duplicate\|delete` | Manage canvases (see Multiple canvases) |
 | `snapshot save\|list\|restore <name>` | Named snapshots; Clear Canvas and a replace also keep the last three scenes they discarded as `auto-…` snapshots |
