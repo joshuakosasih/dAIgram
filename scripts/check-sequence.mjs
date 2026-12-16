@@ -64,7 +64,7 @@ try {
     await new Promise(r => setTimeout(r, 100));
   }
 
-  await check('every message is a level arrow bound to a port on each lifeline, stacked in order, and the layout has no issues', async () => {
+  await check('every message is a level arrow bound to a port on each lifeline, which is a thin shape, stacked in order, and the layout has no issues', async () => {
     await clear();
     const result = await tool('layout_diagram', orders);
     assert.equal(result.issues, undefined);
@@ -85,7 +85,12 @@ try {
     assert.deepEqual(arrows.map(a => a.y), [...arrows.map(a => a.y)].sort((a, b) => a - b));
     for (const participant of ['client', 'api', 'db']) {
       const lane = byId.get(participant).groupIds[0];
-      assert.ok(all.filter(e => e.groupIds?.includes(lane)).some(e => e.type === 'line' && e.strokeStyle === 'dashed'), `${participant} has a dashed lifeline in its group`);
+      const lifeline = all.find(e => e.groupIds?.includes(lane) && e.customData?.intent?.part === 'lifeline');
+      assert.equal(lifeline?.type, 'rectangle', `${participant} has a lifeline that is a shape, in its group`);
+      assert.ok(lifeline.width <= 12 && lifeline.height > 100, 'a thin tall shape');
+      for (const port of all.filter(e => e.groupIds?.includes(lane) && e.customData?.intent?.part === 'port')) {
+        assert.ok(port.x >= lifeline.x - 0.5 && port.x + port.width <= lifeline.x + lifeline.width + 0.5 && port.y >= lifeline.y && port.y + port.height <= lifeline.y + lifeline.height, 'a port lies on its lifeline');
+      }
     }
   });
 
@@ -174,6 +179,34 @@ try {
     assert.equal((await tool('update_diagram', { dryRun: true, change: { nodes: [{ node: 'A', label: 'Alpha' }] } })).dryRun, true);
     await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['client'] } }), /sequence diagrams/);
     await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'api', to: 'A' }] } }), /sequence diagrams/);
+  });
+  await check('an arrow drawn by hand from one lifeline to another counts as a message, placed among the others by its height', async () => {
+    await clear();
+    await tool('layout_diagram', orders);
+    const all = await scene();
+    const [client, api] = ['client', 'api'].map(id => all.find(e => e.id === `${id}:lifeline`));
+    const between = all.filter(e => e.type === 'arrow').sort((a, b) => a.y - b.y).slice(0, 2).map(a => a.y);
+    const y = (between[0] + between[1]) / 2;
+    const created = await fetch(`${base}/api/elements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      id: 'by-hand', type: 'arrow', x: client.x + client.width, y, width: api.x - client.x - client.width, height: 0, points: [[0, 0], [api.x - client.x - client.width, 0]],
+      startBinding: { elementId: client.id, focus: 0, gap: 0 }, endBinding: { elementId: api.id, focus: 0, gap: 0 }, text: 'by hand'
+    }) });
+    assert.ok(created.ok);
+    const extracted = await tool('extract_diagram', {});
+    assert.deepEqual(extracted.edges.map(e => e.label), ['POST /orders', 'by hand', 'insert order', 'ok', '201 Created'], 'in order of height');
+    assert.deepEqual(extracted.edges[1] && [extracted.edges[1].from, extracted.edges[1].to], ['client', 'api']);
+  });
+
+  await check('a sequence drawn into a frame grows it to the drawing, not past it, though replies run leftwards', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Seq', width: 400, height: 300 });
+    await tool('layout_diagram', { ...orders, frame: 'Seq', x: 40, y: 40 });
+    const all = await scene();
+    const frame = all.find(e => e.type === 'frame');
+    const right = Math.max(...all.filter(e => e.type !== 'frame').map(e => e.x + Math.max(0, ...(e.points ?? [[e.width ?? 0, 0]]).map(p => p[0]))));
+    assert.ok(frame.x + frame.width >= right, 'everything is inside');
+    assert.equal((await tool('check_layout', { frame: 'Seq' })).issues.filter(i => i.kind === 'outside-frame').length, 0, 'and check_layout agrees');
+    assert.ok(frame.x + frame.width <= right + 60, `the frame stops near the drawing: ${frame.x + frame.width - right} spare`);
   });
 } finally {
   child.kill('SIGTERM');

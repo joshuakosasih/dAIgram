@@ -172,15 +172,15 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     if (target) node.link = nodes.find(n => n.element === target)?.id ?? frameNames.get(target) ?? target;
   }
 
-  // A message lands on a port, a small shape on its participant's lifeline: the port stands for the participant it is grouped with.
+  // A message lands on a lifeline, or on a port on it: either stands for the participant it is grouped with.
   const byElement = new Map(elements.map(e => [e.id, e]));
   const participants = nodes.filter(node => node.kind === 'participant');
-  for (const port of elements.filter(e => intentOf(e).part === 'port')) {
-    const lane = port.groupIds?.[0];
-    // Ungrouped, a port is still known by the participant id it carries, as long as only one participant has it.
-    const named = participants.filter(node => intentOf(byElement.get(node.element)!).id === intentOf(port).id);
+  for (const landing of elements.filter(e => intentOf(e).part === 'lifeline' || intentOf(e).part === 'port')) {
+    const lane = landing.groupIds?.[0];
+    // Ungrouped, it is still known by the participant id it carries, as long as only one participant has it.
+    const named = participants.filter(node => intentOf(byElement.get(node.element)!).id === intentOf(landing).id);
     const owner = (lane && participants.find(node => byElement.get(node.element)?.groupIds?.includes(lane))) || (named.length === 1 ? named[0] : undefined);
-    if (owner) nodeOfElement.set(port.id, owner.id);
+    if (owner) nodeOfElement.set(landing.id, owner.id);
   }
 
   // Text written inside a shape (a class's members, an ER table's rows) is that shape's body; texts on one line make one row.
@@ -286,7 +286,9 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   // Shapes that are not participants make it a flowchart, so a flowchart beside a sequence diagram keeps its own order and kinds.
   const sequence = participants.length > 0 && participants.length === nodes.length;
   if (participants.length > 0 && !sequence) warnings.push('The canvas has a sequence diagram and other shapes: pass a frame to read one of them as a sequence diagram');
-  if (sequence) edges.sort((a, b) => byElement.get(a.element)!.y - byElement.get(b.element)!.y);
+  // Messages are read top to bottom: where each arrow starts, not where its box begins, since an arrow that rises has its start below its top.
+  const startY = (id: string): number => { const e = byElement.get(id)!; return e.y + (e.points?.[0]?.[1] ?? 0); };
+  if (sequence) edges.sort((a, b) => startY(a.element) - startY(b.element));
   const groups: ExtractedGroup[] = zones.map(zone => {
     const id = intentOf(zone).group!;
     const members = nodes.filter(node => holds(zone, byElement.get(node.element)!)).map(node => node.id);

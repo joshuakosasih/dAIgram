@@ -7,6 +7,7 @@ import {
   exportToSvg,
   elementsOverlappingBBox,
   hashElementsVersion,
+  MainMenu,
   useHandleLibrary
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
@@ -1605,7 +1606,22 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                 theme
               }
             }}
-          />
+          >
+            {/* The default menu ends in links to Excalidraw's own GitHub, X and Discord. */}
+            <MainMenu>
+              <MainMenu.DefaultItems.LoadScene />
+              <MainMenu.DefaultItems.SaveToActiveFile />
+              <MainMenu.DefaultItems.Export />
+              <MainMenu.DefaultItems.SaveAsImage />
+              <MainMenu.DefaultItems.SearchMenu />
+              <MainMenu.DefaultItems.Help />
+              <MainMenu.DefaultItems.ClearCanvas />
+              <MainMenu.Separator />
+              <MainMenu.ItemLink href="https://github.com/joshuakosasih/daigram">daigram on GitHub</MainMenu.ItemLink>
+              <MainMenu.DefaultItems.ToggleTheme />
+              <MainMenu.DefaultItems.ChangeCanvasBackground />
+            </MainMenu>
+          </Excalidraw>
         </div>
         {dimFrames && activeFrame && viewState && (() => {
           const frame = frames.find((p) => p.id === activeFrame)!

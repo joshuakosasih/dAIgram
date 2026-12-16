@@ -1,9 +1,19 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// Excalidraw's Library heading names Excalidraw and is not configurable, so it is renamed as it is bundled (or pre-bundled, under dev).
+const renameShown = {
+  name: 'rename-shown-excalidraw-strings',
+  transform(code, id) {
+    if (!id.includes('node_modules')) return null
+    const renamed = code.replace(/excalidrawLib:\s*"Excalidraw Library"/, 'excalidrawLib:"daigram Library"')
+    return renamed === code ? null : renamed
+  },
+}
+
 export default defineConfig({
   root: 'frontend',
-  plugins: [react()],
+  plugins: [react(), renameShown],
   build: {
     outDir: '../dist/frontend',
     emptyOutDir: true,

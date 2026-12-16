@@ -27,3 +27,17 @@ test('a shape from the Library is placed as grouped pieces', async ({ page, requ
   expect(placed.some(e => e.type === 'line') && placed.some(e => e.type === 'ellipse')).toBe(true);
   expect(new Set(placed.filter(e => e.type !== 'text').flatMap(e => e.groupIds ?? [])).size).toBe(1);
 });
+
+test('the Library names daigram, not Excalidraw, and the menu links to daigram, not to Excalidraw', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.locator('.sidebar-trigger').first().click();
+  await expect(page.locator('.sidebar').first()).toContainText('daigram Library');
+  await expect(page.locator('.sidebar').first()).not.toContainText('Excalidraw Library');
+  await page.keyboard.press('Escape');
+  await page.locator('button[data-testid="main-menu-trigger"]').first().click();
+  const menu = page.locator('.dropdown-menu').first();
+  await expect(menu.getByRole('link', { name: 'daigram on GitHub' })).toHaveAttribute('href', 'https://github.com/joshuakosasih/daigram');
+  await expect(menu).not.toContainText('Excalidraw');
+  await expect(menu).not.toContainText('Discord');
+});

@@ -1,4 +1,5 @@
 import type { ServerElement } from '../types.js';
+import { extentOf } from './layout-check.js';
 
 /** A long name makes the tab bar scroll; keep it in step with frontend/src/utils/frames.ts. */
 export const MAX_FRAME_NAME = 24;
@@ -52,8 +53,9 @@ export function findFrame(frames: readonly Frame[], ref: string): Frame {
 export function frameToFit(frame: Frame, shapes: readonly ServerElement[], pad = 48): Omit<Frame, 'id' | 'name'> | null {
   const live = shapes.filter(e => !e.isDeleted);
   if (live.length === 0) return null;
-  const maxX = Math.max(...live.map(e => e.x + (e.width ?? 0)));
-  const maxY = Math.max(...live.map(e => e.y + (e.height ?? 0)));
+  const boxes = live.map(extentOf);
+  const maxX = Math.max(...boxes.map(b => b.x + b.w));
+  const maxY = Math.max(...boxes.map(b => b.y + b.h));
   const wider = maxX > frame.x + frame.width;
   const taller = maxY > frame.y + frame.height;
   if (!wider && !taller) return null;
