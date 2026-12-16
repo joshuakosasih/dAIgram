@@ -42,15 +42,14 @@ const near = (element: ExcalidrawElement, at: Point): boolean => {
  * loose text in a see-through one. Null when something else lies over the point (a text, an arrow, an image): that is what was clicked.
  */
 export function containerAt(elements: readonly ExcalidrawElement[], at: Point): ExcalidrawElement | null {
-  let best: ExcalidrawElement | null = null
-  let bestAt = -1
-  elements.forEach((element, index) => {
-    if (element.isDeleted || element.locked || !HOLDS_TEXT.has(element.type) || !inside(element, at)) return
-    if (!best || element.width * element.height <= best.width * best.height) { best = element; bestAt = index }
-  })
+  let best: { element: ExcalidrawElement; index: number } | null = null
+  for (const [index, element] of elements.entries()) {
+    if (element.isDeleted || element.locked || !HOLDS_TEXT.has(element.type) || !inside(element, at)) continue
+    if (!best || element.width * element.height <= best.element.width * best.element.height) best = { element, index }
+  }
   if (!best) return null
-  const container: ExcalidrawElement = best
-  const covered = elements.some((element, index) => index > bestAt && !element.isDeleted && !HOLDS_TEXT.has(element.type) && element.type !== 'frame'
+  const { element: container, index: bestIndex } = best
+  const covered = elements.some((element, index) => index > bestIndex && !element.isDeleted && !HOLDS_TEXT.has(element.type) && element.type !== 'frame'
     && !(element.type === 'text' && element.containerId === container.id) && near(element, at))
   return covered ? null : container
 }
