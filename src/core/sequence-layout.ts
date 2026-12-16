@@ -2,13 +2,15 @@ import { CHAR_EM } from './layout-check.js';
 import { choosePrefix, DEFAULT_COLOR, intent, PALETTE, sizeNode } from './diagram-layout.js';
 import type { DiagramElement, DiagramSpec, LaidOutDiagram } from './diagram-layout.js';
 
-// Participants across the top, each with a dashed lifeline; every message is a horizontal arrow from a port on one lifeline to
-// a port on another, so it stays attached when a participant is moved. Excalidraw arrows bind to shapes and not to lines,
-// and a plain arrow bound to a tall shape runs at its middle, so each message gets its own small shape at its own height.
+// Participants across the top, each with a lifeline that is a thin tall shape, so an arrow drawn by hand snaps to it and counts as
+// a message. Every generated message is a horizontal arrow from a port on one lifeline to a port on another. A port is a patch of
+// the lifeline with no outline of its own: the editor aims a plain arrow bound to a tall shape at its middle, and routes an elbow
+// arrow out of its top or bottom, so only a short shape at the message's own height keeps the arrow level when a participant moves.
 
 // Excalidraw draws a bound label at its own size, wider than the fontSize alone suggests.
 const LABEL_FONT = 20;
 const LABEL = 14;
+const LIFELINE = 10;
 const PORT = 8;
 const GAP = 40;
 const FIRST = 50;
@@ -69,13 +71,13 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
     const id = `${prefix}message:${i + 1}`;
     const ports = [a, b].map((at, end) => {
       const color = PALETTE[participants[at]!.color ?? DEFAULT_COLOR.box];
-      const port: DiagramElement = { id: `${prefix}${participants[at]!.id}:port-${i * 2 + end + 1}`, type: 'rectangle', x: centers[at]! - PORT / 2, y: y - PORT / 2, width: PORT, height: PORT, strokeColor: color.stroke, backgroundColor: color.stroke, fillStyle: 'solid', roughness: 0, groupIds: [`${prefix}${participants[at]!.id}:lane`], boundElements: [{ type: 'arrow', id }], ...intent({ id: participants[at]!.id, part: 'port' }) };
+      const port: DiagramElement = { id: `${prefix}${participants[at]!.id}:port-${i * 2 + end + 1}`, type: 'rectangle', x: centers[at]! - LIFELINE / 2, y: y - PORT / 2, width: LIFELINE, height: PORT, strokeColor: 'transparent', backgroundColor: color.fill, fillStyle: 'solid', roughness: 0, groupIds: [`${prefix}${participants[at]!.id}:lane`], boundElements: [{ type: 'arrow', id }], ...intent({ id: participants[at]!.id, part: 'port' }) };
       portOf[at]!.push(port);
       return port;
     });
     const rightwards = centers[a]! < centers[b]!;
-    const startX = centers[a]! + (rightwards ? PORT / 2 : -PORT / 2);
-    const endX = centers[b]! + (rightwards ? -PORT / 2 : PORT / 2);
+    const startX = centers[a]! + (rightwards ? LIFELINE / 2 : -LIFELINE / 2);
+    const endX = centers[b]! + (rightwards ? -LIFELINE / 2 : LIFELINE / 2);
     arrows.push({
       id, type: 'arrow', x: startX, y, width: Math.abs(endX - startX), height: 0, points: [[0, 0], [endX - startX, 0]], endArrowhead: 'arrow', roughness: 0,
       startBinding: { elementId: ports[0]!.id, focus: 0, gap: 0 }, endBinding: { elementId: ports[1]!.id, focus: 0, gap: 0 },
@@ -89,9 +91,10 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
     const [header] = sized[i]!.build(centers[i]! - sized[i]!.width / 2, 0);
     elements.push({ ...header!, groupIds: group, ...intent({ id: p.id, kind: 'participant' }) });
     shapes[p.id] = header!.id as string;
-    const stroke = PALETTE[p.color ?? DEFAULT_COLOR.box].stroke;
-    elements.push({ id: `${prefix}${p.id}:lifeline`, type: 'line', x: centers[i]!, y: sized[i]!.height, width: 0, height: lifelineEnd - sized[i]!.height, points: [[0, 0], [0, lifelineEnd - sized[i]!.height]], strokeColor: stroke, strokeStyle: 'dashed', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
+    const color = PALETTE[p.color ?? DEFAULT_COLOR.box];
+    // The ports go under the lifeline, so its outline runs unbroken over them.
     elements.push(...portOf[i]!);
+    elements.push({ id: `${prefix}${p.id}:lifeline`, type: 'rectangle', x: centers[i]! - LIFELINE / 2, y: sized[i]!.height, width: LIFELINE, height: lifelineEnd - sized[i]!.height, strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
   });
 
   return { warnings, idPrefix: prefix, elements: [...elements, ...arrows], shapes, width: Math.ceil(centers.at(-1)! + sized.at(-1)!.width / 2), height: lifelineEnd };
