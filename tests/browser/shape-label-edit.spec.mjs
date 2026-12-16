@@ -78,4 +78,18 @@ test.describe('double-clicking inside a see-through shape', () => {
     }
     expect((await scene()).filter(e => e.type === 'text').length).toBe(2);
   });
+
+  test('leaves a text lying over the shape alone: that text is what opens', async ({ page, request }) => {
+    await request.delete('/api/elements/clear');
+    expect((await request.post('/api/elements/batch', { data: { elements: [
+      { id: 'plain', type: 'rectangle', x: 350, y: 300, width: 400, height: 240, backgroundColor: 'transparent', strokeColor: '#1971c2' },
+      { id: 'loose', type: 'text', x: 420, y: 400, text: 'A loose note', fontSize: 20 }
+    ] } })).ok()).toBeTruthy();
+    await page.goto('/');
+    await expect(page.getByText('Connected')).toBeVisible();
+    const box = await painted(page, [25, 113, 194]);
+    await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.some(e => e.id === 'loose')).toBe(true);
+    await page.mouse.dblclick(box.left + 70 + 40, box.top + 100 + 12);
+    await expect.poll(() => editorText(page)).toBe('A loose note');
+  });
 });

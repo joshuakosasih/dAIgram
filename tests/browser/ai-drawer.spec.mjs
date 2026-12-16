@@ -480,7 +480,7 @@ test('a reply is drawn as Markdown, nothing in it becomes HTML, and a failed too
   const reply = [
     '## Overview', 'A **self-hosted** app with `Go` and *Svelte*, see [the docs](https://example.com/docs) and [bad](javascript:alert(1)).', '',
     '- one', '- two', '',
-    '| Component | Status |', '|---|---|', '| User | **actor** |', '| Proxy | optional |', '',
+    '| Component | Status |', '|---|---|', '| User | **actor** |', '| Proxy | optional |', '| A \\| B | piped |', '',
     '```', 'const x = <b>1</b>', '```', '', '<img src=x onerror="window.pwned=1">'
   ].join('\n');
   await mockAi(page, { events: [
@@ -503,6 +503,7 @@ test('a reply is drawn as Markdown, nothing in it becomes HTML, and a failed too
   await expect(log.locator('th')).toHaveText(['Component', 'Status']);
   await expect(log.locator('td').first()).toHaveText('User');
   await expect(log.locator('td strong', { hasText: 'actor' })).toBeVisible();
+  await expect(log.locator('td', { hasText: 'A | B' })).toBeVisible();
   await expect(log.locator('pre')).toContainText('const x = <b>1</b>');
   await expect(log.locator('b, img')).toHaveCount(0);
   expect(await page.evaluate(() => window.pwned)).toBeUndefined();

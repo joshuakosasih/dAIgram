@@ -19,7 +19,7 @@ function inline(text: string, key: string): ReactNode[] {
   })
 }
 
-const cells = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
+const cells = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'))
 const isRule = (line: string): boolean => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) && line.includes('-')
 const isTableStart = (lines: string[], i: number): boolean => lines[i]!.includes('|') && i + 1 < lines.length && isRule(lines[i + 1]!) && lines[i + 1]!.includes('|')
 const BLOCK_START = /^(#{1,6}\s|```|\s*[-*+]\s|\s*\d+[.)]\s|>\s?|\s*([-*_])(\s*\2){2,}\s*$)/

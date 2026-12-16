@@ -12,7 +12,7 @@ import {
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
-import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types'
 import type {
   LibraryPersistedData,
   LibraryPersistenceAdapter
@@ -38,7 +38,8 @@ import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
 const LIBRARY_STORAGE_KEY = 'daigram-library'
-const SHAPES_ADDED_KEY = 'daigram-library-added'
+const SHAPES_ADDED_KEY = 'daigram-library-shapes'
+const FIRST_SHAPES = ['daigram-database', 'daigram-queue', 'daigram-cloud', 'daigram-person']
 
 /**
  * Persists the user's library in this browser.
@@ -164,18 +165,21 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // the install silently does nothing.
   useHandleLibrary({ excalidrawAPI, adapter: libraryAdapter })
   // The shapes and components Excalidraw lacks (a cylinder, a cloud, a person, a table, a lifeline) are added to the Library once
-  // each, by id: a deleted one stays deleted, and one added in a later version arrives.
+  // each, by id: a deleted one stays deleted, and one added in a later version arrives. Earlier versions stored just "1" for the first four.
   useEffect(() => {
     if (!excalidrawAPI) return
     let added: string[] = []
-    try { added = JSON.parse(window.localStorage?.getItem(SHAPES_ADDED_KEY) ?? '[]') } catch { return }
+    try {
+      const stored: unknown = JSON.parse(window.localStorage?.getItem(SHAPES_ADDED_KEY) ?? '[]')
+      added = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : stored ? FIRST_SHAPES : []
+    } catch { /* unreadable: every item is offered again */ }
     void fetch(`${canvasBase}/api/shapes/library`, { signal: AbortSignal.timeout(10000) })
-      .then((response) => response.json())
-      .then(({ libraryItems }: { libraryItems: Array<{ id: string }> }) => {
+      .then((response) => response.json() as Promise<{ libraryItems: Array<{ id: string }> }>)
+      .then(async ({ libraryItems }) => {
         const fresh = libraryItems.filter((item) => !added.includes(item.id))
-        if (fresh.length === 0) return undefined
-        return excalidrawAPI.updateLibrary({ libraryItems: fresh as never, merge: true, openLibraryMenu: false })
-          .then(() => { try { window.localStorage?.setItem(SHAPES_ADDED_KEY, JSON.stringify(libraryItems.map((item) => item.id))) } catch { /* per-viewer convenience */ } })
+        if (fresh.length === 0) return
+        await excalidrawAPI.updateLibrary({ libraryItems: fresh as unknown as LibraryItems, merge: true, openLibraryMenu: false })
+        try { window.localStorage?.setItem(SHAPES_ADDED_KEY, JSON.stringify([...new Set([...added, ...libraryItems.map((item) => item.id)])])) } catch { /* per-viewer convenience */ }
       })
       .catch((error) => console.warn('Failed to add the shapes to the library:', error))
   }, [excalidrawAPI])

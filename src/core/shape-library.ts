@@ -21,7 +21,7 @@ export function shapeLibrary() {
     },
     {
       id: 'daigram-participant', status: 'published', created: 0, name: 'Participant',
-      elements: expand(participantComponent('Participant', 360))
+      elements: expand(participantComponent())
     }
   ];
 }

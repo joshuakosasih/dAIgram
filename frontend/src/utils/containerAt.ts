@@ -17,12 +17,23 @@ function inside(element: ExcalidrawElement, at: Point): boolean {
   return Math.abs(x) <= hw && Math.abs(y) <= hh
 }
 
-/** The smallest shape that can hold text and has the point inside it, filled or not. Excalidraw finds only a filled one, and makes a loose text in a see-through one. */
+const near = (element: ExcalidrawElement, at: Point): boolean =>
+  at.x >= element.x - 4 && at.x <= element.x + element.width + 4 && at.y >= element.y - 4 && at.y <= element.y + element.height + 4
+
+/**
+ * The smallest shape that can hold text and has the point inside it, filled or not. Excalidraw finds only a filled one, and makes a
+ * loose text in a see-through one. Null when something else lies over the point (a text, an arrow, an image): that is what was clicked.
+ */
 export function containerAt(elements: readonly ExcalidrawElement[], at: Point): ExcalidrawElement | null {
   let best: ExcalidrawElement | null = null
-  for (const element of elements) {
-    if (element.isDeleted || element.locked || !HOLDS_TEXT.has(element.type) || !inside(element, at)) continue
-    if (!best || element.width * element.height <= best.width * best.height) best = element
-  }
-  return best
+  let bestAt = -1
+  elements.forEach((element, index) => {
+    if (element.isDeleted || element.locked || !HOLDS_TEXT.has(element.type) || !inside(element, at)) return
+    if (!best || element.width * element.height <= best.width * best.height) { best = element; bestAt = index }
+  })
+  if (!best) return null
+  const container: ExcalidrawElement = best
+  const covered = elements.some((element, index) => index > bestAt && !element.isDeleted && !HOLDS_TEXT.has(element.type) && element.type !== 'frame'
+    && !(element.type === 'text' && element.containerId === container.id) && near(element, at))
+  return covered ? null : container
 }

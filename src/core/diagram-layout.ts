@@ -138,8 +138,7 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     const bodyW = widest(body) * SMALL * MONO_EM;
     // A table is one component, a group: its outline, a coloured title bar and a row for each column, so an arrow can join a column.
     // A label is wrapped to its shape's width less a margin, so rows are wider than their text.
-    const asRows = kind === 'table' && body.length > 0;
-    const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + (asRows ? 56 : 32)));
+    const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + (kind === 'table' ? 56 : 32)));
     const header = Math.ceil(linesOf(title).length * FONT * LINE_EM + 20);
     if (kind === 'table') {
       const lane = [`${id}:card`];
@@ -150,7 +149,7 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
         build: (x, y) => [
           { id, type: 'rectangle', x, y, width, height, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, groupIds: lane, ...intent({ id: node.id, kind }) },
           { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'header' }) },
-          // The lines are padded to one length, so the left-aligned rows line up in the monospace font.
+          // Padded to one length, so the left-aligned rows start at the same place.
           ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, label: { text: line + NBSP.repeat(longest - line.length), textAlign: 'left' as const, strokeColor: '#1e1e1e' }, fontSize: SMALL, fontFamily: MONO, strokeColor: 'transparent', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) })),
           ...body.slice(1).map((_, i) => ({ id: `${id}:rule-${i + 1}`, type: 'line', x, y: y + header + (i + 1) * ROW_H, width, height: 0, points: [[0, 0], [width, 0]], strokeColor: '#ced4da', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'rule' }) }))
         ]

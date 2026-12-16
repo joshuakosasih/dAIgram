@@ -58,3 +58,12 @@ for (const [name, parts] of [['Table', ['header', 'row']], ['Participant', ['lif
     expect(new Set(placed.filter(e => e.type !== 'text').flatMap(e => e.groupIds ?? [])).size, 'one group, picked up as one').toBe(1);
   });
 }
+
+test('a browser that had the first four shapes and deleted them gets only the new ones', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.evaluate(() => { window.localStorage.setItem('daigram-library-shapes', '1'); window.localStorage.setItem('daigram-library', JSON.stringify([])); });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect.poll(async () => (await stored(page)).map(item => item.name).sort()).toEqual(['Participant', 'Table']);
+});

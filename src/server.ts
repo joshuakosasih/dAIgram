@@ -1192,7 +1192,7 @@ app.post('/api/elements/from-mermaid', async (req: Request, res: Response) => {
 
 // Import a scene file sent as the body: an embedded-scene PNG (image/png), or scene JSON. ?mode=replace swaps the canvas's
 // elements for the file's; the default adds them.
-app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-stream'], limit: '20mb' }), async (req: Request, res: Response) => {
+app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-stream', 'text/plain'], limit: '20mb' }), async (req: Request, res: Response) => {
   const mode = req.query.mode === 'replace' ? 'replace' : 'merge';
   try {
     if (req.query.mode !== undefined && req.query.mode !== 'replace' && req.query.mode !== 'merge') throw new Error('mode must be replace or merge');
