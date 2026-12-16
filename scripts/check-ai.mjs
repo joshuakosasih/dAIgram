@@ -126,7 +126,7 @@ await check('tool failures reach the model, and huge results are truncated', asy
   const events = await collect(runConversation('go', baseOptions(wrapped, {
     callTool: async name => { if (name === 'boom') throw new Error('exploded'); return { text: 'x'.repeat(50000), isError: false }; }
   })));
-  assert.deepEqual(events.filter(e => e.type === 'tool'), [{ type: 'tool', name: 'big', isError: false }, { type: 'tool', name: 'boom', isError: true }]);
+  assert.deepEqual(events.filter(e => e.type === 'tool'), [{ type: 'tool', name: 'big', isError: false }, { type: 'tool', name: 'boom', isError: true, detail: 'exploded' }]);
   const results = seen[1].at(-1).content;
   assert.ok(results[0].content.length < 20100 && /truncated/.test(results[0].content));
   assert.deepEqual([results[1].isError, results[1].content], [true, 'exploded']);
