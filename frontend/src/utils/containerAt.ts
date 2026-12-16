@@ -17,8 +17,25 @@ function inside(element: ExcalidrawElement, at: Point): boolean {
   return Math.abs(x) <= hw && Math.abs(y) <= hh
 }
 
-const near = (element: ExcalidrawElement, at: Point): boolean =>
-  at.x >= element.x - 4 && at.x <= element.x + element.width + 4 && at.y >= element.y - 4 && at.y <= element.y + element.height + 4
+const REACH = 4
+
+const boxNear = (element: ExcalidrawElement, at: Point): boolean =>
+  at.x >= element.x - REACH && at.x <= element.x + element.width + REACH && at.y >= element.y - REACH && at.y <= element.y + element.height + REACH
+
+function segmentDistance(at: Point, a: Point, b: Point): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y]
+  const length = dx * dx + dy * dy
+  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / length))
+  return Math.hypot(at.x - (a.x + t * dx), at.y - (a.y + t * dy))
+}
+
+// A line is under the point where its stroke is, not where its box is: a diagonal arrow's box covers much of what it crosses.
+const near = (element: ExcalidrawElement, at: Point): boolean => {
+  if (element.type !== 'arrow' && element.type !== 'line' && element.type !== 'freedraw') return boxNear(element, at)
+  const path = (element as { points: ReadonlyArray<readonly [number, number]> }).points.map(([x, y]) => ({ x: element.x + x, y: element.y + y }))
+  const reach = REACH + element.strokeWidth / 2
+  return path.length === 1 ? Math.hypot(at.x - path[0]!.x, at.y - path[0]!.y) <= reach : path.slice(1).some((point, i) => segmentDistance(at, path[i]!, point) <= reach)
+}
 
 /**
  * The smallest shape that can hold text and has the point inside it, filled or not. Excalidraw finds only a filled one, and makes a

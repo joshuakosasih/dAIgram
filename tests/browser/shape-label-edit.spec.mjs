@@ -92,4 +92,21 @@ test.describe('double-clicking inside a see-through shape', () => {
     await page.mouse.dblclick(box.left + 70 + 40, box.top + 100 + 12);
     await expect.poll(() => editorText(page)).toBe('A loose note');
   });
+
+  test('an arrow that crosses the shape does not stop it opening, away from the stroke', async ({ page, request }) => {
+    await request.delete('/api/elements/clear');
+    expect((await request.post('/api/elements/batch', { data: { elements: [
+      { id: 'plain', type: 'rectangle', x: 400, y: 300, width: 400, height: 300, backgroundColor: 'transparent', strokeColor: '#1971c2' },
+      { id: 'cross', type: 'arrow', x: 300, y: 250, width: 600, height: 400, points: [[0, 0], [600, 400]], strokeColor: '#e03131' }
+    ] } })).ok()).toBeTruthy();
+    await page.goto('/');
+    await expect(page.getByText('Connected')).toBeVisible();
+    const box = await painted(page, [25, 113, 194]);
+    // Top right of the rectangle: well off the diagonal, though inside the arrow's box.
+    await page.mouse.dblclick(box.right - 60, box.top + 50);
+    await expect.poll(() => editorText(page)).toBe('');
+    await page.keyboard.type('Away');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.type === 'text' && e.text === 'Away')?.containerId).toBe('plain');
+  });
 });
