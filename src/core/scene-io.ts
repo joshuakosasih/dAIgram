@@ -55,7 +55,6 @@ export interface ImportResult {
   origin?: { canvas: string; frame?: string };
 }
 
-// An exported picture carries where it came from; anything else in that place is ignored.
 function originOf(value: unknown): ImportResult['origin'] {
   const found = (value ?? {}) as { canvas?: unknown; frame?: unknown };
   if (typeof found.canvas !== 'string' || found.canvas.length === 0 || found.canvas.length > 64) return undefined;

@@ -4,7 +4,7 @@ import type { CanvasComment, ExcalidrawFile, ServerElement, Snapshot } from '../
 // Everything one canvas holds; code that touches a scene takes it as a parameter.
 export interface Canvas {
   id: string;
-  /** A random id that stays with the canvas, written into the pictures it exports, so a picture can be matched to its canvas. A copy gets its own. */
+  /** Stays with the canvas and is written into the pictures it exports; a copy gets its own. */
   uid: string;
   name: string;
   createdAt: string;

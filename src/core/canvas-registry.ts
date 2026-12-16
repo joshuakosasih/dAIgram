@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import logger from '../utils/logger.js';
 import { createCanvas } from './canvas.js';
 import { MAIN_CANVAS_ID, isCanvasId } from './canvas-id.js';
 import type { Canvas } from './canvas.js';
@@ -147,8 +148,8 @@ export class CanvasRegistry {
   private load(id: string, dir: string | null, name?: string): { canvas: Canvas; status: DurableStateStatus } {
     const meta = this.readMeta(dir);
     const canvas = createCanvas(id, name ?? meta?.name ?? (id === MAIN_CANVAS_ID ? 'Main' : id), dir, meta?.createdAt, meta?.uid);
-    // A canvas from before ids existed gets one now, kept from then on.
-    if (dir && !meta?.uid) this.writeMeta(canvas);
+    // A canvas from before ids existed gets one now. A canvas.json that cannot be read is left alone: it is not ours to overwrite.
+    if (dir && !meta?.uid && (meta || !existsSync(join(dir, META_FILE)))) this.keepMeta(canvas);
     const status = loadDurableState(canvas);
     this.canvases.set(id, canvas);
     return { canvas, status };
@@ -158,11 +159,16 @@ export class CanvasRegistry {
     let loaded = this.canvases.get(id);
     const dir = loaded ? loaded.dir : this.root ? this.directoryOf(id) : null;
     let meta = loaded ? null : this.readMeta(dir);
-    if (!loaded && !meta?.uid) { loaded = this.get(id); meta = null; }
+    if (meta && !meta.uid) {
+      meta = { ...meta, uid: randomUUID() };
+      this.keepMeta({ id, dir, ...meta } as Canvas);
+    } else if (!loaded && !meta) {
+      loaded = this.get(id);
+    }
     const statePath = dir ? join(dir, STATE_FILE_NAME) : null;
     const modified = statePath && existsSync(statePath) ? statSync(statePath).mtime.toISOString() : null;
     const createdAt = loaded?.createdAt ?? meta?.createdAt ?? modified ?? new Date(0).toISOString();
-    return { id, uid: (loaded?.uid ?? meta?.uid)!, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt };
+    return { id, uid: (loaded?.uid ?? meta?.uid) as string, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt };
   }
 
   private readMeta(dir: string | null): CanvasMeta | null {
@@ -172,6 +178,15 @@ export class CanvasRegistry {
       return typeof parsed?.name === 'string' && typeof parsed.createdAt === 'string' ? parsed : null;
     } catch {
       return null;
+    }
+  }
+
+  // Saving an id for a canvas that already exists must not stop it from loading or being listed.
+  private keepMeta(canvas: Canvas): void {
+    try {
+      this.writeMeta(canvas);
+    } catch (error) {
+      logger.warn(`Could not save the id of canvas "${canvas.id}": ${(error as Error).message}`);
     }
   }
 
