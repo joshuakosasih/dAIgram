@@ -269,7 +269,7 @@ test('with no server model, the connect panel takes your own key, and the chat t
   const ai = await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
   await open(page, request);
   await chat(page).click();
-  await expect(connect(page).getByText('claude mcp add --transport http excalidraw')).toBeVisible();
+  await expect(connect(page).getByText('claude mcp add --transport http daigram')).toBeVisible();
   await saveOwnKey(page);
   await expect(connect(page)).toHaveCount(0);
   await message(page).fill('draw a box');
@@ -416,7 +416,7 @@ test('the connect panel closes once a choice is made, and the Connect button bri
   await chat(page).click();
   await expect(connect(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(connect(page).getByText('claude mcp add --transport http excalidraw')).toBeVisible();
+  await expect(connect(page).getByText('claude mcp add --transport http daigram')).toBeVisible();
   await saveOwnKey(page);
   await expect(connect(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
