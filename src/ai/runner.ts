@@ -64,7 +64,7 @@ export async function* runConversation(userMessage: string, options: RunOptions)
         if (signal?.aborted) break;
         const result = await runTool(call, options);
         options.log?.(`tool ${call.name} ${result.isError ? `failed: ${result.text.slice(0, 200)}` : 'ok'}`);
-        yield { type: 'tool', name: call.name, isError: result.isError };
+        yield { type: 'tool', name: call.name, isError: result.isError, ...(result.isError ? { detail: result.text.slice(0, 200) } : {}) };
         results.push({ type: 'tool_result', toolUseId: call.id, content: truncate(result.text), isError: result.isError });
       }
       if (signal?.aborted) break;
