@@ -40,6 +40,8 @@ export interface RenderableScene {
   elements: Record<string, any>[];
   files: Record<string, any>;
   appState?: Record<string, any>;
+  /** The canvas this is a scene of: an embedded scene names it (and the frame, if one is drawn), so the picture can be matched to its canvas. */
+  origin?: { canvas: string };
 }
 
 export interface RenderResult {
@@ -189,12 +191,15 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     loadSystemFonts,
     defaultFontFamily: 'Excalifont'
   });
-  const data = options.embedScene
-    ? embedPngScene(png.data, await serializeSceneForPng(elements, scene.files ?? {}, {
+  let embedded = '';
+  if (options.embedScene) {
+    embedded = await serializeSceneForPng(elements, scene.files ?? {}, {
       ...scene.appState,
       viewBackgroundColor: options.viewBackgroundColor,
       gridSize: scene.appState?.gridSize ?? null
-    }, exportingFrame, scene.elements))
-    : png.data;
+    }, exportingFrame, scene.elements);
+    if (scene.origin) embedded = JSON.stringify({ ...JSON.parse(embedded), daigram: { canvas: scene.origin.canvas, ...(exportingFrame ? { frame: exportingFrame.name } : {}) } });
+  }
+  const data = options.embedScene ? embedPngScene(png.data, embedded) : png.data;
   return { format: 'png', data: data.toString('base64'), width: png.width, height: png.height, warnings };
 }

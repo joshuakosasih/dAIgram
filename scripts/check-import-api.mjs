@@ -76,6 +76,34 @@ try {
     assert.equal((await post_json('/api/import', { elements: [] })).status, 400);
     assert.deepEqual(await shapes(''), ['a', 'b'], 'a refused file changes nothing');
   });
+
+  await check('a picture exported with its scene says which canvas, and which frame, it came from', async () => {
+    await clear();
+    const uidOf = async (id) => (await json('/api/canvases')).body.canvases.find(c => c.id === id).uid;
+    await post_json('/api/elements/batch', { elements: [{ id: 'a', type: 'rectangle', x: 0, y: 0, width: 120, height: 60 }, { id: 'f', type: 'frame', name: 'Detail', x: -20, y: -20, width: 400, height: 200 }] });
+    const whole = Buffer.from((await post_json('/api/export/image', { format: 'png', embedScene: true })).body.data, 'base64');
+    const done = await post('/api/import?mode=replace', whole, 'image/png');
+    assert.deepEqual(done.body.origin, { canvas: await uidOf('main') });
+    const framed = Buffer.from((await post_json('/api/export/image', { format: 'png', embedScene: true, frameId: 'f' })).body.data, 'base64');
+    assert.deepEqual((await post('/api/import?mode=replace', framed, 'image/png')).body.origin, { canvas: await uidOf('main'), frame: 'Detail' });
+
+    const made = (await json('/api/canvases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Elsewhere' }) })).body.canvas;
+    await post_json(`/c/${made.id}/api/elements/batch`, { elements: [{ id: 'z', type: 'rectangle', x: 0, y: 0, width: 50, height: 50 }] });
+    const other = Buffer.from((await post_json(`/c/${made.id}/api/export/image`, { format: 'png', embedScene: true })).body.data, 'base64');
+    const origin = (await post('/api/import', other, 'image/png')).body.origin;
+    assert.equal(origin.canvas, made.uid);
+    assert.equal(made.uid, await uidOf(made.id), 'the id the canvas is made with is the one it lists');
+    assert.notEqual(origin.canvas, await uidOf('main'), 'each canvas names itself');
+  });
+
+  await check('a scene with no origin, or a made-up one that is not a short id, reports none', async () => {
+    await clear();
+    const elements = [{ id: 'q', type: 'rectangle', x: 0, y: 0, width: 50, height: 50 }];
+    assert.equal((await post_json('/api/import', { type: 'excalidraw', elements })).body.origin, undefined);
+    assert.equal((await post_json('/api/import', { type: 'excalidraw', elements, daigram: { canvas: 'x'.repeat(500) } })).body.origin, undefined);
+    assert.equal((await post_json('/api/import', { type: 'excalidraw', elements, daigram: { canvas: 7 } })).body.origin, undefined);
+    assert.deepEqual((await post_json('/api/import', { type: 'excalidraw', elements, daigram: { canvas: 'abc', frame: 5 } })).body.origin, { canvas: 'abc' });
+  });
 } finally {
   child.kill('SIGTERM');
 }

@@ -1200,7 +1200,7 @@ app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-str
     if (Buffer.isBuffer(body) ? body.length === 0 : !body || typeof body !== 'object') throw new Error('Send a scene file as the request body: an embedded-scene PNG (Content-Type: image/png) or scene JSON');
     const data = decodeSceneInput(Buffer.isBuffer(body) ? body : JSON.stringify(body));
     const result = await withCanvas(req.canvas.id, () => importScene({ data, mode }));
-    res.json({ success: true, imported: result.count, files: result.fileCount, mode: result.mode });
+    res.json({ success: true, imported: result.count, files: result.fileCount, mode: result.mode, ...(result.origin ? { origin: result.origin } : {}) });
   } catch (error) {
     res.status(400).json({ success: false, error: (error as Error).message });
   }
@@ -1454,7 +1454,7 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
 
   try {
     const { renderer: _renderer, ...renderOptions } = options;
-    const scene = { elements: Array.from(canvas.elements.values()), files: Object.fromEntries(canvas.files) };
+    const scene = { elements: Array.from(canvas.elements.values()), files: Object.fromEntries(canvas.files), origin: { canvas: canvas.uid } };
     const result = await renderScene(scene, renderOptions);
     res.json({
       success: true,

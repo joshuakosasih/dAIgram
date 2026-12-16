@@ -4,8 +4,8 @@ import { CanvasError } from './canvas-registry.js';
 import type { CanvasRegistry } from './canvas-registry.js';
 import type { Canvas } from './canvas.js';
 
-const summary = (canvas: Canvas): { id: string; name: string; createdAt: string } =>
-  ({ id: canvas.id, name: canvas.name, createdAt: canvas.createdAt });
+const summary = (canvas: Canvas): { id: string; uid: string; name: string; createdAt: string } =>
+  ({ id: canvas.id, uid: canvas.uid, name: canvas.name, createdAt: canvas.createdAt });
 
 // Listing, creating, renaming, duplicating and removing canvases. A canvas's own scene is reached under /c/<id>.
 export function createCanvasRouter(registry: CanvasRegistry, onRemoved: (canvas: Canvas) => void): Router {

@@ -20,6 +20,7 @@ export class CanvasError extends Error {
 
 export interface CanvasSummary {
   id: string;
+  uid: string;
   name: string;
   createdAt: string;
   updatedAt: string;
@@ -28,6 +29,7 @@ export interface CanvasSummary {
 interface CanvasMeta {
   name: string;
   createdAt: string;
+  uid?: string;
 }
 
 const slugify = (name: string): string =>
@@ -144,20 +146,23 @@ export class CanvasRegistry {
 
   private load(id: string, dir: string | null, name?: string): { canvas: Canvas; status: DurableStateStatus } {
     const meta = this.readMeta(dir);
-    const canvas = createCanvas(id, name ?? meta?.name ?? (id === MAIN_CANVAS_ID ? 'Main' : id), dir, meta?.createdAt);
+    const canvas = createCanvas(id, name ?? meta?.name ?? (id === MAIN_CANVAS_ID ? 'Main' : id), dir, meta?.createdAt, meta?.uid);
+    // A canvas from before ids existed gets one now, kept from then on.
+    if (dir && !meta?.uid) this.writeMeta(canvas);
     const status = loadDurableState(canvas);
     this.canvases.set(id, canvas);
     return { canvas, status };
   }
 
   private summary(id: string): CanvasSummary {
-    const loaded = this.canvases.get(id);
+    let loaded = this.canvases.get(id);
     const dir = loaded ? loaded.dir : this.root ? this.directoryOf(id) : null;
-    const meta = loaded ? null : this.readMeta(dir);
+    let meta = loaded ? null : this.readMeta(dir);
+    if (!loaded && !meta?.uid) { loaded = this.get(id); meta = null; }
     const statePath = dir ? join(dir, STATE_FILE_NAME) : null;
     const modified = statePath && existsSync(statePath) ? statSync(statePath).mtime.toISOString() : null;
     const createdAt = loaded?.createdAt ?? meta?.createdAt ?? modified ?? new Date(0).toISOString();
-    return { id, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt };
+    return { id, uid: (loaded?.uid ?? meta?.uid)!, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt };
   }
 
   private readMeta(dir: string | null): CanvasMeta | null {
@@ -172,7 +177,7 @@ export class CanvasRegistry {
 
   private writeMeta(canvas: Canvas): void {
     if (!canvas.dir) return;
-    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt };
+    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt, uid: canvas.uid };
     const temporary = join(canvas.dir, `.tmp-${randomUUID()}.json`);
     writeFileSync(temporary, JSON.stringify(meta), { mode: 0o600 });
     renameSync(temporary, join(canvas.dir, META_FILE));
