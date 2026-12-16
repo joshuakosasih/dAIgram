@@ -73,6 +73,14 @@ function textNeeds(text: string, fontSize: number, width: number): { w: number; 
   return { w: widest, h: lines * fontSize * LINE_EM };
 }
 
+// An arrow that runs left or up has a positive width but starts at x, so the box it fills comes from its points.
+function reachOf(e: ServerElement): Box {
+  if (!((e as { points?: unknown[] }).points?.length)) return boxOf(e);
+  const path = pathOf(e);
+  const [xs, ys] = [path.map(p => p[0]), path.map(p => p[1])];
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
 export function pathOf(arrow: ServerElement): Pt[] {
   const points = ((arrow as { points?: Array<Pt | { x: number; y: number }> }).points ?? []).map((p): Pt => (Array.isArray(p) ? p : [p.x, p.y]));
   return points.length >= 2 ? points.map(([px, py]): Pt => [arrow.x + px, arrow.y + py]) : [[arrow.x, arrow.y], [arrow.x + (arrow.width ?? 0), arrow.y + (arrow.height ?? 0)]];
@@ -247,7 +255,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     if (!e.frameId || FRAMES.has(e.type)) continue;
     const frame = byId.get(e.frameId);
     if (!frame) continue;
-    if (!contains(boxOf(frame), boxOf(e), 2)) add('outside-frame', [e.id, frame.id], `${label(e)} reaches outside the frame "${(frame as { name?: string }).name ?? frame.id}", where it is clipped`);
+    if (!contains(boxOf(frame), reachOf(e), 2)) add('outside-frame', [e.id, frame.id], `${label(e)} reaches outside the frame "${(frame as { name?: string }).name ?? frame.id}", where it is clipped`);
   }
 
   const order = (kind: IssueKind): number => SEVERITY.indexOf(kind);

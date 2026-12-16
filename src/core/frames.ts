@@ -49,11 +49,20 @@ export function findFrame(frames: readonly Frame[], ref: string): Frame {
 
 // The frame grown just enough to hold the shapes, or null when they already fit. A frame clips what lies outside
 // it. Only the right and bottom edges move: the top-left corner is the origin of frame coordinates and stays put.
+// An arrow or line that runs left or up keeps its start in x and y with a positive width, so only its points say where it reaches.
+const reach = (e: ServerElement, axis: 0 | 1, size: number | undefined): number => {
+  const points = (e as { points?: Array<[number, number]> }).points;
+  const start = axis === 0 ? e.x : e.y;
+  return points && points.length > 0 ? start + Math.max(...points.map(p => p[axis])) : start + (size ?? 0);
+};
+const rightOf = (e: ServerElement): number => reach(e, 0, e.width);
+const bottomOf = (e: ServerElement): number => reach(e, 1, e.height);
+
 export function frameToFit(frame: Frame, shapes: readonly ServerElement[], pad = 48): Omit<Frame, 'id' | 'name'> | null {
   const live = shapes.filter(e => !e.isDeleted);
   if (live.length === 0) return null;
-  const maxX = Math.max(...live.map(e => e.x + (e.width ?? 0)));
-  const maxY = Math.max(...live.map(e => e.y + (e.height ?? 0)));
+  const maxX = Math.max(...live.map(e => rightOf(e)));
+  const maxY = Math.max(...live.map(e => bottomOf(e)));
   const wider = maxX > frame.x + frame.width;
   const taller = maxY > frame.y + frame.height;
   if (!wider && !taller) return null;

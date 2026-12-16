@@ -175,6 +175,17 @@ try {
     await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['client'] } }), /sequence diagrams/);
     await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'api', to: 'A' }] } }), /sequence diagrams/);
   });
+  await check('a sequence drawn into a frame grows it to the drawing, not past it, though replies run leftwards', async () => {
+    await clear();
+    await tool('add_frame', { name: 'Seq', width: 400, height: 300 });
+    await tool('layout_diagram', { ...orders, frame: 'Seq', x: 40, y: 40 });
+    const all = await scene();
+    const frame = all.find(e => e.type === 'frame');
+    const right = Math.max(...all.filter(e => e.type !== 'frame').map(e => e.x + Math.max(0, ...(e.points ?? [[e.width ?? 0, 0]]).map(p => p[0]))));
+    assert.ok(frame.x + frame.width >= right, 'everything is inside');
+    assert.equal((await tool('check_layout', { frame: 'Seq' })).issues.filter(i => i.kind === 'outside-frame').length, 0, 'and check_layout agrees');
+    assert.ok(frame.x + frame.width <= right + 60, `the frame stops near the drawing: ${frame.x + frame.width - right} spare`);
+  });
 } finally {
   child.kill('SIGTERM');
 }
