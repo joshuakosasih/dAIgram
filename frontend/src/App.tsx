@@ -11,6 +11,7 @@ import {
   useHandleLibrary
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import { containerAt } from './utils/containerAt'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type {
   LibraryPersistedData,
@@ -1505,6 +1506,19 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             const api = excalidrawAPIRef.current
             const inShape = (): boolean => !!api?.getAppState().editingGroupId?.endsWith(':shape')
             if (!event.isTrusted || !(target instanceof Element) || inShape()) return
+            // A double-click inside a shape writes the shape's own text, even where the shape is see-through: Excalidraw would
+            // put a loose text over it. A shape in a group keeps the group's way, above.
+            if (api && target instanceof HTMLCanvasElement && target.classList.contains('interactive') && !api.getAppState().editingTextElement) {
+              const container = containerAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
+              if (container && container.groupIds.length === 0) {
+                event.preventDefault()
+                event.stopPropagation()
+                api.updateScene({ appState: { selectedElementIds: { [container.id]: true } } })
+                // Enter on a selected shape opens its text; Excalidraw hears keys on its own container, not on the page.
+                setTimeout(() => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })), 0)
+                return
+              }
+            }
             setTimeout(() => {
               if (inShape()) target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: event.clientX, clientY: event.clientY, detail: 2 }))
             }, 0)
