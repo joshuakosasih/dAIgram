@@ -122,10 +122,16 @@ try {
     assert.equal((await scene()).filter(e => e.type === 'arrow').length, 5);
   });
 
-  await check('a diagram with no column edge keeps its tables as before', async () => {
+  await check('a table is one group of outline, title bar, rows and rules, whether or not an edge joins a column', async () => {
     await clear();
     await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
-    assert.equal((await scene()).filter(e => e.customData?.intent?.part === 'row').length, 0);
+    const all = await scene();
+    const users = all.filter(e => e.customData?.intent?.id === 'users');
+    assert.equal(users.filter(e => e.customData.intent.part === 'row').length, 3, 'a row for each column');
+    assert.equal(users.filter(e => e.customData.intent.part === 'rule').length, 2, 'a rule between rows');
+    assert.equal(new Set(users.map(e => e.groupIds?.[0])).size, 1, 'one group');
+    assert.ok(users.find(e => e.customData.intent.part === 'row').strokeColor === 'transparent', 'no box around a row');
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'users').body.length, 3);
   });
 
   await check('extract_diagram reads the columns: rows as the body, the row of each column, and the column at each end of an edge', async () => {
@@ -192,12 +198,6 @@ try {
     assert.deepEqual(Object.keys(diagram.nodes.find(n => n.id === 'payments').columns), ['id', 'order_id']);
     assert.ok(diagram.edges.some(e => e.from === 'payments' && e.fromColumn === 'order_id' && e.to === 'orders' && e.toColumn === 'id'));
     await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'x', kind: 'table', rows: rows(['a'])  }], edges: [{ from: 'x', to: 'orders', fromColumn: 'zzz', toColumn: 'id' }] } }), /its columns are a/);
-  });
-
-  await check('a column on a table that is not drawn with columns is refused with a message', async () => {
-    await clear();
-    await tool('layout_diagram', { nodes: schema.nodes, edges: [{ from: 'orders', to: 'users' }] });
-    await assert.rejects(() => tool('update_diagram', { add: { edges: [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id', label: 'x' }] } }), /not a table drawn with its columns/);
   });
 } finally {
   child.kill('SIGTERM');

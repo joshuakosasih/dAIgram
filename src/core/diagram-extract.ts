@@ -195,7 +195,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   }
   // A shape drawn as several elements (a cylinder, a cloud) has the others grouped with its box: they go with the node.
   for (const element of elements) {
-    if (intentOf(element).part !== 'shape') continue;
+    if (intentOf(element).part !== 'shape' && intentOf(element).part !== 'rule') continue;
     // Its own lane is the first group id: a person who groups several shapes adds an outer one after it.
     const owner = nodes.find(node => { const lane = byElement.get(node.element)?.groupIds?.[0]; return lane !== undefined && lane === element.groupIds?.[0]; });
     if (owner) {

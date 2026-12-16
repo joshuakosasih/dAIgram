@@ -97,3 +97,9 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
 
   return { warnings, idPrefix: prefix, elements: [...elements, ...arrows], shapes, width: Math.ceil(centers.at(-1)! + sized.at(-1)!.width / 2), height: lifelineEnd };
 }
+
+/** One participant alone, for the Library: its header and a lifeline of the given height, in one group. */
+export function participantComponent(label: string, lifelineHeight: number): DiagramElement[] {
+  const { elements } = layoutSequence({ nodes: [{ id: 'participant', label }] });
+  return elements.map(e => (e.id === 'participant:lifeline' ? { ...e, height: lifelineHeight } : e));
+}

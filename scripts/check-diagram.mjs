@@ -98,13 +98,16 @@ await check('the direction decides the flow: down puts a target below its source
   assert.ok(centre(right, 'b')[0] > centre(right, 'a')[0] + 100);
 });
 
-await check('shapes are sized to their labels, and a card is an outer shape, a header and a body', async () => {
+await check('shapes are sized to their labels, and a table is an outer shape, a header and a row for each column, in one group; a step or json card has a body', async () => {
   const laid = await layoutDiagram({ nodes: [{ id: 'short', label: 'A' }, { id: 'long', label: 'A fairly long label for a box' }, { id: 't', kind: 'table', label: 'users', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }] }] });
   const w = id => laid.elements.find(e => e.id === id).width;
   assert.ok(w('long') > w('short') + 100);
-  for (const part of ['t', 't-header', 't-body']) assert.ok(laid.elements.some(e => e.id === part), part);
+  for (const part of ['t', 't-header', 't:row-1']) assert.ok(laid.elements.some(e => e.id === part), part);
   assert.equal(laid.shapes.t, 't');
-  assert.match(laid.elements.find(e => e.id === 't-body').text, /PK id\s+uuid/);
+  assert.match(laid.elements.find(e => e.id === 't:row-1').label.text, /PK id\s+uuid/);
+  assert.equal(laid.elements.find(e => e.id === 't:row-1').label.textAlign, 'left');
+  const table = laid.elements.filter(e => e.customData?.intent?.id === 't' || e.id.startsWith('t:'));
+  assert.ok(table.length >= 3 && table.every(e => e.groupIds?.[0] === 't:card'), 'one group, so it is picked up as one');
 });
 
 await check('an edge can end at a group, and one between a group and its own member is left out', async () => {

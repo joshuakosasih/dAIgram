@@ -3,7 +3,7 @@ import { EXCALIDRAW_ELEMENT_TYPES } from '../types.js';
 import { CARDINALITIES } from './diagram-layout.js';
 
 // The cardinality of an ER edge, shared by the tools that take one.
-// Naming the columns an edge between tables joins: the arrow then runs from that row to that row, and the tables are drawn with a shape for each row.
+// Naming the columns an edge between tables joins: the arrow then runs from that row to that row (a table is one group with a row for each column).
 const COLUMNS = { fromColumn: { type: 'string', description: 'A column (row name) of the table `from`: the arrow joins that row, not the table' }, toColumn: { type: 'string', description: 'A column of the table `to`' } };
 const CARDINALITY = { type: 'object', description: 'ER: how many of the node at each end take part, drawn as a crow\'s foot there', properties: { from: { type: 'string', enum: [...CARDINALITIES] }, to: { type: 'string', enum: [...CARDINALITIES] } } };
 

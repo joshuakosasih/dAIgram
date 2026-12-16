@@ -325,7 +325,8 @@ const CreateElementSchema = z.object({
   label: z.object({
     text: z.string(),
     strokeColor: z.string().optional(),
-    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional()
+    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
+    textAlign: z.enum(['left', 'center', 'right']).optional()
   }).optional(),
   fontSize: z.number().optional(),
   fontFamily: z.union([z.string(), z.number()]).optional(),
@@ -393,7 +394,8 @@ const UpdateElementSchema = z.object({
   label: z.object({
     text: z.string(),
     strokeColor: z.string().optional(),
-    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional()
+    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
+    textAlign: z.enum(['left', 'center', 'right']).optional()
   }).optional(),
   fontSize: z.number().optional(),
   fontFamily: z.union([z.string(), z.number()]).optional(),

@@ -112,17 +112,17 @@ export interface Sized { width: number; height: number; build(x: number, y: numb
 export interface Parts { header: string; body: string }
 
 /** One node sized to its label, to add to a diagram that is already drawn. The ids of a card's parts avoid `taken`. */
-export function buildNode(node: DiagramNode, taken: ReadonlySet<string>, rowShapes = false): Sized {
+export function buildNode(node: DiagramNode, taken: ReadonlySet<string>): Sized {
   const unique = (wanted: string): string => {
     let id = wanted;
     for (let n = 2; taken.has(id); n++) id = `${wanted}-${n}`;
     return id;
   };
   const kind = node.kind ?? 'box';
-  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined, rowShapes);
+  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined);
 }
 
-export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowShapes = false): Sized {
+export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
   const id = `${prefix}${node.id}`;
   const kind = node.kind ?? 'box';
   const color = PALETTE[node.color ?? DEFAULT_COLOR[kind]];
@@ -136,21 +136,23 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowSh
     const title = kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
     const body = kind === 'json' ? jsonLines(node.json) : (node.rows ?? []).map(row => rowLine(kind, row, node.rows ?? []));
     const bodyW = widest(body) * SMALL * MONO_EM;
+    // A table is one component, a group: its outline, a coloured title bar and a row for each column, so an arrow can join a column.
     // A label is wrapped to its shape's width less a margin, so rows are wider than their text.
-    const asRows = rowShapes && kind === 'table' && body.length > 0;
+    const asRows = kind === 'table' && body.length > 0;
     const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + (asRows ? 56 : 32)));
     const header = Math.ceil(linesOf(title).length * FONT * LINE_EM + 20);
-    if (asRows) {
+    if (kind === 'table') {
       const lane = [`${id}:card`];
       const longest = widest(body);
       const height = header + body.length * ROW_H;
-      // The lines are padded to one length, so the centred labels of the rows line up in the monospace font.
       return {
         width, height,
         build: (x, y) => [
           { id, type: 'rectangle', x, y, width, height, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, groupIds: lane, ...intent({ id: node.id, kind }) },
           { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'header' }) },
-          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, text: line.padEnd(longest), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) }))
+          // The lines are padded to one length, so the left-aligned rows line up in the monospace font.
+          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, label: { text: line + NBSP.repeat(longest - line.length), textAlign: 'left' as const, strokeColor: '#1e1e1e' }, fontSize: SMALL, fontFamily: MONO, strokeColor: 'transparent', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) })),
+          ...body.slice(1).map((_, i) => ({ id: `${id}:rule-${i + 1}`, type: 'line', x, y: y + header + (i + 1) * ROW_H, width, height: 0, points: [[0, 0], [width, 0]], strokeColor: '#ced4da', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'rule' }) }))
         ]
       };
     }
@@ -158,9 +160,9 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts, rowSh
     return {
       width, height: header + bodyH,
       build: (x, y) => [
-        { id, type: 'rectangle', x, y, width, height: header + bodyH, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, ...intent({ id: node.id, kind }) },
-        { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, ...intent({ id: node.id, part: 'header' }) },
-        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', ...intent({ id: node.id, part: 'body' }) }] : [])
+        { id, type: 'rectangle', x, y, width, height: header + bodyH, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, groupIds: [`${id}:card`], ...intent({ id: node.id, kind }) },
+        { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, groupIds: [`${id}:card`], ...intent({ id: node.id, part: 'header' }) },
+        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', groupIds: [`${id}:card`], ...intent({ id: node.id, part: 'body' }) }] : [])
       ]
     };
   }
@@ -192,9 +194,12 @@ function rowLine(kind: 'table' | 'step', row: DiagramRow, all: DiagramRow[]): st
   if (kind === 'step') return `${row.name}: ${row.value ?? ''}`.trimEnd();
   const marker = Math.max(0, ...all.map(r => (r.marker ?? '').length));
   const name = Math.max(...all.map(r => r.name.length));
-  return `${(row.marker ?? '').padEnd(marker)}${marker ? ' ' : ''}${row.name.padEnd(name)}${row.value ? `  ${row.value}` : ''}`.trimEnd();
+  // The padding is non-breaking: the editor wraps a label by its spaces and would squeeze a run of them into one.
+  const pad = (text: string, length: number): string => text + NBSP.repeat(length - text.length);
+  return `${pad(row.marker ?? '', marker)}${marker ? ' ' : ''}${pad(row.name, name)}${row.value ? `${NBSP}${NBSP}${row.value}` : ''}`.trimEnd();
 }
 
+const NBSP = '\u00a0';
 const MAX_JSON_DEPTH = 6;
 const MAX_JSON_ITEMS = 20;
 const MAX_JSON_LINE = 100;
@@ -229,8 +234,6 @@ interface Plan {
   edges: DiagramEdge[];
   groups: Array<DiagramGroup & { zone: string; zoneLabel: string }>;
   parts: Map<string, Parts>;
-  /** Whether the tables are drawn with a shape for each column, because an edge joins one. */
-  rowShapes: boolean;
   warnings: string[];
   /** Every element id the diagram will make, before any prefix. */
   ids: string[];
@@ -269,7 +272,6 @@ function plan(spec: DiagramSpec): Plan {
     drawnEdges.add(key);
     return [edge];
   });
-  const rowShapes = edges.some(edge => edge.fromColumn || edge.toColumn);
   // Ids the diagram makes beyond the nodes' own (a card's header and body, a zone and its title) never take one that is
   // already in use, and the ids groups were given count as in use: they get a number added.
   const taken = new Set([...known, ...groupNamed]);
@@ -304,9 +306,9 @@ function plan(spec: DiagramSpec): Plan {
     if ((zoned.has(edge.from) || zoned.has(edge.to)) && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
     return true;
   });
-  const rowIds = rowShapes ? nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : [])) : [];
+  const rowIds = nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : []));
   const ids = [...known, ...[...parts.values()].flatMap(p => [p.header, p.body]), ...rowIds, ...groups.flatMap(g => [g.zone, g.zoneLabel])];
-  return { nodes, edges: joinable, groups, parts, rowShapes, warnings, ids };
+  return { nodes, edges: joinable, groups, parts, warnings, ids };
 }
 
 /** The prefix to put in front of every id: the one asked for, or one that makes none of `ids` clash with what is on the canvas. */
@@ -357,7 +359,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const prefix = choosePrefix(drawn.ids, taken, spec.idPrefix, warnings);
   const grouped = new Map<string, string>();
   for (const group of drawn.groups) for (const member of group.nodes) grouped.set(member, group.zone);
-  const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id), drawn.rowShapes)]));
+  const sized = new Map(drawn.nodes.map(n => [n.id, sizeNode(n, prefix, drawn.parts.get(n.id))]));
   const spacing = spec.spacing ?? 60;
   // An arrow's label sits on it, so side-by-side layers need room for the longest one.
   const star = starOf(drawn, spec.direction);
