@@ -475,3 +475,37 @@ test('the chat sits beside the canvas and covers nothing of Excalidraw, such as 
   const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.sidebar-trigger') !== null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
   expect(hit).toBe(true);
 });
+
+test('a reply is drawn as Markdown, nothing in it becomes HTML, and a failed tool says why', async ({ page, request }) => {
+  const reply = [
+    '## Overview', 'A **self-hosted** app with `Go` and *Svelte*, see [the docs](https://example.com/docs) and [bad](javascript:alert(1)).', '',
+    '- one', '- two', '',
+    '| Component | Status |', '|---|---|', '| User | **actor** |', '| Proxy | optional |', '',
+    '```', 'const x = <b>1</b>', '```', '', '<img src=x onerror="window.pwned=1">'
+  ].join('\n');
+  await mockAi(page, { events: [
+    { type: 'tool', name: 'update_diagram', isError: true, detail: 'No node called "invitation"' },
+    { type: 'tool', name: 'check_layout', isError: false },
+    { type: 'text', text: reply },
+    { type: 'done', steps: 3, stopped: false }
+  ] });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('what is it');
+  await send(page).click();
+  const log = page.getByRole('log');
+  await expect(log.locator('strong', { hasText: 'self-hosted' })).toBeVisible();
+  await expect(log.locator('em', { hasText: 'Svelte' })).toBeVisible();
+  await expect(log.locator('code', { hasText: 'Go' }).first()).toBeVisible();
+  await expect(log.getByRole('link', { name: 'the docs' })).toHaveAttribute('href', 'https://example.com/docs');
+  await expect(log.getByRole('link', { name: 'bad' })).toHaveCount(0);
+  await expect(log.locator('li')).toHaveCount(2);
+  await expect(log.locator('th')).toHaveText(['Component', 'Status']);
+  await expect(log.locator('td').first()).toHaveText('User');
+  await expect(log.locator('td strong', { hasText: 'actor' })).toBeVisible();
+  await expect(log.locator('pre')).toContainText('const x = <b>1</b>');
+  await expect(log.locator('b, img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.pwned)).toBeUndefined();
+  await expect(log).toContainText('failed update_diagram: No node called "invitation"');
+  await expect(log).toContainText('ran check_layout');
+});

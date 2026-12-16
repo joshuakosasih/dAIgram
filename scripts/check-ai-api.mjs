@@ -337,7 +337,7 @@ await check('a tool that fails on the host is told to the model as an error, and
   try {
     const { runId } = await (await post(withTools.base, '/api/ai/runs', { message: 'repo' }, hostHeaders())).json();
     const seen = await events(withTools.base, runId);
-    assert.deepEqual(seen.filter(e => e.type === 'tool'), [{ type: 'tool', name: 'host_read_file', isError: true }]);
+    assert.deepEqual(seen.filter(e => e.type === 'tool'), [{ type: 'tool', name: 'host_read_file', isError: true, detail: 'no such file' }]);
     assert.equal(seen.at(-1).type, 'done');
   } finally { answer = was; }
 });
