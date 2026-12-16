@@ -141,15 +141,13 @@ export async function updateDiagram(args: unknown) {
   const newNodes = add?.nodes ?? [];
   const newIds = new Set(newNodes.map(n => n.id));
   const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(targetOf(n.link))] as const])));
-  // A new table is drawn like the others: with a shape for each column when the diagram has them, or when an edge joins one of its columns.
-  const columnLevel = canvas.nodes.some(n => n.columns) || (add?.edges ?? []).some(e => (e.fromColumn && newIds.has(e.from)) || (e.toColumn && newIds.has(e.to)));
   const built = new Map<string, Sized>();
   for (const node of newNodes) {
     if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
     const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
     if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
     const { group: _group, ...spec } = node;
-    const sized = buildNode(spec, takenIds, columnLevel);
+    const sized = buildNode(spec, takenIds);
     built.set(node.id, sized);
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);

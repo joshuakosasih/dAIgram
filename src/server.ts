@@ -34,6 +34,9 @@ import { shapeLibrary } from './core/shape-library.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
 import { createMcpRouter } from './core/mcp-http.js';
+import { withCanvas } from './core/canvas-client.js';
+import { importScene } from './core/scene-io.js';
+import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
@@ -325,7 +328,8 @@ const CreateElementSchema = z.object({
   label: z.object({
     text: z.string(),
     strokeColor: z.string().optional(),
-    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional()
+    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
+    textAlign: z.enum(['left', 'center', 'right']).optional()
   }).optional(),
   fontSize: z.number().optional(),
   fontFamily: z.union([z.string(), z.number()]).optional(),
@@ -393,7 +397,8 @@ const UpdateElementSchema = z.object({
   label: z.object({
     text: z.string(),
     strokeColor: z.string().optional(),
-    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional()
+    verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
+    textAlign: z.enum(['left', 'center', 'right']).optional()
   }).optional(),
   fontSize: z.number().optional(),
   fontFamily: z.union([z.string(), z.number()]).optional(),
@@ -1182,6 +1187,22 @@ app.post('/api/elements/from-mermaid', async (req: Request, res: Response) => {
       success: false,
       error: (error as Error).message
     });
+  }
+});
+
+// Import a scene file sent as the body: an embedded-scene PNG (image/png), or scene JSON. ?mode=replace swaps the canvas's
+// elements for the file's; the default adds them.
+app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-stream', 'text/plain'], limit: '20mb' }), async (req: Request, res: Response) => {
+  const mode = req.query.mode === 'replace' ? 'replace' : 'merge';
+  try {
+    if (req.query.mode !== undefined && req.query.mode !== 'replace' && req.query.mode !== 'merge') throw new Error('mode must be replace or merge');
+    const body = req.body as unknown;
+    if (Buffer.isBuffer(body) ? body.length === 0 : !body || typeof body !== 'object') throw new Error('Send a scene file as the request body: an embedded-scene PNG (Content-Type: image/png) or scene JSON');
+    const data = decodeSceneInput(Buffer.isBuffer(body) ? body : JSON.stringify(body));
+    const result = await withCanvas(req.canvas.id, () => importScene({ data, mode }));
+    res.json({ success: true, imported: result.count, files: result.fileCount, mode: result.mode });
+  } catch (error) {
+    res.status(400).json({ success: false, error: (error as Error).message });
   }
 });
 

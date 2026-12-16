@@ -43,6 +43,6 @@ export interface AiProvider {
 
 export type RunEvent =
   | { type: 'text'; text: string }
-  | { type: 'tool'; name: string; isError: boolean }
+  | { type: 'tool'; name: string; isError: boolean; detail?: string }
   | { type: 'done'; steps: number; stopped: boolean }
   | { type: 'error'; message: string };

@@ -4,6 +4,7 @@ import type { AiEvent, AiStatus, Turn } from '../utils/aiClient'
 import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
 import type { OwnModel, Source } from '../utils/aiSettings'
 import { AiConnect } from './AiConnect'
+import { Markdown } from './Markdown'
 import { canvasBaseOf } from '../utils/canvasPath'
 
 interface Item {
@@ -125,7 +126,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
           ? [...all.slice(0, -1), { ...last, text: last.text + event.text }]
           : [...all, { id: nextId.current++, kind: 'assistant', text: event.text }]
       })
-    } else if (event.type === 'tool') add('tool', `${event.isError ? 'failed' : 'ran'} ${event.name}`)
+    } else if (event.type === 'tool') add('tool', event.isError ? `failed ${event.name}${event.detail ? `: ${event.detail}` : ''}` : `ran ${event.name}`)
     else if (event.type === 'error') add('error', event.message)
     else if (event.stopped) add('note', 'Stopped.')
   }
@@ -211,7 +212,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
 
       <div className="ai-log" ref={log} role="log" aria-live="polite">
         {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
-        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.text}</div>)}
+        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}</div>)}
       </div>
 
       {busyElsewhere && <p className="ai-note">Another run is in progress; wait for it to finish.</p>}

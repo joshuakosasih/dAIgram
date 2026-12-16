@@ -11,7 +11,8 @@ import {
   useHandleLibrary
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
-import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import { containerAt } from './utils/containerAt'
+import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types'
 import type {
   LibraryPersistedData,
   LibraryPersistenceAdapter
@@ -38,6 +39,7 @@ import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery
 
 const LIBRARY_STORAGE_KEY = 'daigram-library'
 const SHAPES_ADDED_KEY = 'daigram-library-shapes'
+const FIRST_SHAPES = ['daigram-database', 'daigram-queue', 'daigram-cloud', 'daigram-person']
 
 /**
  * Persists the user's library in this browser.
@@ -162,14 +164,23 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // and correctly points it back here, but nothing receives what it returns —
   // the install silently does nothing.
   useHandleLibrary({ excalidrawAPI, adapter: libraryAdapter })
-  // The shapes Excalidraw lacks (a cylinder, a cloud, a person) are added to the Library once: a deleted one stays deleted.
+  // The shapes and components Excalidraw lacks (a cylinder, a cloud, a person, a table, a lifeline) are added to the Library once
+  // each, by id: a deleted one stays deleted, and one added in a later version arrives. Earlier versions stored just "1" for the first four.
   useEffect(() => {
     if (!excalidrawAPI) return
-    try { if (window.localStorage?.getItem(SHAPES_ADDED_KEY)) return } catch { return }
+    let added: string[] = []
+    try {
+      const stored: unknown = JSON.parse(window.localStorage?.getItem(SHAPES_ADDED_KEY) ?? '[]')
+      added = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : stored ? FIRST_SHAPES : []
+    } catch { /* unreadable: every item is offered again */ }
     void fetch(`${canvasBase}/api/shapes/library`, { signal: AbortSignal.timeout(10000) })
-      .then((response) => response.json())
-      .then(({ libraryItems }) => excalidrawAPI.updateLibrary({ libraryItems, merge: true, openLibraryMenu: false }))
-      .then(() => { try { window.localStorage?.setItem(SHAPES_ADDED_KEY, '1') } catch { /* per-viewer convenience */ } })
+      .then((response) => response.json() as Promise<{ libraryItems: Array<{ id: string }> }>)
+      .then(async ({ libraryItems }) => {
+        const fresh = libraryItems.filter((item) => !added.includes(item.id))
+        if (fresh.length === 0) return
+        await excalidrawAPI.updateLibrary({ libraryItems: fresh as unknown as LibraryItems, merge: true, openLibraryMenu: false })
+        try { window.localStorage?.setItem(SHAPES_ADDED_KEY, JSON.stringify([...new Set([...added, ...libraryItems.map((item) => item.id)])])) } catch { /* per-viewer convenience */ }
+      })
       .catch((error) => console.warn('Failed to add the shapes to the library:', error))
   }, [excalidrawAPI])
   const [isConnected, setIsConnected] = useState<boolean>(false)
@@ -1505,6 +1516,19 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             const api = excalidrawAPIRef.current
             const inShape = (): boolean => !!api?.getAppState().editingGroupId?.endsWith(':shape')
             if (!event.isTrusted || !(target instanceof Element) || inShape()) return
+            // A double-click inside a shape writes the shape's own text, even where the shape is see-through: Excalidraw would
+            // put a loose text over it. A shape in a group keeps the group's way, above.
+            if (api && target instanceof HTMLCanvasElement && target.classList.contains('interactive') && !api.getAppState().editingTextElement) {
+              const container = containerAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
+              if (container && container.groupIds.length === 0) {
+                event.preventDefault()
+                event.stopPropagation()
+                api.updateScene({ appState: { selectedElementIds: { [container.id]: true } } })
+                // Enter on a selected shape opens its text; Excalidraw hears keys on its own container, not on the page.
+                setTimeout(() => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })), 0)
+                return
+              }
+            }
             setTimeout(() => {
               if (inShape()) target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: event.clientX, clientY: event.clientY, detail: 2 }))
             }, 0)

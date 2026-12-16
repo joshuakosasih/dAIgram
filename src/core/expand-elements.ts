@@ -261,7 +261,7 @@ export function expandElementsForExport(
         originalText: labelText,
         fontSize: isArrow ? 14 : (rest.fontSize ?? 16),
         fontFamily: normalizeFontFamily(rest.fontFamily) ?? 1,
-        textAlign: 'center',
+        textAlign: label?.textAlign ?? 'center',
         verticalAlign: label?.verticalAlign ?? 'middle',
         autoResize: true,
         lineHeight: 1.25,
