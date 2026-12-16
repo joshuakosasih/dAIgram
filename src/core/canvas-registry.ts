@@ -159,12 +159,8 @@ export class CanvasRegistry {
     let loaded = this.canvases.get(id);
     const dir = loaded ? loaded.dir : this.root ? this.directoryOf(id) : null;
     let meta = loaded ? null : this.readMeta(dir);
-    if (meta && !meta.uid) {
-      meta = { ...meta, uid: randomUUID() };
-      this.keepMeta({ id, dir, ...meta } as Canvas);
-    } else if (!loaded && !meta) {
-      loaded = this.get(id);
-    }
+    // Loading gives a canvas its id and keeps it for the life of the process even where it cannot be saved.
+    if (!loaded && !meta?.uid) { loaded = this.get(id); meta = null; }
     const statePath = dir ? join(dir, STATE_FILE_NAME) : null;
     const modified = statePath && existsSync(statePath) ? statSync(statePath).mtime.toISOString() : null;
     const createdAt = loaded?.createdAt ?? meta?.createdAt ?? modified ?? new Date(0).toISOString();
