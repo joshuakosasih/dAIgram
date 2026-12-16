@@ -2,10 +2,8 @@ import { CHAR_EM } from './layout-check.js';
 import { choosePrefix, DEFAULT_COLOR, intent, PALETTE, sizeNode } from './diagram-layout.js';
 import type { DiagramElement, DiagramSpec, LaidOutDiagram } from './diagram-layout.js';
 
-// Participants across the top, each with a lifeline that is a thin tall shape, so an arrow drawn by hand snaps to it and counts as
-// a message. Every generated message is a horizontal arrow from a port on one lifeline to a port on another. A port is a patch of
-// the lifeline with no outline of its own: the editor aims a plain arrow bound to a tall shape at its middle, and routes an elbow
-// arrow out of its top or bottom, so only a short shape at the message's own height keeps the arrow level when a participant moves.
+// Participants across the top, each with a lifeline that is a thin tall shape. A message joins a port, a patch of the lifeline at its
+// own height: the editor aims a plain arrow bound to a tall shape at its middle, and routes an elbow arrow out of its top.
 
 // Excalidraw draws a bound label at its own size, wider than the fontSize alone suggests.
 const LABEL_FONT = 20;
