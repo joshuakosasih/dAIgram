@@ -334,7 +334,9 @@ for (const [name, badElement] of [
     await page.goto('/');
     await expect(warning(page)).toBeVisible();
     await expect(syncButton(page)).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Clear Canvas', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Clear canvas' })).toBeDisabled();
+    await page.keyboard.press('Escape');
     await page.mouse.click(500, 400);
     await page.keyboard.press('Delete');
     // The server converts and stores this itself; the blocked tab must neither
@@ -415,10 +417,12 @@ test('explicit clear succeeds after loading and remains empty on reload', async 
   await expect(syncButton(page)).toBeEnabled();
   const before = await serverScene(request);
   page.once('dialog', dialog => dialog.dismiss());
-  await page.getByRole('button', { name: 'Clear Canvas', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
   expect(await serverScene(request)).toEqual(before);
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Clear Canvas', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
   await expect.poll(() => serverScene(request)).toEqual([]);
   const { snapshots } = await (await request.get('/api/snapshots')).json();
   const copies = snapshots.filter(s => s.name.startsWith('auto-')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -503,7 +507,8 @@ test('failed clear keeps the visible and saved scene protected', async ({ page, 
   const before = await serverScene(request);
   await page.route('**/api/elements/clear', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Clear Canvas', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
   await expect(warning(page)).toBeVisible();
   await expect(page.locator('.excalidraw').getByText('repro-frame', { exact: true })).toBeVisible();
   expect(await serverScene(request)).toEqual(before);

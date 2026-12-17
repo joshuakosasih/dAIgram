@@ -128,6 +128,47 @@ test('the header shows only site-relative links from /api/nav', async ({ page })
   await expect(nav.getByRole('link')).toHaveText(['Account']);
 });
 
+test('a link a host puts in the file group goes in the File menu, not the header', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [
+    { label: 'Account', href: '/account' },
+    { label: 'Share', href: '/shares', group: 'file' },
+    { label: 'Elsewhere', href: 'https://evil.example', group: 'file' },
+    { label: 'Odd group', href: '/odd', group: 'other' }
+  ] } }));
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Site' }).getByRole('link')).toHaveText(['Account', 'Odd group']);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Share' })).toHaveAttribute('href', '/shares');
+  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Elsewhere' })).toHaveCount(0);
+});
+
+test('File menu: Export image opens the export dialog, Open file replaces the canvas, Save to file downloads it', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await page.goto('/');
+  const file = page.getByRole('button', { name: 'File', exact: true });
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await file.click();
+  await page.getByRole('menuitem', { name: 'Export image…' }).click();
+  await expect(page.locator('.ImageExportModal')).toBeVisible();
+  await page.locator('.Modal__background').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('.ImageExportModal')).toBeHidden();
+
+  const scene = { type: 'excalidraw', version: 2, source: 'test', elements: [{ id: 'opened', type: 'rectangle', x: 0, y: 0, width: 60, height: 40, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, angle: 0, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, index: 'a0' }], appState: {}, files: {} };
+  page.once('dialog', dialog => dialog.accept());
+  await file.click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Open file…' }).click();
+  await (await chooser).setFiles({ name: 'scene.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(scene)) });
+  await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.map(e => e.id)).toEqual(['opened']);
+
+  await file.click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Save to file' }).click();
+  const saved = JSON.parse(await (await download).createReadStream().then(stream => new Promise(resolve => { let text = ''; stream.on('data', c => { text += c; }); stream.on('end', () => resolve(text)); })));
+  expect(saved.elements.map(e => e.id)).toEqual(['opened']);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
 const rectangle = id => ({ id, type: 'rectangle', x: 0, y: 0, width: 60, height: 40 });
 const put = (request, canvas, element) => request.post(`/c/${canvas}/api/elements`, { data: element });
 const sceneIds = async (request, canvas) => (await (await request.get(`/c/${canvas}/api/elements`)).json()).elements.map(e => e.id).sort();

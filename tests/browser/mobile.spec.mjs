@@ -115,7 +115,7 @@ test('the frame tabs sit inside the screen and clear of the editor\'s bottom bar
   const b = await box(bar);
   expect(b.x).toBeGreaterThanOrEqual(0);
   expect(b.x + b.width).toBeLessThanOrEqual(390);
-  const bottom = await box(page.getByTestId('main-menu-trigger'));
+  const bottom = await box(page.locator('.App-toolbar'));
   expect(b.y + b.height).toBeLessThanOrEqual(bottom.y);
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });

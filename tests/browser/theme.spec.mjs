@@ -45,13 +45,13 @@ for (const [action, done] of Object.entries(actions)) {
   });
 }
 
-test('the main menu theme toggle still switches and persists the theme', async ({ page }) => {
+test('the File menu theme toggle still switches and persists the theme', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await expect(darkCanvas(page)).toBeVisible();
 
-  await page.getByTestId('main-menu-trigger').click();
-  await page.getByText('Light mode', { exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Light mode' }).click();
 
   // Excalidraw marks only dark mode with a class.
   await expect(darkCanvas(page)).toHaveCount(0);
