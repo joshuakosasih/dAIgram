@@ -7,7 +7,7 @@ const intentOf = (element: ExcalidrawElement): Intent => (element.customData?.in
 
 export interface Table {
   card: ExcalidrawElement
-  header: ExcalidrawElement | undefined
+  header: ExcalidrawElement
   rows: ExcalidrawElement[]
 }
 
@@ -26,10 +26,11 @@ export function tableAt(elements: readonly ExcalidrawElement[], selected: Readon
   if (lanes.size !== 1) return null
   const parts = elements.filter((e) => !e.isDeleted && e.groupIds[0] === [...lanes][0])
   const card = parts.find((e) => intentOf(e).kind === 'table')
-  if (!card) return null
+  const header = parts.find((e) => intentOf(e).part === 'header')
+  if (!card || !header) return null
   return {
     card,
-    header: parts.find((e) => intentOf(e).part === 'header'),
+    header,
     rows: parts.filter((e) => intentOf(e).part === 'row').sort((a, b) => a.y - b.y)
   }
 }
@@ -37,35 +38,36 @@ export function tableAt(elements: readonly ExcalidrawElement[], selected: Readon
 const touch = <T extends ExcalidrawElement>(element: T, patch: Partial<T>): T =>
   ({ ...element, ...patch, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) })
 
-const ROW_HEIGHT = 32
+// For a table with no row left to copy; keep in step with ROW_H, SMALL and MONO in src/core/diagram-layout.ts.
+const ROW_HEIGHT = 34
+const ROW_FONT = { fontSize: 14, fontFamily: 3 }
 
 // The scene with one more row under the last one, in the table's group, and the card grown to hold it.
 export function withRowAdded(elements: readonly ExcalidrawElement[], table: Table): ExcalidrawElement[] {
   const last = table.rows.at(-1)
-  const above = last ?? table.header ?? table.card
+  const above = last ?? table.header
   const height = last?.height ?? ROW_HEIGHT
   const taken = new Set(elements.map((e) => e.id))
   let n = table.rows.length + 1
   while (taken.has(`${table.card.id}:row-${n}`)) n++
-  const style = last ?? table.header
-  const [row, text] = convertToExcalidrawElements([{
+  const added = convertToExcalidrawElements([{
     type: 'rectangle',
     id: `${table.card.id}:row-${n}`,
     x: table.card.x,
     y: above.y + above.height,
     width: table.card.width,
     height,
-    strokeColor: style?.strokeColor ?? '#1e1e1e',
+    strokeColor: above.strokeColor,
     backgroundColor: '#ffffff',
     fillStyle: 'solid',
     roughness: 0,
     roundness: null,
     groupIds: [...table.card.groupIds],
     customData: { intent: { id: intentOf(table.card).id, part: 'row', column: `column ${n}` } },
-    label: { text: `column ${n}`, textAlign: 'left', strokeColor: '#1e1e1e', fontSize: 14, fontFamily: 3 }
+    label: { text: `column ${n}`, textAlign: 'left', strokeColor: '#1e1e1e', ...ROW_FONT }
   }] as Parameters<typeof convertToExcalidrawElements>[0])
   const grown = elements.map((e) => (e.id === table.card.id ? touch(e, { height: e.height + height }) : e))
-  return [...grown, row!, text!].filter(Boolean)
+  return [...grown, ...added]
 }
 
 // The last row goes with its text; an arrow that was joined to it is left loose where it was, not deleted.
