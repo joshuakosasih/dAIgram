@@ -150,7 +150,8 @@ test('File menu: Export image opens the export dialog, Open file replaces the ca
   await file.click();
   await page.getByRole('menuitem', { name: 'Export image…' }).click();
   await expect(page.locator('.ImageExportModal')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.locator('.Modal__background').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('.ImageExportModal')).toBeHidden();
 
   const scene = { type: 'excalidraw', version: 2, source: 'test', elements: [{ id: 'opened', type: 'rectangle', x: 0, y: 0, width: 60, height: 40, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, angle: 0, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, index: 'a0' }], appState: {}, files: {} };
   page.once('dialog', dialog => dialog.accept());
