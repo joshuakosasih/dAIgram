@@ -146,6 +146,17 @@ await check('the worst issues come first and a long list is cut with a count of 
   assert.ok(report.omitted && Object.values(report.omitted).reduce((a, b) => a + b, 0) > 0);
 });
 
+await check('arrows that share a shape and cross are reported; a crossing between strangers, and a trunk lying together, are not', () => {
+  const [s, l, r] = [box('s', 200, 0), box('l', 0, 300), box('r', 400, 300)];
+  const to = (id, target, points, x, y) => ({ id, type: 'arrow', x, y, width: 0, height: 0, points, start: { id: 's' }, end: { id: target } });
+  const swapped = [s, l, r, to('a', 'l', [[0, 0], [0, 80], [-200, 80], [-200, 210]], 340, 80), to('b', 'r', [[0, 0], [0, 100], [200, 100], [200, 210]], 240, 80)];
+  assert.equal(checkLayout(swapped).issues.filter(i => i.kind === 'crossing-arrows').length, 1);
+  const strangers = [box('p', 0, 0), box('q', 0, 200), box('x', 300, 0), box('y', 300, 200), { id: 'h', type: 'arrow', x: 0, y: 100, width: 300, height: 0, points: [[0, 0], [300, 0]], start: { id: 'p' }, end: { id: 'y' } }, { id: 'v', type: 'arrow', x: 150, y: 0, width: 0, height: 300, points: [[0, 0], [0, 300]], start: { id: 'x' }, end: { id: 'q' } }];
+  assert.equal(checkLayout(strangers).issues.filter(i => i.kind === 'crossing-arrows').length, 0);
+  const trunk = [s, l, r, to('a', 'l', [[0, 0], [0, 100], [-200, 100], [-200, 210]], 300, 80), to('b', 'r', [[0, 0], [0, 100], [100, 100], [100, 210]], 300, 80)];
+  assert.equal(checkLayout(trunk).issues.filter(i => i.kind === 'crossing-arrows').length, 0, 'a shared first stretch and a branch is not a crossing');
+});
+
 // ---- through the server ----
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = await freePort();
@@ -177,6 +188,53 @@ try {
     const cli = spawnSync('node', [join(root, 'dist', 'bin.js'), 'check', '--frame', 'Alpha'], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(JSON.parse(cli.stdout).issues.map(i => i.kind), inFrame.issues.map(i => i.kind));
+  });
+
+  await check('route_arrows gives the ends that meet a side the order of where the arrows go, so they do not cross, and trunk leaves them together', async () => {
+    const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.json());
+    await send('DELETE', '/api/elements/clear');
+    // The right-hand target is drawn first, the left-hand one second: id order is the wrong order for the places.
+    await send('POST', '/api/elements/batch', { elements: [box('top', 200, 0, 200, 80), box('lo', 0, 300), box('hi', 480, 300, 160, 80),
+      { id: 'a-right', type: 'arrow', x: 0, y: 0, start: { id: 'top' }, end: { id: 'hi' }, elbowed: true }, { id: 'b-left', type: 'arrow', x: 0, y: 0, start: { id: 'top' }, end: { id: 'lo' }, elbowed: true }] });
+    const routed = await send('POST', '/api/elements/route', { ids: ['a-right', 'b-left'] });
+    assert.deepEqual(routed.skipped, []);
+    const scene = (await send('GET', '/api/elements')).elements;
+    assert.equal(checkLayout(scene).issues.filter(i => i.kind === 'crossing-arrows').length, 0, JSON.stringify(checkLayout(scene).issues));
+    const firstX = id => { const a = scene.find(e => e.id === id); return a.x + a.points[0][0]; };
+    assert.ok(firstX('b-left') < firstX('a-right'), 'the arrow going left leaves to the left');
+
+    const together = await send('POST', '/api/elements/route', { ids: ['a-right', 'b-left'], trunk: true });
+    assert.deepEqual(together.skipped, []);
+    const after = (await send('GET', '/api/elements')).elements;
+    assert.ok(after.filter(e => e.type === 'arrow').every(a => a.customData?.trunk === true));
+    assert.equal(checkLayout(after).issues.filter(i => i.kind === 'crossing-arrows').length, 0);
+    const again = await send('POST', '/api/elements/route', { ids: ['a-right', 'b-left'] });
+    assert.deepEqual(again.skipped, []);
+    assert.ok((await send('GET', '/api/elements')).elements.filter(e => e.type === 'arrow').every(a => a.customData?.trunk === undefined), 'routing without trunk clears it');
+  });
+
+  await check('create_container draws a titled zone behind the shapes, groups it with them, and leaves them joinable', async () => {
+    const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.json());
+    const mcp = async (name, args) => {
+      const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      const result = JSON.parse(JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result.content[0].text);
+      return result;
+    };
+    await send('DELETE', '/api/elements/clear');
+    await send('POST', '/api/elements/batch', { elements: [box('x', 100, 100, 120, 60, { groupIds: ['own'] }), box('y', 300, 100, 120, 60), box('out', 700, 100)] });
+    const made = await mcp('create_container', { ids: ['x', 'y'], title: 'Backend', color: 'blue' });
+    assert.equal(made.success, true, JSON.stringify(made));
+    const scene = (await send('GET', '/api/elements')).elements;
+    const zone = scene.find(e => e.id === made.containerId);
+    assert.deepEqual([zone.x < 100, zone.y < 100, zone.x + zone.width > 420, zone.y + zone.height > 160], [true, true, true, true], 'it holds both shapes');
+    assert.equal(scene.find(e => e.id === made.titleId).text, 'Backend');
+    for (const id of ['x', 'y', made.containerId, made.titleId]) assert.ok(scene.find(e => e.id === id).groupIds.includes(made.groupId), `${id} is in the group`);
+    assert.deepEqual(scene.find(e => e.id === 'x').groupIds, ['own', made.groupId], 'a shape keeps the group it was in, and the zone group comes after');
+    assert.equal(scene.find(e => e.id === 'out').groupIds?.length ?? 0, 0, 'a shape outside is left alone');
+    assert.ok(scene.findIndex(e => e.id === made.containerId) < scene.findIndex(e => e.id === 'x'), 'the zone is behind the shapes');
+    assert.equal(checkLayout(scene).issues.filter(i => i.kind === 'overlap').length, 0);
+    const bad = await mcp('create_container', { ids: ['x', 'nope'], title: 'Z' }).catch(error => ({ error: String(error) }));
+    assert.ok(bad.success !== true);
   });
 } finally {
   child.kill('SIGTERM');

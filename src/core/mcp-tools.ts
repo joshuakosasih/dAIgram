@@ -258,7 +258,10 @@ export const tools: Tool[] = [
     description: 'Route arrows at right angles round the other shapes, and mark them elbowed so they stay routed when a shape they join is moved. Use it after a layout has changed, or to tidy curved or tangled connectors. With no ids it re-routes every elbowed arrow. An arrow needs a shape at each end; the reply lists any that were skipped and why.',
     inputSchema: {
       type: 'object',
-      properties: { ids: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Arrow ids (default: all elbowed arrows)' } }
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Arrow ids (default: all elbowed arrows)' },
+        trunk: { type: 'boolean', description: 'Arrows from one shape that leave together and branch off later: they are left lying on one another, not fanned apart, and are not reported as crossing. Give the ids of those arrows; routing them again without trunk fans them out.' }
+      }
     }
   },
   {
@@ -337,6 +340,20 @@ export const tools: Tool[] = [
         }
       },
       required: ['resource']
+    }
+  },
+  {
+    name: 'create_container',
+    description: 'Draw a titled zone round shapes that are already on the canvas: a dashed backdrop with a title, grouped with the shapes so that moving the zone moves them. The shapes stay as they are, so an arrow can still be joined to one of them directly. Use it for a nested diagram (a service and its parts). All the shapes must be on one frame.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The shapes to put inside' },
+        title: { type: 'string', description: 'The title, at the top left of the zone' },
+        padding: { type: 'number', description: 'Room between the shapes and the edge of the zone (default 24)' },
+        color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'], description: 'The zone colour (default gray)' }
+      },
+      required: ['ids', 'title']
     }
   },
   {

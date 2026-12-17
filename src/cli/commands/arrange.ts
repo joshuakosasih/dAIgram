@@ -12,6 +12,8 @@ import {
 } from '../../core/geometry.js';
 import { cloneElements, moveElements, reorderElements } from '../../core/bulk-ops.js';
 import { routeArrowsStrict } from '../../core/canvas-client.js';
+import { createContainer } from '../../core/container-ops.js';
+import type { ColorName } from '../../core/diagram-layout.js';
 
 const ALIGNMENTS = new Set(['left', 'center', 'right', 'top', 'middle', 'bottom']);
 const DIRECTIONS = new Set(['horizontal', 'vertical']);
@@ -103,10 +105,18 @@ export async function arrange(argv: string[]): Promise<void> {
       printJson({ success: true, moved: await reorderElements(ids, flags.to) });
       return;
     }
+    case 'container': {
+      const ids = parseIds(flags.ids, 'Usage: arrange container --ids a,b,c --title <text> [--padding <n>] [--color <name>]');
+      if (typeof flags.title !== 'string' || !flags.title) throw new CliUsageError('arrange container requires --title');
+      const color = typeof flags.color === 'string' ? flags.color : undefined;
+      if (color !== undefined && !['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'].includes(color)) throw new CliUsageError('--color must be blue, green, red, purple, orange, cyan or gray');
+      printJson({ success: true, ...(await createContainer(ids, flags.title, { padding: typeof flags.padding === 'string' ? Number(flags.padding) : undefined, color: color as ColorName | undefined })) });
+      return;
+    }
     case 'route':
-      printJson({ success: true, ...(await routeArrowsStrict(typeof flags.ids === 'string' ? parseIds(flags.ids, 'Usage: arrange route [--ids a,b,c]') : undefined)) });
+      printJson({ success: true, ...(await routeArrowsStrict(typeof flags.ids === 'string' ? parseIds(flags.ids, 'Usage: arrange route [--ids a,b,c] [--trunk]') : undefined, flags.trunk === true)) });
       return;
     default:
-      throw new CliUsageError('Usage: arrange align|distribute|group|ungroup|lock|unlock|duplicate|move|order|route ...');
+      throw new CliUsageError('Usage: arrange align|distribute|group|ungroup|lock|unlock|duplicate|move|order|route|container ...');
   }
 }

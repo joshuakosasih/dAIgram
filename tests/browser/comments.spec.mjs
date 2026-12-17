@@ -37,6 +37,25 @@ test('right-click on empty canvas leaves a numbered pin, saved on the server', a
   expect(Math.abs(at.y - 500)).toBeLessThan(3);
 });
 
+test('deleting a comment does not renumber the others, and a long thread opens at its latest message', async ({ page, request }) => {
+  await openCanvas(page, request);
+  const make = async (text, x) => (await (await request.post('/api/comments', { data: { text, x, y: 300 } })).json()).comment;
+  const [a, b, c] = [await make('first', 200), await make('second', 400), await make('third', 600)];
+  for (let i = 0; i < 12; i++) await request.post(`/api/comments/${c.id}/messages`, { data: { text: `reply number ${i + 1}`, from: i % 2 ? 'user' : 'agent' } });
+  await request.delete(`/api/comments/${b.id}`);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(pin(page, 1)).toBeVisible();
+  await expect(pin(page, 3)).toBeVisible();
+  await expect(pin(page, 2)).toHaveCount(0);
+  await pin(page, 3).click();
+  const thread = page.locator('.comment-thread');
+  await expect(thread).toContainText('reply number 12');
+  await expect.poll(() => thread.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(4);
+  await request.delete(`/api/comments/${a.id}`);
+  await request.delete(`/api/comments/${c.id}`);
+});
+
 test('a comment on an element follows it when it moves', async ({ page, request }) => {
   await openCanvas(page, request, [target]);
   const before = await paintedBox(page, BLUE);

@@ -6,6 +6,7 @@ export interface CommentMessage {
 
 export interface CanvasComment {
   id: string
+  number?: number
   x: number
   y: number
   anchorElementId?: string

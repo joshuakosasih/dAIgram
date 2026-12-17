@@ -784,9 +784,12 @@ function validateCommentArray(value: unknown, label: string): CanvasComment[] {
     const anchored = 'anchorElementId' in comment;
     assertExactKeys(
       comment,
-      ['id', 'x', 'y', 'status', 'messages', 'createdAt', 'updatedAt', ...(anchored ? ['anchorElementId', 'dx', 'dy'] : [])],
+      ['id', 'x', 'y', 'status', 'messages', 'createdAt', 'updatedAt', ...(anchored ? ['anchorElementId', 'dx', 'dy'] : []), ...('number' in comment ? ['number'] : [])],
       'Canvas comment',
     );
+    if ('number' in comment && !(Number.isInteger(comment.number) && (comment.number as number) > 0)) {
+      throw new Error(`${label} has a comment whose number is not a positive integer`);
+    }
     assertFiniteNumber(comment.x, 'Canvas comment x');
     assertFiniteNumber(comment.y, 'Canvas comment y');
     if (anchored) {

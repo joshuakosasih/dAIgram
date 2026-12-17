@@ -95,6 +95,7 @@ function Bubble({ pin, bounds, avoid, obstacles, label, children }: {
 export function CommentLayer(props: Props): JSX.Element {
   const { comments, anchors, toScreen, openId, draft, panelOpen, showResolved } = props
   const layer = useRef<HTMLDivElement>(null)
+  const thread = useRef<HTMLDivElement>(null)
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
     const el = layer.current
@@ -107,7 +108,8 @@ export function CommentLayer(props: Props): JSX.Element {
   }, [])
 
   const numbered = [...comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-  const numbers = new Map(numbered.map((c, index) => [c.id, index + 1]))
+  // A comment keeps the number it was given; one from before numbers were kept is counted in order.
+  const numbers = new Map(numbered.map((c, index) => [c.id, c.number ?? index + 1]))
   const number = (id: string): number => numbers.get(id)!
   const screenOf = (c: CanvasComment): Point => toScreen(pinPoint(c, c.anchorElementId ? anchors.get(c.anchorElementId) : undefined))
   const commentedRect = (c: CanvasComment): Rect[] => {
@@ -119,6 +121,8 @@ export function CommentLayer(props: Props): JSX.Element {
   }
   const visible = numbered.filter((c) => c.status === 'open' || showResolved || c.id === openId)
   const open = comments.find((c) => c.id === openId)
+  // A reply just written is the last one in the thread: show it, not wherever the thread was scrolled to.
+  useEffect(() => { if (thread.current) thread.current.scrollTop = thread.current.scrollHeight }, [open?.id, open?.messages.length])
 
   return (
     <div className="comment-layer" ref={layer}>
@@ -157,7 +161,7 @@ export function CommentLayer(props: Props): JSX.Element {
           obstacles={commentedRect(open)}
           label={`Comment ${number(open.id)}`}
         >
-          <div className="comment-thread">
+          <div className="comment-thread" ref={thread}>
             {open.messages.map((m, i) => (
               <div key={i} className={`comment-message ${m.from}`}>
                 <span className="comment-author">{m.from === 'agent' ? 'Agent' : 'You'}</span>

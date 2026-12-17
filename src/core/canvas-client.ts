@@ -413,11 +413,11 @@ export async function orderElementsStrict(ids: string[], to: 'back' | 'front'): 
   return data.count ?? 0;
 }
 
-export async function routeArrowsStrict(ids?: string[]): Promise<{ routed: string[]; skipped: Array<{ id: string; reason: string }> }> {
+export async function routeArrowsStrict(ids?: string[], trunk?: boolean): Promise<{ routed: string[]; skipped: Array<{ id: string; reason: string }> }> {
   return requestJson('/api/elements/route', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(ids ? { ids } : {})
+    body: JSON.stringify({ ...(ids ? { ids } : {}), ...(trunk ? { trunk } : {}) })
   });
 }
 

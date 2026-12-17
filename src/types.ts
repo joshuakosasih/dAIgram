@@ -319,6 +319,8 @@ export interface CommentMessage {
 
 export interface CanvasComment {
   id: string;
+  // The number on its pin. Fixed when the comment is made, so deleting another comment does not renumber it.
+  number?: number;
   // Where the pin sits. With an anchor, the pin follows that element (its origin plus dx, dy)
   // and x, y are only the fallback once the element is gone.
   x: number;
