@@ -51,6 +51,14 @@ export interface ImportResult {
   count: number;
   fileCount: number;
   mode: 'replace' | 'merge';
+  /** The canvas (its uid) and frame a picture was exported from, when the file says so. */
+  origin?: { canvas: string; frame?: string };
+}
+
+function originOf(value: unknown): ImportResult['origin'] {
+  const found = (value ?? {}) as { canvas?: unknown; frame?: unknown };
+  if (typeof found.canvas !== 'string' || found.canvas.length === 0 || found.canvas.length > 64) return undefined;
+  return { canvas: found.canvas, ...(typeof found.frame === 'string' && found.frame.length > 0 && found.frame.length <= 80 ? { frame: found.frame } : {}) };
 }
 
 // Import elements from .excalidraw JSON, Obsidian .excalidraw.md, an embedded
@@ -121,5 +129,6 @@ export async function importScene(options: {
     } catch { /* best effort */ }
   }
 
-  return { count: elementsToCreate.length, fileCount: importedFileCount, mode: options.mode };
+  const origin = originOf(sceneData.daigram);
+  return { count: elementsToCreate.length, fileCount: importedFileCount, mode: options.mode, ...(origin ? { origin } : {}) };
 }

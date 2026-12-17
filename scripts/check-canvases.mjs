@@ -2,7 +2,7 @@
 // Several canvases in one server: addressing, isolation, persistence, management and the WebSocket.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,6 +129,9 @@ await check('the main canvas keeps the data directory and the others sit under c
 
 await check('canvases survive a restart, each with its own scene, name and comments', async () => {
   await server.call('/api/canvases/flink-notes', 'PUT', { name: 'Flink' });
+  const before = Object.fromEntries((await server.call('/api/canvases')).body.canvases.map(c => [c.id, c.uid]));
+  assert.ok(Object.values(before).every(uid => /^[0-9a-f-]{36}$/.test(uid)), 'every canvas has an id of its own');
+  assert.equal(new Set(Object.values(before)).size, Object.keys(before).length, 'and they differ');
   await server.stop();
   server = await start({ DAIGRAM_DATA_DIR: dataDir });
   assert.deepEqual(await ids(server), ['on-main']);
@@ -136,11 +139,37 @@ await check('canvases survive a restart, each with its own scene, name and comme
   assert.equal((await server.call('/c/flink-notes/api/comments')).body.comments.length, 1);
   const names = (await server.call('/api/canvases')).body.canvases.map(c => c.name);
   assert.ok(names.includes('Flink') && names.includes('Main'));
+  const after = Object.fromEntries((await server.call('/api/canvases')).body.canvases.map(c => [c.id, c.uid]));
+  assert.deepEqual(after, before, 'the ids stay the same across a restart, the main canvas included');
+});
+
+await check('a canvas from before ids gets one and keeps its name, and a canvas.json that cannot be read is left alone', async () => {
+  const folder = join(dataDir, 'canvases', 'flink-notes');
+  const { name, createdAt } = JSON.parse(readFileSync(join(folder, 'canvas.json'), 'utf8'));
+  writeFileSync(join(folder, 'canvas.json'), JSON.stringify({ name, createdAt }));
+  await server.stop();
+  server = await start({ DAIGRAM_DATA_DIR: dataDir });
+  const listed = (await server.call('/api/canvases')).body.canvases.find(c => c.id === 'flink-notes');
+  assert.match(listed.uid, /^[0-9a-f-]{36}$/);
+  assert.equal(listed.name, name);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(folder, 'canvas.json'), 'utf8'))).sort(), ['createdAt', 'name', 'uid'], 'kept for next time');
+  assert.equal(JSON.parse(readFileSync(join(folder, 'canvas.json'), 'utf8')).uid, listed.uid);
+
+  await server.stop();
+  writeFileSync(join(folder, 'canvas.json'), '{ not json');
+  server = await start({ DAIGRAM_DATA_DIR: dataDir });
+  assert.equal((await server.call('/api/canvases')).status, 200);
+  assert.equal((await server.call('/c/flink-notes/api/elements')).status, 200);
+  assert.equal(readFileSync(join(folder, 'canvas.json'), 'utf8'), '{ not json', 'not overwritten');
+  await server.stop();
+  writeFileSync(join(folder, 'canvas.json'), JSON.stringify({ name, createdAt }));
+  server = await start({ DAIGRAM_DATA_DIR: dataDir });
 });
 
 await check('duplicating copies the scene and the comments, and the copy is independent', async () => {
   const copy = (await server.call('/api/canvases/flink-notes/duplicate', 'POST', { name: 'Flink copy' })).body.canvas;
   assert.equal(copy.id, 'flink-copy');
+  assert.notEqual(copy.uid, (await server.call('/api/canvases')).body.canvases.find(c => c.id === 'flink-notes').uid, 'a copy is a canvas of its own');
   assert.deepEqual(await ids(server, '/c/flink-copy'), ['on-other']);
   await server.call('/c/flink-copy/api/elements', 'POST', rect('only-copy'));
   assert.deepEqual(await ids(server, '/c/flink-notes'), ['on-other']);
