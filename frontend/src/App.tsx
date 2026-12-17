@@ -1655,7 +1655,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             initialData={{
               elements: [],
               appState: {
-                theme
+                theme,
+                // A picture that carries its scene can be opened again; the export dialog still lets the user turn it off.
+                exportEmbedScene: true
               }
             }}
           >

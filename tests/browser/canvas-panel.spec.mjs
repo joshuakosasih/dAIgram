@@ -150,6 +150,7 @@ test('File menu: Export image opens the export dialog, Open file replaces the ca
   await file.click();
   await page.getByRole('menuitem', { name: 'Export image…' }).click();
   await expect(page.locator('.ImageExportModal')).toBeVisible();
+  await expect(page.locator('.ImageExportModal').getByRole('checkbox', { name: 'Embed scene' })).toBeChecked();
   await page.locator('.Modal__background').click({ position: { x: 5, y: 5 } });
   await expect(page.locator('.ImageExportModal')).toBeHidden();
 
