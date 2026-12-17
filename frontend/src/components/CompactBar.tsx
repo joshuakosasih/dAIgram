@@ -12,7 +12,6 @@ interface Props {
   syncing: boolean
   canSync: boolean
   fileItems: MenuItem[]
-  fileLinks: NavLink[]
   navLinks: NavLink[]
   onPanel: () => void
   onLock: () => void
@@ -49,7 +48,6 @@ export function CompactBar(props: Props): JSX.Element {
             {props.fileItems.map((item) => (
               <button key={item.label} role="menuitem" disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.label}</button>
             ))}
-            {props.fileLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
             {props.navLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
           </div>
         </>

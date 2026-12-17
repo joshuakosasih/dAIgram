@@ -1427,10 +1427,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           commentsOpen={commentsPanelOpen}
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
-          canSync={syncStatus !== 'syncing' && !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'}
+          canSync={syncStatus !== 'syncing' && sceneReady}
           fileItems={fileItems}
-          fileLinks={fileLinks}
-          navLinks={headerLinks}
+          navLinks={navLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
           onComments={toggleComments}
