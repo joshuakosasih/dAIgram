@@ -60,6 +60,18 @@ await check('a comment on empty canvas needs coordinates and has no anchor', asy
   assert.equal('anchorElementId' in body.comment, false);
 });
 
+await check('a comment keeps its number when another is deleted, and a new one never reuses a number in use', async () => {
+  const make = async (text) => (await call('/api/comments', 'POST', { text, x: 1, y: 1 })).body.comment;
+  const [a, b, c] = [await make('a'), await make('b'), await make('c')];
+  assert.deepEqual([b.number - a.number, c.number - b.number], [1, 1]);
+  await call(`/api/comments/${b.id}`, 'DELETE');
+  const d = await make('d');
+  assert.equal(d.number, c.number + 1);
+  const listed = (await call('/api/comments')).body.comments;
+  assert.equal(listed.find(x => x.id === c.id).number, c.number, 'not renumbered');
+  for (const x of [a, c, d]) await call(`/api/comments/${x.id}`, 'DELETE');
+});
+
 await check('create validates its input', async () => {
   for (const bad of [{}, { text: '  ', x: 1, y: 1 }, { text: 5, x: 1, y: 1 }, { text: 'x'.repeat(2001), x: 1, y: 1 }, { text: 'a', x: 1e8, y: 1 }, { text: 'a', x: 1e308, y: -1e308 }, { text: 'a', anchorElementId: null },
     { text: 'a', x: 'one', y: 1 }, { text: 'a', x: 1, y: 1, from: 'bot' }, { text: 'a', anchorElementId: 'missing' }, { text: 'a', x: null, y: 1 }]) {

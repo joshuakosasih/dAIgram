@@ -325,46 +325,86 @@ const absolutePath = (arrow: ServerElement): Point[] => ((arrow.points ?? []) as
 // side, in the order its path comes from so none cross; a round shape and a side too short for the arrows are left as they are.
 const END_GAP = 14;
 const END_MARGIN = 10;
+const END_NEAR = 12;
 
-interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; from: number; first: boolean }
+interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; from: number; toward: number; first: boolean }
 
 function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
   const groups = new Map<string, End[]>();
   // One path per arrow, replaced as its ends are placed: an arrow can end in two fans.
   const paths = new Map(arrows.map(arrow => [arrow, absolutePath(arrow)]));
   for (const [arrow, path] of paths) {
-    if (path.length < 3) continue;
+    if (path.length < 2) continue;
     const ends = arrowEnds(arrow);
     for (const first of [true, false]) {
       const shape = shapes.get((first ? ends[0] : ends[1]) ?? '');
-      const [at, next, further] = first ? [path[0]!, path[1]!, path[2]!] : [path.at(-1)!, path.at(-2)!, path.at(-3)!];
+      // A straight arrow has no bend to say where it comes from: it holds the place it has.
+      const [at, next, further] = first ? [path[0]!, path[1]!, path[2] ?? path[0]!] : [path.at(-1)!, path.at(-2)!, path.at(-3) ?? path.at(-1)!];
       if (!shape || shape.type === 'diamond' || shape.type === 'ellipse' || (at[0] !== next[0] && at[1] !== next[1])) continue;
       const vertical = at[0] === next[0];
       const [across, along] = vertical ? [at[0], at[1]] : [at[1], at[0]];
-      const key = `${shape.id}|${vertical}|${Math.round(along)}|${Math.round(across)}`;
+      const key = `${shape.id}|${vertical}|${Math.round(along)}`;
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push({ arrow, shape, vertical, across, from: vertical ? further[0] : further[1], first });
+      // Where the arrow is going, across the side: the end that goes furthest one way takes the place furthest that way.
+      const other = shapes.get((first ? ends[1] : ends[0]) ?? '');
+      const toward = other ? (vertical ? other.x + (other.width ?? 0) / 2 : other.y + (other.height ?? 0) / 2) : vertical ? further[0] : further[1];
+      groups.get(key)!.push({ arrow, shape, vertical, across, from: vertical ? further[0] : further[1], toward, first });
     }
   }
-  for (const fan of groups.values()) {
+  // Ends on one side of a shape that lie within a few px of each other are one fan, though the router put them at slightly
+  // different places: left apart, a straight arrow and a bent one that meet there would cross.
+  const fans: End[][] = [];
+  for (const group of groups.values()) {
+    let fan: End[] = [];
+    for (const end of group.sort((a, b) => a.across - b.across)) {
+      if (fan.length && end.across - fan.at(-1)!.across > END_NEAR) { fans.push(fan); fan = []; }
+      fan.push(end);
+    }
+    fans.push(fan);
+  }
+  for (const fan of fans) {
     if (fan.length < 2) continue;
-    const { shape, vertical, across } = fan[0]!;
+    const { shape, vertical } = fan[0]!;
+    const across = fan.reduce((sum, end) => sum + end.across, 0) / fan.length;
     const [lo, hi] = vertical ? [shape.x, shape.x + (shape.width ?? 0)] : [shape.y, shape.y + (shape.height ?? 0)];
     const gap = Math.min(END_GAP, (hi - lo - 2 * END_MARGIN) / (fan.length - 1));
     if (gap < SPREAD_MIN_RUN) continue;
-    fan.sort((a, b) => a.from - b.from).forEach((end, i) => {
+    // A straight arrow moves as a whole, so it can only move as far as the shape at its other end reaches.
+    const reach = (end: End, target: number): boolean => {
+      if (paths.get(end.arrow)!.length !== 2) return true;
+      const far = shapes.get((end.first ? arrowEnds(end.arrow)[1] : arrowEnds(end.arrow)[0]) ?? '');
+      if (!far) return false;
+      const [farLo, farHi] = vertical ? [far.x, far.x + (far.width ?? 0)] : [far.y, far.y + (far.height ?? 0)];
+      return target >= farLo + 4 && target <= farHi - 4;
+    };
+    const clamp = (target: number): number => Math.max(lo + END_MARGIN, Math.min(hi - END_MARGIN, target));
+    const sorted = fan.sort((a, b) => a.from - b.from || a.toward - b.toward);
+    const targets = new Map<End, number>(sorted.map((end, i) => [end, clamp(across + (i - (fan.length - 1) / 2) * gap)]));
+    const stuck = sorted.filter(end => !reach(end, targets.get(end)!));
+    if (stuck.length) {
+      // What cannot move stays; the others take the places on the side they come from, nearest the stuck one first.
+      const fixed = stuck[0]!.across;
+      stuck.forEach(end => targets.set(end, end.across));
+      const [before, after] = [sorted.filter(end => !stuck.includes(end) && end.from < fixed).reverse(), sorted.filter(end => !stuck.includes(end) && end.from >= fixed)];
+      // Close to the edge of the side if need be: a place nearer the stuck arrow than the margin still beats crossing it.
+      const close = (target: number): number => Math.max(lo + 4, Math.min(hi - 4, target));
+      before.forEach((end, j) => targets.set(end, close(fixed - (j + 1) * gap)));
+      after.forEach((end, j) => targets.set(end, close(fixed + (j + 1) * gap)));
+    }
+    sorted.forEach(end => {
       const path = paths.get(end.arrow)!;
       const moved = path.map((point): Point => [...point]);
       const [k0, k1] = end.first ? [0, 1] : [moved.length - 1, moved.length - 2];
-      const target = Math.max(lo + END_MARGIN, Math.min(hi - END_MARGIN, across + (i - (fan.length - 1) / 2) * gap));
-      for (const k of [k0, k1]) moved[k]![vertical ? 0 : 1] = target;
+      for (const k of [k0, k1]) moved[k]![vertical ? 0 : 1] = targets.get(end)!;
       if (keepsShape(path, moved)) { setPath(end.arrow, moved); paths.set(end.arrow, moved); }
     });
   }
 }
 
 /** Moves apart the arrows that lie on one another, for arrows routed in the same call: the ends that meet a side at one point, and the middle runs. */
-export function spreadParallel(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
+export function spreadParallel(routed: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
+  // A trunk is arrows that leave a shape together and branch off later: they are meant to lie on one another.
+  const arrows = routed.filter(arrow => !arrow.customData?.trunk);
   spreadEnds(arrows, shapes);
   const paths = arrows.map(arrow => absolutePath(arrow));
   const runs: Run[] = [];

@@ -38,6 +38,8 @@ import { withCanvas } from './core/canvas-client.js';
 import { importScene } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
+import { bindingsOf, followEnds, reconcileBindings } from './core/binding-integrity.js';
+import { arrowEnds } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
@@ -590,8 +592,25 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
     // element update and every in-place arrow reroute in one durable mutation.
     const geometryChanged = ['x', 'y', 'width', 'height']
       .some(key => Object.prototype.hasOwnProperty.call(body, key));
+    const retargeted = updatedElement.type === 'arrow' || updatedElement.type === 'line';
+    if (retargeted) followEnds(updatedElement, body);
+    const reconciled: ServerElement[] = [];
     const reroutedArrows = commitCanvasMutation(canvas, () => {
       canvas.elements.set(id, updatedElement);
+      // An arrow moved to another shape is in that shape's boundElements, and out of the old one's, in this same update.
+      // resolveArrowBindings reads `start` and `end`, which an arrow the browser saved does not have, only bindings.
+      if (retargeted && ['elbowed', 'start', 'end'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
+        const [startId, endId] = arrowEnds(updatedElement);
+        if (startId) (updatedElement as any).start ??= { id: startId };
+        if (endId) (updatedElement as any).end ??= { id: endId };
+        resolveArrowBindings(canvas, [updatedElement]);
+      }
+      if (retargeted) {
+        for (const e of reconcileBindings(canvas.elements, new Set([id, ...bindingsOf(existingElement), ...bindingsOf(updatedElement)])).filter(e => e.id !== id)) {
+          Object.assign(e, { updatedAt: updatedElement.updatedAt, version: (e.version || 0) + 1 });
+          reconciled.push(e);
+        }
+      }
       return geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
         ? rerouteBoundArrows(canvas, id)
         : [];
@@ -603,7 +622,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       element: updatedElement
     };
     broadcast(canvas, message);
-    for (const arrow of reroutedArrows) {
+    for (const arrow of [...reroutedArrows, ...reconciled]) {
       broadcast(canvas, { type: 'element_updated', element: arrow } as ElementUpdatedMessage);
     }
 
@@ -1024,6 +1043,7 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
 app.post('/api/elements/route', (req: Request, res: Response) => {
   const canvas = req.canvas;
   const ids: string[] | undefined = req.body?.ids;
+  const trunk = req.body?.trunk === true;
   if (ids !== undefined && (!Array.isArray(ids) || !ids.every(id => typeof id === 'string'))) {
     return res.status(400).json({ success: false, error: 'ids must be a list of element ids' });
   }
@@ -1046,7 +1066,8 @@ app.post('/api/elements/route', (req: Request, res: Response) => {
       else if (!start || !end) skipped.push({ id: arrow.id, reason: 'it does not start and end on shapes' });
       else if (!routeArrowAround(arrow, start, end, canvas.elements.values())) skipped.push({ id: arrow.id, reason: 'no route found; left as it was' });
       else {
-        Object.assign(arrow, { elbowed: true, updatedAt: new Date().toISOString(), version: (arrow.version || 0) + 1 });
+        const { trunk: _was, ...customData } = (arrow.customData ?? {}) as Record<string, unknown>;
+        Object.assign(arrow, { elbowed: true, customData: trunk ? { ...customData, trunk: true } : customData, updatedAt: new Date().toISOString(), version: (arrow.version || 0) + 1 });
         routed.push(arrow);
       }
     }

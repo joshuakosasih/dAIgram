@@ -1,6 +1,7 @@
 import type { ServerElement } from '../types.js';
+import { bindingProblems } from './binding-integrity.js';
 
-export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'label-crossed' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow' | 'detached-arrow';
+export type IssueKind = 'text-overflow' | 'overlap' | 'arrow-crosses-shape' | 'label-crossed' | 'cramped' | 'oversized' | 'outside-frame' | 'unattached-arrow' | 'detached-arrow' | 'buried-arrow-end' | 'broken-binding' | 'crossing-arrows';
 
 export interface LayoutIssue {
   kind: IssueKind;
@@ -18,7 +19,7 @@ export interface LayoutReport {
 
 const MAX_ISSUES = 25;
 // The worst first: a label that does not fit or a shape under another is wrong, a tight gap is only untidy.
-const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'label-crossed', 'outside-frame', 'unattached-arrow', 'detached-arrow', 'oversized', 'cramped'];
+const SEVERITY: IssueKind[] = ['text-overflow', 'overlap', 'arrow-crosses-shape', 'label-crossed', 'outside-frame', 'broken-binding', 'unattached-arrow', 'detached-arrow', 'buried-arrow-end', 'crossing-arrows', 'oversized', 'cramped'];
 
 const SHAPES = new Set(['rectangle', 'diamond', 'ellipse', 'image', 'embeddable', 'iframe']);
 const FRAMES = new Set(['frame', 'magicframe']);
@@ -26,6 +27,8 @@ const FRAMES = new Set(['frame', 'magicframe']);
 const MIN_GAP = 16;
 // An arrow's end this far from the shape it is joined to has been left behind (an arrow stops a few px short at most).
 const DETACHED = 24;
+// An end this far inside the shape it is joined to is not at its edge: the arrow has been turned into one that aims at the middle.
+const BURIED = 10;
 // A measured label holding less than this share of the area its characters take is one the text has outgrown (narrow glyphs, a
 // string of i and l, measure about 0.4 of it; a label of 34 characters kept at the size of a short one, 0.2).
 const STALE_SHARE = 0.3;
@@ -59,6 +62,12 @@ type Joined = ServerElement & { start?: { id: string }; end?: { id: string }; st
 export const arrowEnds = (arrow: ServerElement): [string | undefined, string | undefined] => {
   const a = arrow as Joined;
   return [a.start?.id ?? a.startBinding?.elementId, a.end?.id ?? a.endBinding?.elementId];
+};
+
+// Two segments cross when each has the other's ends on its two sides. Ends that touch, or runs that lie along one another, do not count.
+const cross = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {
+  const side = (p: Pt, q: Pt, r: Pt): number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 };
 
 const label = (e: ServerElement): string => (e.type === 'text' ? `text "${String(e.text ?? '').slice(0, 24)}"` : `${e.type} ${e.id}`);
@@ -229,11 +238,39 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       const b = boxOf(shape);
       const away = Math.hypot(Math.max(b.x - point[0], point[0] - (b.x + b.w), 0), Math.max(b.y - point[1], point[1] - (b.y + b.h), 0));
       if (away > DETACHED) add('detached-arrow', [arrow.id, shape.id], `arrow ${arrow.id} is joined to ${label(shape)} but ends ${Math.round(away)} px from it: re-route it with route_arrows`);
+      const deep = Math.min(point[0] - b.x, b.x + b.w - point[0], point[1] - b.y, b.y + b.h - point[1]);
+      // A table's card has its edge hidden, and the outline of a diamond or an ellipse lies inside its box: only a rectangle is held to this.
+      if (deep > BURIED && shape.type === 'rectangle' && shape.customData?.intent?.kind !== 'table') add('buried-arrow-end', [arrow.id, shape.id], `arrow ${arrow.id} ends ${Math.round(deep)} px inside ${label(shape)}, not at its edge: re-route it with route_arrows`);
     }
     if (!start && !end && arrow.type === 'arrow') {
       const touches = (p: Pt): boolean => shapes.some(s => { const b = boxOf(s); return p[0] >= b.x - TOUCH && p[0] <= b.x + b.w + TOUCH && p[1] >= b.y - TOUCH && p[1] <= b.y + b.h + TOUCH; });
       if (!touches(path[0]!) && !touches(path.at(-1)!)) add('unattached-arrow', [arrow.id], `arrow ${arrow.id} is joined to nothing: give it startElementId and endElementId`);
     }
+  }
+
+  // Arrows that leave or reach one shape and cross each other: swapping where they meet it untangles them. A trunk (arrows left
+  // lying together on purpose) only touches and runs along, so it is not reported.
+  for (let i = 0; i < arrows.length; i++) {
+    for (let j = i + 1; j < arrows.length; j++) {
+      const [a, b] = [arrows[i]!, arrows[j]!];
+      const [ea, eb] = [arrowEnds(a), arrowEnds(b)];
+      const shared = ea.find(id => id && eb.includes(id));
+      if (!shared) continue;
+      const [pa, pb] = [paths.get(a.id)!, paths.get(b.id)!];
+      if (pa.slice(1).some((p, k) => pb.slice(1).some((q, m) => cross(pa[k]!, p, pb[m]!, q)))) {
+        add('crossing-arrows', [a.id, b.id], `arrows ${a.id} and ${b.id} both join ${shared} and cross: route_arrows spreads where they meet it in the order that avoids it, or, if they are meant to share a stretch, route them with trunk`);
+      }
+    }
+  }
+
+  for (const problem of bindingProblems(elements)) {
+    const [arrow, shape] = [problem.arrow, problem.shape];
+    const text = problem.kind === 'stale-binding'
+      ? `arrow ${arrow} is bound to ${shape}, which is not on the canvas`
+      : problem.kind === 'missing-back-reference'
+        ? `arrow ${arrow} is bound to ${shape}, but ${shape} does not list it, so it will not follow ${shape} when that moves`
+        : `${shape} lists arrow ${arrow}, which is not bound to it (or is gone), so moving ${shape} may pull on nothing`;
+    add('broken-binding', [arrow, shape], `${text}: update_element on the arrow repairs both records`);
   }
 
   // 4. Neighbours too close, and anything outside the frame it belongs to.

@@ -1,4 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import { COLOR_NAMES } from './diagram-layout.js';
+import type { ColorName } from './diagram-layout.js';
 import { z } from 'zod';
 import { MermaidConfigSchema } from './mermaid-config.js';
 import fs from 'fs';
@@ -45,6 +47,7 @@ import { compactElement, pageOf } from './compact.js';
 import { checkLayout } from './layout-check.js';
 import { diffAgainstCanvas, drawDiagram, extractFromCanvas, importMermaid } from './diagram-ops.js';
 import { updateDiagram } from './diagram-update-ops.js';
+import { createContainer } from './container-ops.js';
 import { addFrameAround, cloneElements, fitToText, sceneSummary, deleteElements, moveElements, moveElementsToFrame, reorderElements } from './bulk-ops.js';
 import { addFrame, assertOnFrame, describeFrameScene, frameScope, growFrame, intoFrame, listFrameSummaries, reorderFrame } from './frame-ops.js';
 import { describeComments, resolveComments } from './comment-ops.js';
@@ -642,8 +645,12 @@ export async function callExcalidrawTool(
       case 'diff_diagram':
         return json(await diffAgainstCanvas(args));
       case 'route_arrows': {
-        const { ids } = z.object({ ids: z.array(z.string()).min(1).optional() }).parse(args ?? {});
-        return json({ success: true, ...(await routeArrowsStrict(ids)) });
+        const { ids, trunk } = z.object({ ids: z.array(z.string()).min(1).optional(), trunk: z.boolean().optional() }).parse(args ?? {});
+        return json({ success: true, ...(await routeArrowsStrict(ids, trunk)) });
+      }
+      case 'create_container': {
+        const { ids, title, padding, color } = z.object({ ids: z.array(z.string()).min(1), title: z.string().min(1).max(60), padding: z.number().min(0).max(400).optional(), color: z.enum(COLOR_NAMES as [ColorName, ...ColorName[]]).optional() }).parse(args);
+        return json({ success: true, ...(await createContainer(ids, title, { padding, color })) });
       }
       case 'reorder_elements': {
         const { ids, to } = z.object({ ids: z.array(z.string()).min(1), to: z.enum(['back', 'front']) }).parse(args);

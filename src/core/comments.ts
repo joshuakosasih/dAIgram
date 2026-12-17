@@ -86,8 +86,12 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
       const x = coordinate(body.x === undefined && anchor ? anchor.x + (anchor.width ?? 0) : body.x, 'x');
       const y = coordinate(body.y === undefined && anchor ? anchor.y : body.y, 'y');
 
+      // Comments from before numbers were kept are numbered first, in the order they were made.
+      const existing = [...canvas.comments.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      let last = Math.max(0, ...existing.map(c => c.number ?? 0));
       const comment: CanvasComment = {
         id: generateId(),
+        number: 0,
         x,
         y,
         ...(anchor ? { anchorElementId: anchor.id, dx: x - anchor.x, dy: y - anchor.y } : {}),
@@ -96,7 +100,13 @@ export function createCommentRouter(broadcast: (canvas: Canvas, message: WebSock
         createdAt: message.at,
         updatedAt: message.at,
       };
-      commitCanvasMutation(canvas, () => canvas.comments.set(comment.id, comment));
+      const unnumbered = existing.filter(old => old.number === undefined);
+      commitCanvasMutation(canvas, () => {
+        for (const old of unnumbered) old.number = ++last;
+        comment.number = last + 1;
+        canvas.comments.set(comment.id, comment);
+      });
+      for (const old of unnumbered) broadcast(canvas, { type: 'comment_updated', comment: old });
       broadcast(canvas, { type: 'comment_updated', comment });
       return { comment };
     });
