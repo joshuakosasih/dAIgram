@@ -57,8 +57,38 @@ for (const [name, parts] of [['Table', ['header', 'row']], ['Participant', ['lif
     const intents = placed.map(e => e.customData?.intent?.part).filter(Boolean);
     for (const part of parts) expect(intents).toContain(part);
     expect(new Set(placed.filter(e => e.type !== 'text').flatMap(e => e.groupIds ?? [])).size, 'one group, picked up as one').toBe(1);
+    if (name === 'Participant') expect(placed.find(e => e.customData?.intent?.part === 'lifeline').strokeStyle, 'a dashed lifeline').toBe('dashed');
   });
 }
+
+test('a table from the Library takes + and − under it: each row is a rectangle of its own', async ({ page, request }) => {
+  await request.delete('/api/elements/clear');
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.locator('.sidebar-trigger').first().click();
+  await expect.poll(async () => (await stored(page)).length).toBe(6);
+  await page.locator('.library-unit').nth((await stored(page)).findIndex(item => item.name === 'Table')).click();
+  await page.mouse.click(500, 300);
+  const live = async () => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
+  const rows = async () => (await live()).filter(e => e.customData?.intent?.part === 'row');
+  const card = async () => (await live()).find(e => e.customData?.intent?.kind === 'table');
+  await expect.poll(async () => (await rows()).length).toBe(3);
+  expect((await rows()).every(e => e.strokeColor !== 'transparent' && e.type === 'rectangle'), 'a bordered rectangle for each row').toBe(true);
+  expect((await live()).filter(e => e.type === 'line'), 'no lines between rows').toHaveLength(0);
+  const height = (await card()).height;
+  await page.mouse.click(600, 496);
+
+  await page.getByRole('button', { name: 'Add a row' }).click();
+  await expect.poll(async () => (await rows()).length).toBe(4);
+  const added = (await rows()).at(-1);
+  expect(added.groupIds, 'in the table\'s group').toEqual((await card()).groupIds);
+  expect((await card()).height).toBeGreaterThan(height);
+
+  await page.getByRole('button', { name: 'Remove the last row' }).click();
+  await page.getByRole('button', { name: 'Remove the last row' }).click();
+  await expect.poll(async () => (await rows()).length).toBe(2);
+  expect((await card()).height).toBeLessThan(height);
+});
 
 test('a browser that had the first four shapes and deleted them gets only the new ones', async ({ page }) => {
   await page.goto('/');

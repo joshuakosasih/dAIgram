@@ -136,7 +136,8 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     const title = kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
     const body = kind === 'json' ? jsonLines(node.json) : (node.rows ?? []).map(row => rowLine(kind, row, node.rows ?? []));
     const bodyW = widest(body) * SMALL * MONO_EM;
-    // A table is one component, a group: its outline, a coloured title bar and a row for each column, so an arrow can join a column.
+    // A table is one component, a group: a coloured title bar and a bordered rectangle for each column, so an arrow can join a column.
+    // The first shape, with the table's id, is an invisible frame around them: it is where an arrow to the whole table lands.
     // A label is wrapped to its shape's width less a margin, so rows are wider than their text.
     const width = Math.max(180, Math.ceil(Math.max(bodyW, widest(linesOf(title)) * FONT * CHAR_EM) + (kind === 'table' ? 56 : 32)));
     const header = Math.ceil(linesOf(title).length * FONT * LINE_EM + 20);
@@ -147,11 +148,10 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
       return {
         width, height,
         build: (x, y) => [
-          { id, type: 'rectangle', x, y, width, height, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, groupIds: lane, ...intent({ id: node.id, kind }) },
-          { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'header' }) },
+          { id, type: 'rectangle', x, y, width, height, strokeColor: 'transparent', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, kind }) },
+          { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, roundness: null, groupIds: lane, ...intent({ id: node.id, part: 'header' }) },
           // Padded to one length, so the left-aligned rows start at the same place.
-          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, label: { text: line + NBSP.repeat(longest - line.length), textAlign: 'left' as const, strokeColor: '#1e1e1e' }, fontSize: SMALL, fontFamily: MONO, strokeColor: 'transparent', backgroundColor: 'transparent', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) })),
-          ...body.slice(1).map((_, i) => ({ id: `${id}:rule-${i + 1}`, type: 'line', x, y: y + header + (i + 1) * ROW_H, width, height: 0, points: [[0, 0], [width, 0]], strokeColor: '#ced4da', roughness: 0, groupIds: lane, ...intent({ id: node.id, part: 'rule' }) }))
+          ...body.map((line, i) => ({ id: rowId(id, i), type: 'rectangle', x, y: y + header + i * ROW_H, width, height: ROW_H, label: { text: line + NBSP.repeat(longest - line.length), textAlign: 'left' as const, strokeColor: '#1e1e1e' }, fontSize: SMALL, fontFamily: MONO, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, roundness: null, groupIds: lane, ...intent({ id: node.id, part: 'row', column: node.rows![i]!.name }) }))
         ]
       };
     }
