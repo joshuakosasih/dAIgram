@@ -24,6 +24,9 @@ import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
 import { FrameTabs } from './components/FrameTabs'
+import { TableControls } from './components/TableControls'
+import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
+import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
 import { activeFrameId, frameFromHash, hashForFrame, listFrames, nextFrameRect, ownsHash, uniqueFrameName } from './utils/frames'
@@ -1655,7 +1658,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             initialData={{
               elements: [],
               appState: {
-                theme
+                theme,
+                // A picture that carries its scene can be opened again; the export dialog still lets the user turn it off.
+                exportEmbedScene: true
               }
             }}
           >
@@ -1668,6 +1673,20 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           return (
             <div className="frame-dim-layer">
               <div className="frame-dim" style={{ left: at.x, top: at.y - 30, width: frame.width * zoom, height: frame.height * zoom + 30 }} />
+            </div>
+          )
+        })()}
+        {!locked && sceneLoadStatus === 'ready' && viewState && (() => {
+          const table = tableAt(sceneElements, viewState.selectedElementIds)
+          if (!table) return null
+          const at = sceneToLayer({ x: table.card.x + table.card.width / 2, y: table.card.y + table.card.height })
+          const change = (next: (elements: readonly ExcalidrawElement[], table: Table) => ExcalidrawElement[]): void => {
+            excalidrawAPI?.updateScene({ elements: next(sceneElements, table), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+            setViewTick((tick) => tick + 1)
+          }
+          return (
+            <div className="frame-dim-layer">
+              <TableControls x={at.x} y={at.y} canRemove={table.rows.length > 0} onAdd={() => change(withRowAdded)} onRemove={() => change(withLastRowRemoved)} />
             </div>
           )
         })()}

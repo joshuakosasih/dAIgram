@@ -92,7 +92,7 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
     const color = PALETTE[p.color ?? DEFAULT_COLOR.box];
     // The ports go under the lifeline, so its outline runs unbroken over them.
     elements.push(...portOf[i]!);
-    elements.push({ id: `${prefix}${p.id}:lifeline`, type: 'rectangle', x: centers[i]! - LIFELINE / 2, y: sized[i]!.height, width: LIFELINE, height: lifelineEnd - sized[i]!.height, strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
+    elements.push({ id: `${prefix}${p.id}:lifeline`, type: 'rectangle', x: centers[i]! - LIFELINE / 2, y: sized[i]!.height, width: LIFELINE, height: lifelineEnd - sized[i]!.height, strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', strokeStyle: 'dashed', roughness: 0, groupIds: group, ...intent({ id: p.id, part: 'lifeline' }) });
   });
 
   return { warnings, idPrefix: prefix, elements: [...elements, ...arrows], shapes, width: Math.ceil(centers.at(-1)! + sized.at(-1)!.width / 2), height: lifelineEnd };

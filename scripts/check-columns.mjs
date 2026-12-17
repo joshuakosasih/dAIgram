@@ -128,9 +128,9 @@ try {
     const all = await scene();
     const users = all.filter(e => e.customData?.intent?.id === 'users');
     assert.equal(users.filter(e => e.customData.intent.part === 'row').length, 3, 'a row for each column');
-    assert.equal(users.filter(e => e.customData.intent.part === 'rule').length, 2, 'a rule between rows');
+    assert.equal(users.filter(e => e.type === 'line').length, 0, 'no rule lines: each row has its own border');
     assert.equal(new Set(users.map(e => e.groupIds?.[0])).size, 1, 'one group');
-    assert.ok(users.find(e => e.customData.intent.part === 'row').strokeColor === 'transparent', 'no box around a row');
+    assert.ok(users.filter(e => e.customData.intent.part === 'row').every(e => e.strokeColor !== 'transparent'), 'each row is a bordered rectangle');
     assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'users').body.length, 3);
   });
 
