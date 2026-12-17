@@ -13,6 +13,7 @@ import {
 import { cloneElements, moveElements, reorderElements } from '../../core/bulk-ops.js';
 import { routeArrowsStrict } from '../../core/canvas-client.js';
 import { createContainer } from '../../core/container-ops.js';
+import { COLOR_NAMES } from '../../core/diagram-layout.js';
 import type { ColorName } from '../../core/diagram-layout.js';
 
 const ALIGNMENTS = new Set(['left', 'center', 'right', 'top', 'middle', 'bottom']);
@@ -109,7 +110,7 @@ export async function arrange(argv: string[]): Promise<void> {
       const ids = parseIds(flags.ids, 'Usage: arrange container --ids a,b,c --title <text> [--padding <n>] [--color <name>]');
       if (typeof flags.title !== 'string' || !flags.title) throw new CliUsageError('arrange container requires --title');
       const color = typeof flags.color === 'string' ? flags.color : undefined;
-      if (color !== undefined && !['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'].includes(color)) throw new CliUsageError('--color must be blue, green, red, purple, orange, cyan or gray');
+      if (color !== undefined && !COLOR_NAMES.includes(color as ColorName)) throw new CliUsageError(`--color must be ${COLOR_NAMES.join(', ')}`);
       printJson({ success: true, ...(await createContainer(ids, flags.title, { padding: typeof flags.padding === 'string' ? Number(flags.padding) : undefined, color: color as ColorName | undefined })) });
       return;
     }

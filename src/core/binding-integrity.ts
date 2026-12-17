@@ -12,7 +12,8 @@ export type BindingProblem =
   | { kind: 'stale-back-reference'; arrow: string; shape: string };
 
 const isArrow = (e: ServerElement): boolean => e.type === 'arrow' || e.type === 'line';
-const bindingsOf = (arrow: Arrow): string[] => [arrow.startBinding?.elementId, arrow.endBinding?.elementId].filter((id): id is string => !!id);
+/** The ids of the shapes an arrow is bound to. */
+export const bindingsOf = (arrow: ServerElement): string[] => [(arrow as Arrow).startBinding?.elementId, (arrow as Arrow).endBinding?.elementId].filter((id): id is string => !!id);
 const listed = (shape: ServerElement): Bound[] => (Array.isArray(shape.boundElements) ? (shape.boundElements as Bound[]) : []);
 
 export function bindingProblems(all: readonly ServerElement[]): BindingProblem[] {
@@ -45,10 +46,7 @@ export function followEnds(arrow: ServerElement, update: Record<string, unknown>
   }
 }
 
-/** The ids an arrow is bound to: what to name in the `scope` of reconcileBindings when it changes. */
-export const boundIds = (arrow: ServerElement): string[] => bindingsOf(arrow as Arrow);
-
-/** Makes the two records agree, the arrow's binding being the one to trust: a binding to nothing is cleared, a shape lists exactly the arrows bound to it. Returns what changed. A `scope` limits the repair to those ids. */
+/** Makes the two records agree, the arrow's binding being the one to trust: a binding to nothing is cleared, a shape lists exactly the arrows bound to it. Returns what changed. A `scope` limits the repair to those ids; without one the whole canvas is repaired. */
 export function reconcileBindings(elements: Map<string, ServerElement>, scope?: ReadonlySet<string>): ServerElement[] {
   const changed = new Set<ServerElement>();
   const inScope = (id: string): boolean => !scope || scope.has(id);

@@ -65,6 +65,7 @@ export const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
   cyan: { stroke: '#0c8599', fill: '#99e9f2' },
   gray: { stroke: '#868e96', fill: '#e9ecef' }
 };
+export const COLOR_NAMES = Object.keys(PALETTE) as ColorName[];
 export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', queue: 'orange', cloud: 'gray', person: 'purple', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
 
 const FONT = 16;

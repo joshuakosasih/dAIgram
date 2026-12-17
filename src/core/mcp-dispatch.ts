@@ -1,4 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import { COLOR_NAMES } from './diagram-layout.js';
+import type { ColorName } from './diagram-layout.js';
 import { z } from 'zod';
 import { MermaidConfigSchema } from './mermaid-config.js';
 import fs from 'fs';
@@ -647,7 +649,7 @@ export async function callExcalidrawTool(
         return json({ success: true, ...(await routeArrowsStrict(ids, trunk)) });
       }
       case 'create_container': {
-        const { ids, title, padding, color } = z.object({ ids: z.array(z.string()).min(1), title: z.string().min(1).max(60), padding: z.number().min(0).max(400).optional(), color: z.enum(['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray']).optional() }).parse(args);
+        const { ids, title, padding, color } = z.object({ ids: z.array(z.string()).min(1), title: z.string().min(1).max(60), padding: z.number().min(0).max(400).optional(), color: z.enum(COLOR_NAMES as [ColorName, ...ColorName[]]).optional() }).parse(args);
         return json({ success: true, ...(await createContainer(ids, title, { padding, color })) });
       }
       case 'reorder_elements': {

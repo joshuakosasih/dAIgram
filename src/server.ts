@@ -38,7 +38,7 @@ import { withCanvas } from './core/canvas-client.js';
 import { importScene } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
-import { boundIds, followEnds, reconcileBindings } from './core/binding-integrity.js';
+import { bindingsOf, followEnds, reconcileBindings } from './core/binding-integrity.js';
 import { arrowEnds } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
@@ -598,15 +598,15 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
     const reroutedArrows = commitCanvasMutation(canvas, () => {
       canvas.elements.set(id, updatedElement);
       // An arrow moved to another shape is in that shape's boundElements, and out of the old one's, in this same update.
-      // Turning an arrow into an elbow one, or out of it, lays its path again between the shapes it is joined to, edge to edge.
-      if (retargeted && (Object.prototype.hasOwnProperty.call(body, 'elbowed') || Object.prototype.hasOwnProperty.call(body, 'start') || Object.prototype.hasOwnProperty.call(body, 'end'))) {
+      // resolveArrowBindings reads `start` and `end`, which an arrow the browser saved does not have, only bindings.
+      if (retargeted && ['elbowed', 'start', 'end'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
         const [startId, endId] = arrowEnds(updatedElement);
         if (startId) (updatedElement as any).start ??= { id: startId };
         if (endId) (updatedElement as any).end ??= { id: endId };
         resolveArrowBindings(canvas, [updatedElement]);
       }
       if (retargeted) {
-        for (const e of reconcileBindings(canvas.elements, new Set([id, ...boundIds(existingElement), ...boundIds(updatedElement)])).filter(e => e.id !== id)) {
+        for (const e of reconcileBindings(canvas.elements, new Set([id, ...bindingsOf(existingElement), ...bindingsOf(updatedElement)])).filter(e => e.id !== id)) {
           Object.assign(e, { updatedAt: updatedElement.updatedAt, version: (e.version || 0) + 1 });
           reconciled.push(e);
         }

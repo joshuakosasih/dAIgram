@@ -263,7 +263,6 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     }
   }
 
-  // The two records of a join (the arrow's and the shape's) must agree, or the editor lets the arrow go when a shape is moved.
   for (const problem of bindingProblems(elements)) {
     const [arrow, shape] = [problem.arrow, problem.shape];
     const text = problem.kind === 'stale-binding'

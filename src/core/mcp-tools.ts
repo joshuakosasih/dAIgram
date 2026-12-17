@@ -1,4 +1,5 @@
 import type { Tool } from '@modelcontextprotocol/server';
+import { COLOR_NAMES } from './diagram-layout.js';
 import { EXCALIDRAW_ELEMENT_TYPES } from '../types.js';
 import { CARDINALITIES } from './diagram-layout.js';
 
@@ -351,7 +352,7 @@ export const tools: Tool[] = [
         ids: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The shapes to put inside' },
         title: { type: 'string', description: 'The title, at the top left of the zone' },
         padding: { type: 'number', description: 'Room between the shapes and the edge of the zone (default 24)' },
-        color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'], description: 'The zone colour (default gray)' }
+        color: { type: 'string', enum: COLOR_NAMES, description: 'The zone colour (default gray)' }
       },
       required: ['ids', 'title']
     }
