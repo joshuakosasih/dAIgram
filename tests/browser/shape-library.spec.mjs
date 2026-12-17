@@ -90,6 +90,30 @@ test('a table from the Library takes + and − under it: each row is a rectangle
   expect((await card()).height).toBeLessThan(height);
 });
 
+test('+ grows only the table that is selected, also when two tables have the same node ids', async ({ page, request }) => {
+  await request.delete('/api/elements/clear');
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  const place = async () => {
+    await page.locator('.sidebar-trigger').first().click();
+    await expect.poll(async () => (await stored(page)).length).toBe(6);
+    await page.locator('.library-unit').nth((await stored(page)).findIndex(item => item.name === 'Table')).click();
+    await page.mouse.click(500, 300);
+  };
+  const cards = async () => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted && e.customData?.intent?.kind === 'table');
+  await place();
+  await expect.poll(async () => (await cards()).length).toBe(1);
+  await page.mouse.click(600, 496);
+  for (let i = 0; i < 30; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.mouse.click(1100, 700);
+  await place();
+  await expect.poll(async () => (await cards()).length).toBe(2);
+  const before = (await cards()).map(c => c.height);
+  await page.mouse.click(600, 496);
+  await page.getByRole('button', { name: 'Add a row' }).click();
+  await expect.poll(async () => (await cards()).map((c, i) => c.height > before[i])).toEqual([false, true]);
+});
+
 test('a browser that had the first four shapes and deleted them gets only the new ones', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
