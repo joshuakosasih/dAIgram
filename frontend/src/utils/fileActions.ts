@@ -13,7 +13,8 @@ const download = (blob: Blob, name: string): void => {
   link.href = url
   link.download = name
   link.click()
-  URL.revokeObjectURL(url)
+  // Safari and older Firefox start the download after click() returns.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 export function saveSceneFile(api: ExcalidrawImperativeAPI, name: string): void {
