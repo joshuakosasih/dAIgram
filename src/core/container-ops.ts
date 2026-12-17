@@ -1,6 +1,6 @@
 import { generateId } from '../types.js';
 import type { ServerElement } from '../types.js';
-import { createElementStrict, getElements, updateElementStrict } from './canvas-client.js';
+import { createElementStrict, deleteElementStrict, getElements, updateElementStrict } from './canvas-client.js';
 import { reorderElements } from './bulk-ops.js';
 import { CHAR_EM, extentOf } from './layout-check.js';
 import { PALETTE } from './diagram-layout.js';
@@ -32,9 +32,17 @@ export async function createContainer(ids: readonly string[], title: string, opt
   const [containerId, titleId, groupId] = [`container-${generateId()}`, `container-${generateId()}-title`, generateId()];
   const zone = await createElementStrict({ id: containerId, type: 'rectangle', x, y, width, height, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0, groupIds: [groupId], ...(frameId ? { frameId } : {}), customData: { container: { title } } } as ServerElement);
   const label = await createElementStrict({ id: titleId, type: 'text', x: x + 14, y: y + 12, width: Math.ceil(title.length * TITLE_SIZE * CHAR_EM), height: Math.ceil(TITLE_SIZE * 1.25), text: title, fontSize: TITLE_SIZE, strokeColor: color.stroke, groupIds: [groupId], ...(frameId ? { frameId } : {}) } as ServerElement);
-  // The group goes after any group a member is already in (a table, a shape of several pieces), so each still moves as one.
-  for (const member of members) await updateElementStrict({ id: member.id, groupIds: [...(member.groupIds ?? []), groupId] });
-  await reorderElements([zone.id, label.id], 'back');
-  await reorderElements([zone.id], 'back');
+  try {
+    // The group goes after any group a member is already in (a table, a shape of several pieces), so each still moves as one.
+    for (const member of members) await updateElementStrict({ id: member.id, groupIds: [...(member.groupIds ?? []), groupId] });
+    await reorderElements([zone.id, label.id], 'back');
+    await reorderElements([zone.id], 'back');
+  } catch (error) {
+    // No half-made zone: the backdrop and its title go, and the members that were grouped go back to what they had.
+    for (const member of members) await updateElementStrict({ id: member.id, groupIds: member.groupIds ?? [] }).catch(() => undefined);
+    await deleteElementStrict(zone.id).catch(() => undefined);
+    await deleteElementStrict(label.id).catch(() => undefined);
+    throw error;
+  }
   return { containerId, titleId, groupId, members: members.map(m => m.id), x, y, width, height };
 }

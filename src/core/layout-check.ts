@@ -239,8 +239,8 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       const away = Math.hypot(Math.max(b.x - point[0], point[0] - (b.x + b.w), 0), Math.max(b.y - point[1], point[1] - (b.y + b.h), 0));
       if (away > DETACHED) add('detached-arrow', [arrow.id, shape.id], `arrow ${arrow.id} is joined to ${label(shape)} but ends ${Math.round(away)} px from it: re-route it with route_arrows`);
       const deep = Math.min(point[0] - b.x, b.x + b.w - point[0], point[1] - b.y, b.y + b.h - point[1]);
-      // A shape a table's rows sit on has its edge hidden; only a plain shape is held to this.
-      if (deep > BURIED && shape.customData?.intent?.kind !== 'table') add('buried-arrow-end', [arrow.id, shape.id], `arrow ${arrow.id} ends ${Math.round(deep)} px inside ${label(shape)}, not at its edge: re-route it with route_arrows`);
+      // A table's card has its edge hidden, and the outline of a diamond or an ellipse lies inside its box: only a rectangle is held to this.
+      if (deep > BURIED && shape.type === 'rectangle' && shape.customData?.intent?.kind !== 'table') add('buried-arrow-end', [arrow.id, shape.id], `arrow ${arrow.id} ends ${Math.round(deep)} px inside ${label(shape)}, not at its edge: re-route it with route_arrows`);
     }
     if (!start && !end && arrow.type === 'arrow') {
       const touches = (p: Pt): boolean => shapes.some(s => { const b = boxOf(s); return p[0] >= b.x - TOUCH && p[0] <= b.x + b.w + TOUCH && p[1] >= b.y - TOUCH && p[1] <= b.y + b.h + TOUCH; });

@@ -52,6 +52,13 @@ await check('a scope leaves everything else alone', () => {
   assert.equal(scene.get('b').boundElements, undefined);
 });
 
+await check('an arrow ending on the slanted side of a diamond or the curve of an ellipse is not called buried', () => {
+  const round = type => [{ id: 'd', type, x: 300, y: 0, width: 160, height: 80 }, box('a', 0, 0),
+    // Ends halfway down the upper-left side of the diamond, which is inside its box.
+    { id: 'r', type: 'arrow', x: 120, y: 30, width: 220, height: 0, points: [[0, 0], [220, 0]], startBinding: bind('a'), endBinding: bind('d') }];
+  for (const type of ['diamond', 'ellipse']) assert.equal(checkLayout(round(type)).issues.filter(i => i.kind === 'buried-arrow-end').length, 0, type);
+});
+
 await check('an end inside the shape it is joined to is reported, one at its edge is not', () => {
   const [a, b] = [box('a', 0, 0), box('b', 280, 0)];
   const edge = arrow('r', 'a', 'b', { x: 120, y: 30, points: [[0, 0], [160, 0]] });
