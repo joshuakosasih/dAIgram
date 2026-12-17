@@ -26,7 +26,8 @@ test('a page at /c/<id> shows and edits that canvas, never the main one', async 
     await expect.poll(async () => (await paintedBox(page, BLUE))?.left).toBeGreaterThan(before.left + 100);
 
     page.once('dialog', dialog => dialog.accept());
-    await page.getByRole('button', { name: 'Clear Canvas', exact: true }).click();
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Clear canvas' }).click();
     await expect.poll(() => idsOf(request, prefix)).toEqual([]);
     expect(await idsOf(request)).toEqual(['on-main']);
   } finally {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import type { ChangeEvent } from 'react'
 import {
   Excalidraw,
   convertToExcalidrawElements,
@@ -7,7 +8,6 @@ import {
   exportToSvg,
   elementsOverlappingBBox,
   hashElementsVersion,
-  MainMenu,
   useHandleLibrary
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
@@ -32,6 +32,9 @@ import { elementAt, pinPoint, upsertComment } from './utils/comments'
 import type { CanvasComment, Point } from './utils/comments'
 import type { ServerElement } from './utils/scene'
 import { canvasBaseOf } from './utils/canvasPath'
+import { FileMenu } from './components/FileMenu'
+import { openSceneFile, saveSceneFile, showHelp, showImageExport, showSearch } from './utils/fileActions'
+import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { NavLink } from './utils/navLinks'
 import { CompactBar } from './components/CompactBar'
@@ -1387,8 +1390,34 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
   }
 
+  const openFileRef = useRef<HTMLInputElement | null>(null)
+  const sceneReady = !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'
+  // Excalidraw owns the theme: onChange copies it back to the prop and storage. Setting the prop here would be undone by that.
+  const toggleTheme = (): void => {
+    excalidrawAPI?.updateScene({ appState: { theme: theme === 'dark' ? 'light' : 'dark' } })
+  }
+  const fileItems: MenuItem[] = [
+    { label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked },
+    { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
+    { label: 'Export image…', run: () => excalidrawAPI && showImageExport(excalidrawAPI), disabled: !sceneReady },
+    { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
+    { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
+    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme },
+    { label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }
+  ]
+  const fileLinks = navLinks.filter((link) => link.group === 'file')
+  const headerLinks = navLinks.filter((link) => link.group !== 'file')
+  const onFileChosen = (event: ChangeEvent<HTMLInputElement>): void => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!window.confirm(`Replace this canvas with ${file.name}?`)) return
+    openSceneFile(file, canvasBase).catch((error: Error) => window.alert(error.message))
+  }
+
   return (
     <div className="app" data-theme={theme}>
+      <input ref={openFileRef} type="file" accept=".excalidraw,.json,.png" hidden onChange={onFileChosen} />
       {compact ? (
         <CompactBar
           panelOpen={canvasPanelOpen}
@@ -1399,14 +1428,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'}
-          canClear={isConnected && sceneLoadStatus === 'ready' && !locked}
-          navLinks={navLinks}
+          fileItems={fileItems}
+          fileLinks={fileLinks}
+          navLinks={headerLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
           onComments={toggleComments}
           onAi={toggleAi}
           onSync={() => void syncToBackend()}
-          onClear={clearCanvas}
         />
       ) : (
         <div className="header">
@@ -1418,10 +1447,11 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             >
               Canvases
             </button>
+            <FileMenu items={fileItems} links={fileLinks} />
             <h1>daigram</h1>
-            {navLinks.length > 0 && (
+            {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
-                {navLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
+                {headerLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
               </nav>
             )}
           </div>
@@ -1478,7 +1508,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               Chat
             </button>
 
-            <button className="btn-secondary" onClick={clearCanvas} disabled={!isConnected || sceneLoadStatus !== 'ready' || locked}>Clear Canvas</button>
           </div>
         </div>
       )}
@@ -1631,20 +1660,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               }
             }}
           >
-            {/* The default menu ends in links to Excalidraw's own GitHub, X and Discord. */}
-            <MainMenu>
-              <MainMenu.DefaultItems.LoadScene />
-              <MainMenu.DefaultItems.SaveToActiveFile />
-              <MainMenu.DefaultItems.Export />
-              <MainMenu.DefaultItems.SaveAsImage />
-              <MainMenu.DefaultItems.SearchMenu />
-              <MainMenu.DefaultItems.Help />
-              <MainMenu.DefaultItems.ClearCanvas />
-              <MainMenu.Separator />
-              <MainMenu.ItemLink href="https://github.com/joshuakosasih/daigram">daigram on GitHub</MainMenu.ItemLink>
-              <MainMenu.DefaultItems.ToggleTheme />
-              <MainMenu.DefaultItems.ChangeCanvasBackground />
-            </MainMenu>
           </Excalidraw>
         </div>
         {dimFrames && activeFrame && viewState && (() => {

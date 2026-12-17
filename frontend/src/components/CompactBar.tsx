@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { NavLink } from '../utils/navLinks'
+import type { MenuItem } from '../utils/fileActions'
 
 interface Props {
   panelOpen: boolean
@@ -10,14 +11,14 @@ interface Props {
   aiOpen: boolean
   syncing: boolean
   canSync: boolean
-  canClear: boolean
+  fileItems: MenuItem[]
+  fileLinks: NavLink[]
   navLinks: NavLink[]
   onPanel: () => void
   onLock: () => void
   onComments: () => void
   onAi: () => void
   onSync: () => void
-  onClear: () => void
 }
 
 // The header on a narrow screen: one row of what is used most, the rest behind "More".
@@ -45,7 +46,10 @@ export function CompactBar(props: Props): JSX.Element {
           <div className="more-backdrop" onClick={close} />
           <div className="more-menu" role="menu">
             <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Syncing…' : 'Sync to backend'}</button>
-            <button role="menuitem" onClick={() => { close(); props.onClear() }} disabled={!props.canClear}>Clear canvas</button>
+            {props.fileItems.map((item) => (
+              <button key={item.label} role="menuitem" disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.label}</button>
+            ))}
+            {props.fileLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
             {props.navLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
           </div>
         </>
