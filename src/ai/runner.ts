@@ -69,7 +69,7 @@ export async function* runConversation(userMessage: string, options: RunOptions)
         seen.set(repeat, result.text);
         options.log?.(`tool ${call.name} ${result.isError ? `failed: ${result.text.slice(0, 200)}` : 'ok'}`);
         yield { type: 'tool', name: call.name, isError: result.isError, ...(result.isError ? { detail: result.text.slice(0, 200) } : {}) };
-        results.push({ type: 'tool_result', toolUseId: call.id, content: truncate(unchanged ? `${result.text}\n\n(This is the same call with the same result as before, so it changed nothing: stop, or try something different.)` : result.text), isError: result.isError });
+        results.push({ type: 'tool_result', toolUseId: call.id, content: unchanged ? `${truncate(result.text)}\n\n(This is the same call with the same result as before, so it changed nothing: stop, or try something different.)` : truncate(result.text), isError: result.isError });
       }
       if (signal?.aborted) break;
       messages.push({ role: 'user', content: results });

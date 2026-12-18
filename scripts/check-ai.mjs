@@ -145,6 +145,14 @@ await check('a call repeated with the same result is told it changed nothing; a 
   assert.match(result(2), /same call with the same result.*changed nothing/s, 'the repeat is');
   assert.equal(result(3), 'same', 'other arguments are a different call');
   assert.equal(result(4), 'changed', 'the same call with a new result is not');
+
+  // A big read is the likeliest to be repeated: the hint must survive the cut that keeps the result short.
+  const big = scripted([call('a', 'read', {}), call('b', 'read', {}), async function* () { yield { type: 'text', text: 'done' }; yield { type: 'stop', reason: 'end' }; }]);
+  const bigSeen = [];
+  const bigWrapped = { ...big, async *stream(req) { bigSeen.push(structuredClone(req.messages)); yield* big.stream(req); } };
+  await collect(runConversation('go', baseOptions(bigWrapped, { callTool: async () => ({ text: 'x'.repeat(50000), isError: false }) })));
+  const repeated = bigSeen[2].at(-1).content[0].content;
+  assert.ok(repeated.length < 20200 && /truncated/.test(repeated) && /changed nothing/.test(repeated));
 });
 
 await check('a reply cut off by the token limit explains how to raise it', async () => {
