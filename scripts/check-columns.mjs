@@ -53,8 +53,9 @@ try {
   await check('with a column edge every table is drawn with a shape per column, grouped with its card, and the arrows join the rows', async () => {
     await clear();
     const result = await tool('layout_diagram', schema);
-    // The self-reference's label sits on the trunk the other arrow shares into users.id, and its loop crosses that arrow.
-    assert.deepEqual((result.issues ?? []).map(i => i.kind).sort(), ['crossing-arrows', 'label-crossed']);
+    // The self-reference's label sits on the trunk the other arrow shares into users.id; its loop crosses that arrow, which is a note and not an issue.
+    assert.deepEqual((result.issues ?? []).map(i => i.kind), ['label-crossed']);
+    assert.match(result.note, /1 arrow crossing\(s\) the layout could not avoid.*do not redraw arrows by hand/);
     assert.equal(result.warnings.length, 1);
     assert.match(result.warnings[0], /"nope" is not a row of the table "orders"/);
     const all = await scene();

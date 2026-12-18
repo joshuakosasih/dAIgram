@@ -133,7 +133,13 @@ check('arrows meeting one side of a box at one point get a place each along it, 
   const ends = [a, b, c].map(arrow => absolute(arrow).at(-1));
   assert.equal(new Set(ends.map(p => p[1])).size, 3, 'three different places');
   assert.ok(ends.every(p => p[0] === 400 && p[1] > 100 && p[1] < 200), 'on the left side of the box');
-  assert.ok(ends[0][1] < ends[2][1] && ends[2][1] < ends[1][1], 'the arrow that comes from highest up takes the highest place, so none cross');
+  // From above first; of the two from below, the one that bends furthest out (b) takes the higher place and runs round the other.
+  assert.ok(ends[0][1] < ends[1][1] && ends[1][1] < ends[2][1], 'the arrow from above takes the highest place, and of those from below the outer bend is above the inner');
+  const paths = [a, b, c].map(absolute);
+  const crosses = ([p, q], [r, t]) => { const side = (u, v, w) => Math.sign((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])); return side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0; };
+  const segments = path => path.slice(1).map((point, k) => [path[k], point]);
+  // b and c cross on their way (b climbs through the stretch c runs along), whatever places they get; the arrow from above crosses neither.
+  for (const [i, j] of [[0, 1], [0, 2]]) assert.ok(!segments(paths[i]).some(x => segments(paths[j]).some(y => crosses(x, y))), `arrows ${i} and ${j} do not cross`);
 });
 
 check('an arrow arriving at a point and one leaving from it are told apart', () => {

@@ -185,7 +185,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const usable = { w: box.w * share, h: box.h * share };
     if (needs.h > roomH + 2 || needs.w > roomW + 2) {
       add('text-overflow', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} but its label needs about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: widen or heighten it, or shorten the text`);
-    } else if (s.strokeColor !== 'transparent' /* a box with no outline is a cloud's or a cylinder's, which holds more than its label */ && usable.w * usable.h > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (usable.w - needs.w > OVERSIZE_WIDTH || usable.h - needs.h > OVERSIZE_HEIGHT)) {
+    } else if (s.customData?.intent?.part !== 'header' /* a title bar is as wide as its table */ && s.strokeColor !== 'transparent' /* a box with no outline is a cloud's or a cylinder's, which holds more than its label */ && usable.w * usable.h > OVERSIZE_AREA * (needs.w + 2 * PADDING) * (needs.h + 2 * PADDING) && (usable.w - needs.w > OVERSIZE_WIDTH || usable.h - needs.h > OVERSIZE_HEIGHT)) {
       add('oversized', [s.id], `${label(s)} is ${Math.round(box.w)}x${Math.round(box.h)} for a label of about ${Math.round(needs.w + 2 * PADDING)}x${Math.round(needs.h + 2 * PADDING)} with padding: shrink it`);
     }
   }
@@ -258,7 +258,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       if (!shared) continue;
       const [pa, pb] = [paths.get(a.id)!, paths.get(b.id)!];
       if (pa.slice(1).some((p, k) => pb.slice(1).some((q, m) => cross(pa[k]!, p, pb[m]!, q)))) {
-        add('crossing-arrows', [a.id, b.id], `arrows ${a.id} and ${b.id} both join ${shared} and cross: route_arrows spreads where they meet it in the order that avoids it, or, if they are meant to share a stretch, route them with trunk`);
+        add('crossing-arrows', [a.id, b.id], `arrows ${a.id} and ${b.id} both join ${shared} and cross: if route_arrows has already been run on them, running it again will not change this: move one of the shapes, route them with trunk if they are meant to share a stretch, or leave the crossing and say so`);
       }
     }
   }

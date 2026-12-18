@@ -7,7 +7,7 @@ export interface MenuItem {
   disabled?: boolean
 }
 
-const download = (blob: Blob, name: string): void => {
+export const download = (blob: Blob, name: string): void => {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -33,10 +33,6 @@ export async function openSceneFile(file: File, base: string): Promise<void> {
     const data = await response.json().catch(() => null) as { error?: string } | null
     throw new Error(data?.error ?? 'Could not open the file')
   }
-}
-
-export const showImageExport = (api: ExcalidrawImperativeAPI): void => {
-  api.updateScene({ appState: { openDialog: { name: 'imageExport' } } })
 }
 
 export const showHelp = (api: ExcalidrawImperativeAPI): void => {

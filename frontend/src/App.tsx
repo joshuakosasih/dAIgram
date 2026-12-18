@@ -26,6 +26,7 @@ import { AiDrawer } from './components/AiDrawer'
 import { FrameTabs } from './components/FrameTabs'
 import { TableControls } from './components/TableControls'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
+import { withParticipantsRestored } from './utils/participants'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
@@ -36,7 +37,8 @@ import type { CanvasComment, Point } from './utils/comments'
 import type { ServerElement } from './utils/scene'
 import { canvasBaseOf } from './utils/canvasPath'
 import { FileMenu } from './components/FileMenu'
-import { openSceneFile, saveSceneFile, showHelp, showImageExport, showSearch } from './utils/fileActions'
+import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
+import { ExportDialog } from './components/ExportDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { NavLink } from './utils/navLinks'
@@ -1394,6 +1396,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
   const sceneReady = !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'
   // Excalidraw owns the theme: onChange copies it back to the prop and storage. Setting the prop here would be undone by that.
   const toggleTheme = (): void => {
@@ -1402,14 +1405,15 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const fileItems: MenuItem[] = [
     { label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked },
     { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
-    { label: 'Export image…', run: () => excalidrawAPI && showImageExport(excalidrawAPI), disabled: !sceneReady },
+    { label: 'Export & share…', run: () => setExportOpen(true), disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme },
     { label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }
   ]
   const fileLinks = navLinks.filter((link) => link.group === 'file')
-  const headerLinks = navLinks.filter((link) => link.group !== 'file')
+  const headerLinks = navLinks.filter((link) => !link.group)
+  const exportPanels = navLinks.filter((link) => link.group === 'export')
   const onFileChosen = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -1421,6 +1425,18 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   return (
     <div className="app" data-theme={theme}>
       <input ref={openFileRef} type="file" accept=".excalidraw,.json,.png" hidden onChange={onFileChosen} />
+      {exportOpen && (
+        <ExportDialog
+          canvasId={canvasId}
+          base={canvasBase}
+          frames={frames.map((f) => ({ id: f.id, name: f.name }))}
+          selectedIds={Object.keys(viewState?.selectedElementIds ?? {}).filter((id) => viewState?.selectedElementIds[id])}
+          activeFrame={activeFrame}
+          dark={theme === 'dark'}
+          panels={exportPanels}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
       {compact ? (
         <CompactBar
           panelOpen={canvasPanelOpen}
@@ -1592,6 +1608,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             // Excalidraw's own handler clears the pressed state; without it the canvas stays busy and holds agent updates.
             excalidrawAPIRef.current?.updateScene({ appState: { cursorButton: 'up' }, captureUpdate: CaptureUpdateAction.NEVER })
             startCommentDraft(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
+          }}
+          onPointerUp={() => {
+            // After Excalidraw has applied a resize: a stretched participant keeps its title box and only its lifeline grows.
+            setTimeout(() => {
+              const api = excalidrawAPIRef.current
+              const restored = api ? withParticipantsRestored(api.getSceneElements()) : null
+              if (api && restored) api.updateScene({ elements: restored, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+            }, 30)
           }}
           onKeyDownCapture={() => {
             userInteractedRef.current = true

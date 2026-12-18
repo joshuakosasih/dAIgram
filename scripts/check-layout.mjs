@@ -157,6 +157,12 @@ await check('arrows that share a shape and cross are reported; a crossing betwee
   assert.equal(checkLayout(trunk).issues.filter(i => i.kind === 'crossing-arrows').length, 0, 'a shared first stretch and a branch is not a crossing');
 });
 
+await check('the title bar of a table is as wide as its rows and is not called oversized, and a crossing says what will not help', () => {
+  const header = { id: 'h', type: 'rectangle', x: 0, y: 0, width: 480, height: 40, text: 'files', customData: { intent: { id: 't', part: 'header' } } };
+  assert.equal(checkLayout([header]).issues.filter(i => i.kind === 'oversized').length, 0);
+  assert.equal(checkLayout([{ ...header, customData: undefined }]).issues.filter(i => i.kind === 'oversized').length, 1, 'a plain box that wide for its label still is');
+});
+
 // ---- through the server ----
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = await freePort();
