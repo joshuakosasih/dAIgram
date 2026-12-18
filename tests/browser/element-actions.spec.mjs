@@ -71,7 +71,7 @@ test('Add subtext puts a smaller line of text under the label, grouped with the 
   expect(sub.y, 'under the label').toBeGreaterThan(label.y + label.height - 1);
   expect(sub.y + sub.height, 'inside the shape').toBeLessThanOrEqual(shape.y + shape.height);
   expect(Math.abs(sub.x + sub.width / 2 - (shape.x + shape.width / 2)), 'in the middle').toBeLessThan(2);
-  const group = sub.groupIds.at(-1);
+  const group = sub.groupIds[0];
   expect([shape, label].every(e => e.groupIds.includes(group)), 'one group with the shape and its label').toBe(true);
 
   await page.mouse.click(1000, 700);
@@ -134,4 +134,23 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   els = await live(request);
   expect(els.some(e => e.customData?.textBackgroundOf === 't')).toBe(false);
   expect(els.find(e => e.id === 't').containerId ?? null).toBeNull();
+});
+
+test('a subtext added to a shape already in a group keeps that group around everything, and a shape in a frame brings its subtext into the frame', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [
+    { id: 'f', type: 'frame', name: 'F', x: 300, y: 0, width: 600, height: 500 },
+    { id: 'a', type: 'rectangle', x: 400, y: 200, width: 160, height: 80, groupIds: ['g'], frameId: 'f' },
+    { id: 'b', type: 'rectangle', x: 600, y: 200, width: 160, height: 80, groupIds: ['g'], frameId: 'f' }
+  ] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(480, 252); await page.mouse.dblclick(480, 252); // into the group: one shape of it selected
+  await page.getByRole('group', { name: 'Element actions' }).getByRole('button', { name: 'Add subtext' }).click();
+  await sync(page);
+  const els = await live(request);
+  const sub = els.find(e => e.customData?.subtextOf === 'a');
+  expect(sub.groupIds.at(-1), 'the old group stays the outermost').toBe('g');
+  expect(sub.frameId).toBe('f');
 });

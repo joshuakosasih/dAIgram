@@ -30,7 +30,7 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
   const group = `sub-${newId()}`
   const [made] = convertToExcalidrawElements([{
     type: 'text', x: 0, y: 0, text, fontSize: SUBTEXT_SIZE, textAlign: 'center', strokeColor: SUBTEXT_COLOUR,
-    groupIds: [...shape.groupIds, group], customData: { subtextOf: shape.id }
+    groupIds: [group, ...shape.groupIds], frameId: shape.frameId, customData: { subtextOf: shape.id }
   }] as Parameters<typeof convertToExcalidrawElements>[0])
   const sub = made as ExcalidrawTextElement
   const cx = shape.x + shape.width / 2
@@ -42,8 +42,8 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
   const height = shape.height + grow
   const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 - label.height / 2 : 0]
   const scene = elements.map((e) => {
-    if (e.id === shape.id) return touch(e, { y: shapeY, height, groupIds: [...e.groupIds, group] })
-    if (label && e.id === label.id) return touch(e, { y: labelY, groupIds: [...e.groupIds, group] })
+    if (e.id === shape.id) return touch(e, { y: shapeY, height, groupIds: [group, ...e.groupIds] })
+    if (label && e.id === label.id) return touch(e, { y: labelY, groupIds: [group, ...e.groupIds] })
     return e
   })
   const placed = touch(sub, { x: cx - sub.width / 2, y: (label ? labelY + label.height : labelBottom) + GAP })
@@ -53,10 +53,10 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
 export function withSubtextRemoved(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement): ExcalidrawElement[] {
   const sub = subtextOf(elements, shape.id)
   if (!sub) return [...elements]
-  const group = sub.groupIds.at(-1)
+  const group = sub.groupIds[0]
   return elements.map((e) => {
     if (e.id === sub.id) return touch(e, { isDeleted: true })
-    // Only the group made for the subtext goes: a shape that was in another group stays in it.
+    // Groups run from the innermost out, so the one made for the subtext is first. Only it goes: a shape that was in another group stays in it.
     if (group && (e.id === shape.id || (e.type === 'text' && (e as ExcalidrawTextElement).containerId === shape.id))) return touch(e, { groupIds: e.groupIds.filter((g) => g !== group) })
     return e
   })
