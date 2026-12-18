@@ -327,7 +327,7 @@ const END_GAP = 14;
 const END_MARGIN = 10;
 const END_NEAR = 12;
 
-interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; from: number; toward: number; side: number; reach: number; first: boolean }
+interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; from: number; toward: number; side: number; bend: number; first: boolean }
 
 function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
   const groups = new Map<string, End[]>();
@@ -349,8 +349,8 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
       const other = shapes.get((first ? ends[1] : ends[0]) ?? '');
       const toward = other ? (vertical ? other.x + (other.width ?? 0) / 2 : other.y + (other.height ?? 0) / 2) : vertical ? further[0] : further[1];
       // Which way the path came from along the side (-1 before it, 1 after it, 0 straight in), and how far out its last bend is.
-      const [side, reach] = [Math.sign((vertical ? further[0] : further[1]) - across), vertical ? Math.abs(next[1] - at[1]) : Math.abs(next[0] - at[0])];
-      groups.get(key)!.push({ arrow, shape, vertical, across, from: vertical ? further[0] : further[1], toward, side, reach, first });
+      const [side, bend] = [Math.sign((vertical ? further[0] : further[1]) - across), vertical ? Math.abs(next[1] - at[1]) : Math.abs(next[0] - at[0])];
+      groups.get(key)!.push({ arrow, shape, vertical, across, from: vertical ? further[0] : further[1], toward, side, bend, first });
     }
   }
   // Ends on one side of a shape that lie within a few px of each other are one fan, though the router put them at slightly
@@ -382,7 +382,7 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
     const clamp = (target: number): number => Math.max(lo + END_MARGIN, Math.min(hi - END_MARGIN, target));
     // Arrows that come from before the side take the places nearest its start, the inner bend first, so each outer one runs round
     // the inner; those from after take the later places, the outer bend first. Otherwise two bends cross.
-    const sorted = fan.sort((a, b) => a.side - b.side || (a.side > 0 ? b.reach - a.reach : a.reach - b.reach) || a.from - b.from || a.toward - b.toward);
+    const sorted = fan.sort((a, b) => a.side - b.side || (a.side > 0 ? b.bend - a.bend : a.bend - b.bend) || a.from - b.from || a.toward - b.toward);
     const targets = new Map<End, number>(sorted.map((end, i) => [end, clamp(across + (i - (fan.length - 1) / 2) * gap)]));
     const stuck = sorted.filter(end => !reach(end, targets.get(end)!));
     if (stuck.length) {

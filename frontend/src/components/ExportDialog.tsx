@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { download } from '../utils/fileActions'
 import type { NavLink } from '../utils/navLinks'
 
 export interface ExportFrame { id: string; name: string }
@@ -61,13 +62,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
         setMessage({ text: 'Copied to the clipboard.', failed: false })
       } else {
-        const url = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = filename
-        link.click()
-        // Safari and older Firefox start the download after click() returns.
-        setTimeout(() => URL.revokeObjectURL(url), 10_000)
+        download(blob, filename)
         setMessage({ text: `Saved ${filename}.`, failed: false })
       }
     } catch (error) {
