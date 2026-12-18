@@ -35,10 +35,6 @@ export async function openSceneFile(file: File, base: string): Promise<void> {
   }
 }
 
-export const showImageExport = (api: ExcalidrawImperativeAPI): void => {
-  api.updateScene({ appState: { openDialog: { name: 'imageExport' } } })
-}
-
 export const showHelp = (api: ExcalidrawImperativeAPI): void => {
   api.updateScene({ appState: { openDialog: { name: 'help' } } })
 }

@@ -133,26 +133,29 @@ test('a link a host puts in the file group goes in the File menu, not the header
     { label: 'Account', href: '/account' },
     { label: 'Share', href: '/shares', group: 'file' },
     { label: 'Elsewhere', href: 'https://evil.example', group: 'file' },
-    { label: 'Odd group', href: '/odd', group: 'other' }
+    { label: 'Odd group', href: '/odd', group: 'other' },
+    { label: 'Panel', href: '/panel', group: 'export' }
   ] } }));
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Site' }).getByRole('link')).toHaveText(['Account', 'Odd group']);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Share' })).toHaveAttribute('href', '/shares');
+  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Share', exact: true })).toHaveAttribute('href', '/shares');
   await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Elsewhere' })).toHaveCount(0);
+  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Panel' })).toHaveCount(0);
 });
 
-test('File menu: Export image opens the export dialog, Open file replaces the canvas, Save to file downloads it', async ({ page, request }) => {
+test('File menu: Export & share opens the export dialog, Open file replaces the canvas, Save to file downloads it', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await page.goto('/');
   const file = page.getByRole('button', { name: 'File', exact: true });
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await file.click();
-  await page.getByRole('menuitem', { name: 'Export image…' }).click();
-  await expect(page.locator('.ImageExportModal')).toBeVisible();
-  await expect(page.locator('.ImageExportModal').getByRole('checkbox', { name: 'Embed scene' })).toBeChecked();
-  await page.locator('.Modal__background').click({ position: { x: 5, y: 5 } });
-  await expect(page.locator('.ImageExportModal')).toBeHidden();
+  await page.getByRole('menuitem', { name: 'Export & share…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /Embed scene/ })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 
   const scene = { type: 'excalidraw', version: 2, source: 'test', elements: [{ id: 'opened', type: 'rectangle', x: 0, y: 0, width: 60, height: 40, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, angle: 0, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, index: 'a0' }], appState: {}, files: {} };
   page.once('dialog', dialog => dialog.accept());
@@ -167,6 +170,36 @@ test('File menu: Export image opens the export dialog, Open file replaces the ca
   await page.getByRole('menuitem', { name: 'Save to file' }).click();
   const saved = JSON.parse(await (await download).createReadStream().then(stream => new Promise(resolve => { let text = ''; stream.on('data', c => { text += c; }); stream.on('end', () => resolve(text)); })));
   expect(saved.elements.map(e => e.id)).toEqual(['opened']);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('the export dialog renders on the server: a frame or the selection, with the scene and where it came from, and a host tab shows its page', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [
+    { id: 'fr', type: 'frame', name: 'Detail view', x: 0, y: 0, width: 600, height: 400 },
+    { id: 'in', type: 'rectangle', x: 40, y: 60, width: 160, height: 80, text: 'Inside', frameId: 'fr' },
+    { id: 'out', type: 'rectangle', x: 900, y: 60, width: 160, height: 80, text: 'Outside' }] } });
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [{ label: 'Share', href: '/host-share', group: 'export' }] } }));
+  await page.route('**/host-share**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><p id="host">shared</p>' }));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Export & share…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await dialog.getByRole('radio', { name: /A frame/ }).check();
+  await dialog.getByRole('combobox', { name: 'Frame' }).selectOption({ label: 'Detail view' });
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('main-detail-view.excalidraw.png');
+  const bytes = await new Promise((resolve, reject) => file.createReadStream().then(stream => { const parts = []; stream.on('data', c => parts.push(c)); stream.on('end', () => resolve(Buffer.concat(parts))); stream.on('error', reject); }));
+  expect(bytes.subarray(1, 4).toString()).toBe('PNG');
+  const imported = await (await request.post('/api/import?mode=merge', { data: bytes, headers: { 'content-type': 'image/png' } })).json();
+  expect(imported.origin.frame).toBe('Detail view');
+
+  await dialog.getByRole('tab', { name: 'Share' }).click();
+  await expect(page.frameLocator('iframe[title="Share"]').locator('#host')).toHaveText('shared');
+  expect(await page.locator('iframe[title="Share"]').getAttribute('src')).toBe('/host-share?canvas=main&frame=Detail%20view&embed=1');
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
 

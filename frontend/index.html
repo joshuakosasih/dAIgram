@@ -450,6 +450,21 @@
         .excalidraw .ToolIcon:has([data-testid="toolbar-line"]) { order: 20; }
         .excalidraw .App-toolbar__extra-tools-trigger { order: 21; }
 
+        .dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.4); }
+        .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, 100%); border-radius: 12px; background: #fff; color: #1b1b1f; box-shadow: 0 12px 40px rgba(0,0,0,0.3); overflow: hidden; }
+        .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid #e3e3e8; }
+        .dialog-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+        .dialog-body { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow-y: auto; }
+        .dialog-body fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid #e3e3e8; border-radius: 8px; }
+        .dialog-body legend { padding: 0 6px; font-size: 13px; color: #6b6b76; }
+        .dialog-body label { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+        .dialog-body select { margin-left: 6px; padding: 4px 6px; }
+        .dialog-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .dialog-note { font-size: 14px; color: #2f9e44; }
+        .dialog-error { font-size: 14px; color: #e03131; }
+        .dialog-panel { flex: 1; min-height: 420px; width: 100%; border: 0; background: #f5f5f5; }
+        .app[data-theme="dark"] .dialog { background: #2b2b33; color: #e3e3e8; }
+        .app[data-theme="dark"] .dialog-head, .app[data-theme="dark"] .dialog-body fieldset { border-color: #4a4a55; }
         .table-controls { position: absolute; z-index: 4; display: flex; gap: 4px; transform: translate(-50%, 8px); pointer-events: auto; }
         .table-controls button { width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 18px; }
         .frame-dim-layer {

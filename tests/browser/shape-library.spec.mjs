@@ -38,7 +38,7 @@ test('the Library names daigram, not Excalidraw, and there is one File menu with
   await expect(page.getByTestId('main-menu-trigger')).toBeHidden();
   await page.getByRole('button', { name: 'File', exact: true }).click();
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: 'Export image…' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Export & share…' })).toBeVisible();
   await expect(menu).not.toContainText('Excalidraw');
   await expect(menu).not.toContainText('Discord');
 });
@@ -112,6 +112,35 @@ test('+ grows only the table that is selected, also when two tables have the sam
   await page.mouse.click(600, 496);
   await page.getByRole('button', { name: 'Add a row' }).click();
   await expect.poll(async () => (await cards()).map((c, i) => c.height > before[i])).toEqual([false, true]);
+});
+
+test('stretching a participant from the Library lengthens only its lifeline', async ({ page, request }) => {
+  await request.delete('/api/elements/clear');
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.locator('.sidebar-trigger').first().click();
+  await expect.poll(async () => (await stored(page)).length).toBe(6);
+  await page.locator('.library-unit').nth((await stored(page)).findIndex(item => item.name === 'Participant')).click();
+  await page.mouse.click(500, 300);
+  const live = async () => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
+  const part = async name => (await live()).find(e => e.customData?.intent?.part === name || (name === 'header' && e.type === 'rectangle' && !e.customData?.intent?.part));
+  await expect.poll(async () => (await live()).length).toBe(3);
+  const before = { header: await part('header'), lifeline: await part('lifeline') };
+  await page.mouse.click(640, 296);
+  await page.mouse.move(640, 693);
+  await page.mouse.down();
+  await page.mouse.move(640, 760, { steps: 5 });
+  await page.mouse.move(640, 860, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await part('lifeline')).height).toBeGreaterThan(before.lifeline.height + 80);
+  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  const [header, lifeline] = [await part('header'), await part('lifeline')];
+  expect(header.width, 'the title box keeps its size').toBeCloseTo(before.header.width, 1);
+  expect(header.height).toBeCloseTo(before.header.height, 1);
+  expect(lifeline.width, 'the lifeline keeps its thickness').toBeCloseTo(before.lifeline.width, 1);
+  expect(lifeline.y, 'and still starts under the title box').toBeCloseTo(header.y + header.height, 0);
+  const text = (await live()).find(e => e.type === 'text');
+  expect(text.fontSize, 'the title keeps its size').toBeCloseTo(16, 1);
 });
 
 test('a browser that had the first four shapes and deleted them gets only the new ones', async ({ page }) => {
