@@ -39,7 +39,7 @@ import { importScene } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { bindingsOf, followEnds, reconcileBindings } from './core/binding-integrity.js';
-import { arrowEnds } from './core/layout-check.js';
+import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
@@ -585,6 +585,12 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
         updatedElement.originalText = normalizedExistingOriginalText;
       } else {
         updatedElement.originalText = incomingText;
+      }
+      // The size kept from before is that of the old text. A label in a shape loses it, so the checker wraps it to the shape;
+      // a free text gets an estimate.
+      if (!['width', 'height'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
+        if (updatedElement.containerId) { delete updatedElement.width; delete updatedElement.height; }
+        else Object.assign(updatedElement, estimatedTextSize(String(updatedElement.text ?? ''), Number(updatedElement.fontSize ?? 20)));
       }
     }
 

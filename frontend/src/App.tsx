@@ -1036,12 +1036,13 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   el.frameId && !exportedIds.has(el.frameId) ? { ...el, frameId: null } : el)
               }
               const appState = excalidrawAPI.getAppState()
+              const exportScale = opts.scale ?? 1
               const exportAppState = {
                 ...appState,
                 exportBackground: data.background !== false,
                 exportEmbedScene: embedScene,
                 ...(opts.dark !== undefined ? { exportWithDarkMode: opts.dark } : {}),
-                exportScale: opts.scale ?? 1
+                exportScale
               }
               const files = excalidrawAPI.getFiles()
 
@@ -1069,6 +1070,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   appState: exportAppState,
                   files,
                   mimeType: 'image/png',
+                  // exportToCanvas takes the scale from here, not from appState.exportScale.
+                  getDimensions: (width: number, height: number) => ({ width: width * exportScale, height: height * exportScale, scale: exportScale }),
                   exportPadding: opts.padding,
                   exportingFrame
                 })
