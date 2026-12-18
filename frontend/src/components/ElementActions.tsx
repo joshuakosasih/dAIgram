@@ -17,7 +17,6 @@ interface Props {
   onBackground: (on: boolean) => void
 }
 
-// What can be done with the one selected element: a link to it, and a link from it. Links are a first-class part of a diagram, not a thing in a menu.
 export function ElementActions({ id, link, frames, locked, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')

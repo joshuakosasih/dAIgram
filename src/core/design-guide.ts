@@ -91,7 +91,7 @@ For a new diagram, describe it with \`layout_diagram\` instead of choosing coord
 
 ## The reader's question
 
-Start from what the reader wants to know and choose the view: component or class diagram to find where something lives, flowchart for a journey or a decision, entity diagram for stored relationships. Begin small and expand where the questions lead. Let grouping and connections carry the explanation, give each kind of arrow one meaning and join the real child component, not the box around it. Keep the human's arrangement: make focused changes, do not re-lay out the whole diagram.
+Start from what the reader wants to know and choose the view that answers it (component or class diagram, flowchart, entity diagram); begin small, let grouping and connections carry the explanation, and keep the human's arrangement. The skill's "Workflow: Diagram for a reader" has the detail.
 
 ## Checking your work
 

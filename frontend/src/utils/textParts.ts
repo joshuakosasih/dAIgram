@@ -1,17 +1,14 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
+import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
-// Two small kinds of text the editor does not have: a subtext under the label of a shape (smaller and muted, grouped with the shape,
-// so it moves with it and is edited like any text), and a background behind a text (a filled box it is the label of, in the colour of
-// the canvas, so what lies behind the text does not show through).
+// A subtext is a text in its shape's group; a text background is a canvas-coloured box the text is the label of.
 
 const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
 const GAP = 4
 const PAD = 8
 
-const touch = <T extends ExcalidrawElement>(element: T, patch: Partial<T>): T =>
-  ({ ...element, ...patch, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) })
 const newId = (): string => Math.random().toString(36).slice(2, 12)
 const data = (e: ExcalidrawElement): Record<string, unknown> => (e.customData ?? {}) as Record<string, unknown>
 
@@ -82,10 +79,7 @@ export function withTextBackground(elements: readonly ExcalidrawElement[], text:
   return [...scene.slice(0, at), container, ...scene.slice(at)]
 }
 
-/**
- * The element the actions are for: the one selected, where a label counts for its box, a subtext for its shape when that is selected
- * too, and a text background for its text. Nothing when the selection is not one such thing.
- */
+/** The one element the actions are for: a label counts for its box, a background for its text, a subtext for its shape when that is selected too. */
 export function actionTarget(elements: readonly ExcalidrawElement[], selected: Readonly<Record<string, boolean>>): ExcalidrawElement | undefined {
   const byId = new Map(elements.map((e) => [e.id, e]))
   const owners = new Set<string>()

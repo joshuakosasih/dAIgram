@@ -10,7 +10,7 @@ import {
   hashElementsVersion,
   useHandleLibrary
 } from '@excalidraw/excalidraw'
-import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
 import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types'
 import type {
@@ -26,6 +26,7 @@ import { AiDrawer } from './components/AiDrawer'
 import { FrameTabs } from './components/FrameTabs'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
+import { touch } from './utils/touch'
 import { actionTarget, backgroundOf, subtextOf, withSubtextAdded, withSubtextRemoved, withTextBackground } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
@@ -634,9 +635,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0
   anchoredIdsRef.current = new Set(comments.flatMap((c) => (c.anchorElementId ? [c.anchorElementId] : [])))
-
-  const touch = <T extends ExcalidrawElement>(element: T, patch: Partial<T>): T =>
-    ({ ...element, ...patch, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) })
 
   const updateFrames = (change: (all: readonly ExcalidrawElement[]) => ExcalidrawElement[]): void => {
     const api = excalidrawAPIRef.current
@@ -1708,7 +1706,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         })()}
         {sceneLoadStatus === 'ready' && viewState && (() => {
           const target = actionTarget(sceneElements, viewState.selectedElementIds)
-          // An arrow has no link to follow, and so nothing to act on.
           if (!target || target.type === 'arrow' || target.type === 'line' || target.type === 'freedraw' || target.type === 'frame') return null
           const change = (elements: readonly ExcalidrawElement[], select?: string): void => {
             excalidrawAPI?.updateScene({ elements: [...elements], ...(select ? { appState: { selectedElementIds: { [select]: true } } } : {}), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
@@ -1728,7 +1725,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               onSubtext={(on) => {
                 if (on) { const { scene, added } = withSubtextAdded(sceneElements, target, 'Subtext'); change(scene, added) } else change(withSubtextRemoved(sceneElements, target))
               }}
-              onBackground={(on) => change(withTextBackground(sceneElements, target as Parameters<typeof withTextBackground>[1], on, viewState.viewBackgroundColor))}
+              onBackground={(on) => change(withTextBackground(sceneElements, target as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
             />
           )
         })()}

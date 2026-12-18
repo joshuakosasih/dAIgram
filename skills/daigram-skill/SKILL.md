@@ -201,7 +201,7 @@ The intermediate waypoint `[50, -40]` lifts the arrow upward. `roundness: {type:
 
 ---
 
-## Workflow: Diagram for a reader (from a study of real use)
+## Workflow: Diagram for a reader
 
 - **Start from the reader's question**, then choose the view: a class or component diagram to find where something lives, a flowchart for a journey or a decision, an entity diagram for stored relationships. The wrong view is rework even when every box is right.
 - **Build up in small steps**: a small overview first, then expand where the questions lead. Keep a small breakdown in the same frame; when the overview gets crowded, give the detail its own clearly titled frame next to it.

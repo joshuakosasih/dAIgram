@@ -1,3 +1,4 @@
+import { touch } from './touch'
 import type { ExcalidrawArrowElement, ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 
 const GAP = 4
@@ -20,6 +21,6 @@ export function withPlainBindings(elements: readonly ExcalidrawElement[]): Excal
     if (!bad(e)) return e
     const arrow = e as ExcalidrawArrowElement & Bound
     const plain = (binding: Binding | null): Binding | null => (incompatible(binding) ? { ...binding, focus: 0, gap: GAP, fixedPoint: null } : binding)
-    return { ...e, startBinding: plain(arrow.startBinding), endBinding: plain(arrow.endBinding), version: e.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+    return touch(arrow, { startBinding: plain(arrow.startBinding), endBinding: plain(arrow.endBinding) } as Partial<ExcalidrawArrowElement>)
   })
 }
