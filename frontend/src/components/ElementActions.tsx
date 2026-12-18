@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react'
+
+export interface FrameChoice { id: string; name: string }
+
+interface Props {
+  /** The element the actions are for (the box, not its label). */
+  id: string
+  link: string | null
+  frames: FrameChoice[]
+  locked: boolean
+  /** A shape can carry a subtext; a text can have a background. The other is undefined. */
+  subtext?: boolean
+  background?: boolean
+  onCopyLink: () => void
+  onSetLink: (link: string | null) => void
+  onSubtext: (on: boolean) => void
+  onBackground: (on: boolean) => void
+}
+
+// What can be done with the one selected element: a link to it, and a link from it. Links are a first-class part of a diagram, not a thing in a menu.
+export function ElementActions({ id, link, frames, locked, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(link ?? '')
+  const [copied, setCopied] = useState(false)
+  const [problem, setProblem] = useState('')
+  useEffect(() => { setEditing(false); setValue(link ?? ''); setProblem('') }, [id, link])
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const save = (): void => {
+    const text = value.trim()
+    if (text) {
+      try { new URL(text, window.location.href) } catch { setProblem('That is not a link'); return }
+    }
+    onSetLink(text || null)
+    setEditing(false)
+  }
+
+  return (
+    <div className="element-actions" role="group" aria-label="Element actions">
+      <button className="btn-secondary" onClick={() => { onCopyLink(); setCopied(true) }} title="Copy a link that jumps to this element">{copied ? 'Copied' : 'Copy link to this'}</button>
+      {!locked && <button className={editing ? 'btn-primary' : 'btn-secondary'} onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
+      {!locked && subtext !== undefined && <button className="btn-secondary" onClick={() => onSubtext(!subtext)} title="A smaller line of text under the label, grouped with the shape">{subtext ? 'Remove subtext' : 'Add subtext'}</button>}
+      {!locked && background !== undefined && (
+        <label className="element-toggle" title="Fill a box behind the text in the colour of the canvas, so it can be read over anything">
+          <input type="checkbox" checked={background} onChange={(event) => onBackground(event.target.checked)} /> Text background
+        </label>
+      )}
+      {editing && (
+        <form className="element-link-form" onSubmit={(event) => { event.preventDefault(); save() }}>
+          <input value={value} onChange={(event) => { setValue(event.target.value); setProblem('') }} placeholder="Paste a link" aria-label="Link" autoFocus />
+          <select value="" onChange={(event) => { if (event.target.value) { setValue(`${window.location.origin}${window.location.pathname}?element=${event.target.value}`); setProblem('') } }} aria-label="Link to a frame">
+            <option value="">Or a frame…</option>
+            {frames.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+          {problem && <span className="dialog-error" role="alert">{problem}</span>}
+          <span className="element-link-buttons">
+            <button type="submit" className="btn-primary">Save</button>
+            {link && <button type="button" className="btn-secondary" onClick={() => { onSetLink(null); setEditing(false) }}>Remove</button>}
+          </span>
+        </form>
+      )}
+    </div>
+  )
+}

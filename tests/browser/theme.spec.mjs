@@ -34,9 +34,7 @@ for (const [action, done] of Object.entries(actions)) {
     await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
     await expect(darkCanvas(page)).toBeVisible();
 
-    await page.keyboard.down('Shift'); // plain right-click leaves a comment
     await page.mouse.click(640, 500, { button: 'right' });
-    await page.keyboard.up('Shift');
     await page.getByText(action, { exact: true }).click();
 
     await expect(done(page)).toBeVisible();

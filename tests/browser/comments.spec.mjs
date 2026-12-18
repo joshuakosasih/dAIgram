@@ -18,7 +18,9 @@ const pin = (page, n) => page.getByRole('button', { name: new RegExp(`^Comment $
 const center = async locator => { const b = await locator.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 
 async function comment(page, at, text, options = {}) {
+  await page.keyboard.down('Control');
   await page.mouse.click(at.x, at.y, { button: 'right', ...options });
+  await page.keyboard.up('Control');
   const box = page.getByRole('dialog', { name: 'New comment' });
   await box.getByRole('textbox').fill(text);
   await page.keyboard.press('Enter');
@@ -105,13 +107,17 @@ test('a pin stays on its element when the canvas is zoomed and scrolled', async 
   }).toBe(true);
 });
 
-test('Shift+right-click keeps the Excalidraw menu and adds no comment', async ({ page, request }) => {
+test('a plain right-click keeps the Excalidraw menu and adds no comment; Ctrl+right-click (Cmd on a Mac) is the comment', async ({ page, request }) => {
   await openCanvas(page, request);
-  await page.keyboard.down('Shift');
   await page.mouse.click(700, 500, { button: 'right' });
-  await page.keyboard.up('Shift');
   await expect(page.locator('.context-menu')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'New comment' })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('Meta');
+  await page.mouse.click(700, 500, { button: 'right' });
+  await page.keyboard.up('Meta');
+  await expect(page.getByRole('dialog', { name: 'New comment' })).toBeVisible();
+  await expect(page.locator('.context-menu')).toBeHidden();
 });
 
 test('the agent answers and resolves from outside, and the bubble shows it live', async ({ page, request }) => {
@@ -245,7 +251,9 @@ test('a failed save shows a notice and keeps the draft open', async ({ page, req
   await page.route('**/api/comments', route => route.request().method() === 'POST'
     ? route.fulfill({ status: 409, json: { success: false, error: 'Comments are limited to 200; delete some first' } })
     : route.continue());
+  await page.keyboard.down('Control');
   await page.mouse.click(600, 450, { button: 'right' });
+  await page.keyboard.up('Control');
   const box = page.getByRole('dialog', { name: 'New comment' });
   await box.getByRole('textbox').fill('too many');
   await page.keyboard.press('Enter');

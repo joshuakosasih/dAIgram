@@ -203,7 +203,7 @@ export function CommentLayer(props: Props): JSX.Element {
                 </button>
               </li>
             ))}
-            {comments.length === 0 && <li className="comment-empty">Right-click the canvas to leave one.</li>}
+            {comments.length === 0 && <li className="comment-empty">Ctrl+right-click (Cmd on a Mac) the canvas to leave one.</li>}
           </ul>
         </aside>
       )}
