@@ -10,7 +10,7 @@ import {
   hashElementsVersion,
   useHandleLibrary
 } from '@excalidraw/excalidraw'
-import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
 import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types'
 import type {
@@ -25,8 +25,12 @@ import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
 import { FrameTabs } from './components/FrameTabs'
 import { TableControls } from './components/TableControls'
+import { ElementActions } from './components/ElementActions'
+import { touch } from './utils/touch'
+import { actionTarget, backgroundOf, subtextOf, withSubtextAdded, withSubtextRemoved, withTextBackground } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
+import { withPlainBindings } from './utils/bindings'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
@@ -631,9 +635,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0
   anchoredIdsRef.current = new Set(comments.flatMap((c) => (c.anchorElementId ? [c.anchorElementId] : [])))
-
-  const touch = <T extends ExcalidrawElement>(element: T, patch: Partial<T>): T =>
-    ({ ...element, ...patch, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) })
 
   const updateFrames = (change: (all: readonly ExcalidrawElement[]) => ExcalidrawElement[]): void => {
     const api = excalidrawAPIRef.current
@@ -1601,8 +1602,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             setCommentDraft(null)
           }}
           onContextMenuCapture={(event) => {
-            // Shift+right-click, the menu key and a touch long-press keep Excalidraw's own menu.
-            if (event.shiftKey || event.button !== 2) return
+            // A comment is Ctrl+right-click (Cmd on a Mac). Any other right-click, the menu key and a touch long-press are Excalidraw's own menu.
+            if (!(event.ctrlKey || event.metaKey) || event.button !== 2) return
             event.preventDefault()
             event.stopPropagation()
             // Excalidraw's own handler clears the pressed state; without it the canvas stays busy and holds agent updates.
@@ -1658,6 +1659,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   }
                 }
               }
+              // An arrow just changed from an elbow arrow keeps the elbow's bindings, which a move would turn into the shapes' centres.
+              const plain = withPlainBindings(changedElements)
+              if (plain) excalidrawAPIRef.current?.updateScene({ elements: plain, captureUpdate: CaptureUpdateAction.NEVER })
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
@@ -1698,6 +1702,31 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             <div className="frame-dim-layer">
               <div className="frame-dim" style={{ left: at.x, top: at.y - 30, width: frame.width * zoom, height: frame.height * zoom + 30 }} />
             </div>
+          )
+        })()}
+        {sceneLoadStatus === 'ready' && viewState && (() => {
+          const target = actionTarget(sceneElements, viewState.selectedElementIds)
+          if (!target || target.type === 'arrow' || target.type === 'line' || target.type === 'freedraw' || target.type === 'frame') return null
+          const change = (elements: readonly ExcalidrawElement[], select?: string): void => {
+            excalidrawAPI?.updateScene({ elements: [...elements], ...(select ? { appState: { selectedElementIds: { [select]: true } } } : {}), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+            setViewTick((tick) => tick + 1)
+          }
+          const isText = target.type === 'text'
+          return (
+            <ElementActions
+              id={target.id}
+              link={target.link}
+              frames={frames.map((f) => ({ id: f.id, name: f.name }))}
+              locked={locked}
+              subtext={isText ? undefined : !!subtextOf(sceneElements, target.id)}
+              background={isText ? !!backgroundOf(sceneElements, target) : undefined}
+              onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${target.id}`)}
+              onSetLink={(link) => change(sceneElements.map((e) => (e.id === target.id ? touch(e, { link }) : e)))}
+              onSubtext={(on) => {
+                if (on) { const { scene, added } = withSubtextAdded(sceneElements, target, 'Subtext'); change(scene, added) } else change(withSubtextRemoved(sceneElements, target))
+              }}
+              onBackground={(on) => change(withTextBackground(sceneElements, target as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
+            />
           )
         })()}
         {!locked && sceneLoadStatus === 'ready' && viewState && (() => {

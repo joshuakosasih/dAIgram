@@ -89,6 +89,10 @@ For a new diagram, describe it with \`layout_diagram\` instead of choosing coord
 - **Process flows:** number the steps; under each step say what it reads, what it needs and what it produces.
 - **Decision trees:** one question per diamond, every branch labelled, each independent check as its own branch before the combined result.
 
+## The reader's question
+
+Start from what the reader wants to know and choose the view that answers it (component or class diagram, flowchart, entity diagram); begin small, let grouping and connections carry the explanation, and keep the human's arrangement. The skill's "Workflow: Diagram for a reader" has the detail.
+
 ## Checking your work
 
 After moving things around, confirm with \`extract_diagram\` or \`diff_diagram\` that no connection came unbound.

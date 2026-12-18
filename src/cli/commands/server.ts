@@ -58,6 +58,7 @@ export async function status(argv: string[]): Promise<void> {
     sync = await getSyncStatus();
   } catch { /* health is enough */ }
 
+  const { success: _ok, timestamp: _at, elementCount: _count, websocketClients: _clients, ...rest } = sync;
   const cli = packageVersion();
   const mismatch = versionMismatch(cli, health.version, health.durable_state_enabled);
   if (mismatch) note(`warning: ${mismatch}`);
@@ -68,10 +69,11 @@ export async function status(argv: string[]): Promise<void> {
     version: { cli, server: health.version, match: !mismatch, ...(mismatch ? { note: mismatch } : {}) },
     // Prefer the pid the server reports about itself; the pidfile can be stale
     pid: health.pid ?? readPidFile(canvasPort()) ?? undefined,
+    canvas: health.canvas,
     elements: health.elements_count,
     browserClients: health.websocket_clients,
     // Older servers predate the headless renderer and only report tabs
     renderers: health.renderers ?? { node: false, browser: health.websocket_clients },
-    ...sync
+    ...rest
   });
 }

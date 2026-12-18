@@ -34,7 +34,11 @@ export async function arrange(argv: string[]): Promise<void> {
     offset: { takesValue: true },
     frame: { takesValue: true },
     dx: { takesValue: true },
-    dy: { takesValue: true }
+    dy: { takesValue: true },
+    title: { takesValue: true },
+    color: { takesValue: true },
+    padding: { takesValue: true },
+    trunk: { takesValue: false }
   });
 
   const op = positionals[0];

@@ -450,6 +450,12 @@
         .excalidraw .ToolIcon:has([data-testid="toolbar-line"]) { order: 20; }
         .excalidraw .App-toolbar__extra-tools-trigger { order: 21; }
 
+        .element-actions { position: absolute; left: 16px; bottom: 108px; z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 190px; padding: 8px; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.18); }
+        .element-actions button, .element-actions input, .element-actions select { padding: 7px 8px; font-size: 14px; }
+        .element-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .element-link-form { display: flex; flex-direction: column; gap: 6px; }
+        .element-link-buttons { display: flex; gap: 6px; }
+        .app[data-theme="dark"] .element-actions { background: #2b2b33; }
         .dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.4); }
         .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, 100%); border-radius: 12px; background: #fff; color: #1b1b1f; box-shadow: 0 12px 40px rgba(0,0,0,0.3); overflow: hidden; }
         .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid #e3e3e8; }

@@ -1822,6 +1822,7 @@ app.get('/health', (req: Request, res: Response) => {
     status: 'healthy',
     version: packageVersion(),
     timestamp: new Date().toISOString(),
+    canvas: canvas.id,
     elements_count: canvas.elements.size,
     websocket_clients: clientsOf(canvas).size,
     // Image renderers available right now: headless (always, in-process) and
