@@ -132,6 +132,21 @@ await check('tool failures reach the model, and huge results are truncated', asy
   assert.deepEqual([results[1].isError, results[1].content], [true, 'exploded']);
 });
 
+await check('a call repeated with the same result is told it changed nothing; a different result, or other arguments, is not', async () => {
+  const call = (id, name, input) => async function* () { yield { type: 'tool_use', id, name, input }; yield { type: 'stop', reason: 'tool_use' }; };
+  const provider = scripted([call('a', 'route', { ids: ['x'] }), call('b', 'route', { ids: ['x'] }), call('c', 'route', { ids: ['y'] }), call('d', 'route', { ids: ['x'] }),
+    async function* () { yield { type: 'text', text: 'done' }; yield { type: 'stop', reason: 'end' }; }]);
+  const seen = [];
+  const wrapped = { ...provider, async *stream(req) { seen.push(structuredClone(req.messages)); yield* provider.stream(req); } };
+  let n = 0;
+  await collect(runConversation('go', baseOptions(wrapped, { maxSteps: 8, callTool: async () => ({ text: ++n === 4 ? 'changed' : 'same', isError: false }) })));
+  const result = step => seen[step].at(-1).content[0].content;
+  assert.equal(result(1), 'same', 'the first call is not remarked on');
+  assert.match(result(2), /same call with the same result.*changed nothing/s, 'the repeat is');
+  assert.equal(result(3), 'same', 'other arguments are a different call');
+  assert.equal(result(4), 'changed', 'the same call with a new result is not');
+});
+
 await check('a reply cut off by the token limit explains how to raise it', async () => {
   const mock = await mockModel('openai', () => ({ chunks: [
     { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'batch_create_elements', arguments: '{"elements":[{"ty' } }] } }] },

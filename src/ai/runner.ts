@@ -31,6 +31,7 @@ async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: 
 export async function* runConversation(userMessage: string, options: RunOptions): AsyncGenerator<RunEvent> {
   const { provider, model, signal } = options;
   let steps = 0;
+  const seen = new Map<string, string>();
   try {
     const key = await options.resolver.resolve(provider.id);
     const messages: Message[] = [...(options.history ?? []), { role: 'user', content: [{ type: 'text', text: userMessage }] }];
@@ -63,9 +64,12 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       for (const call of calls) {
         if (signal?.aborted) break;
         const result = await runTool(call, options);
+        const repeat = `${call.name} ${JSON.stringify(call.input)}`;
+        const unchanged = seen.get(repeat) === result.text;
+        seen.set(repeat, result.text);
         options.log?.(`tool ${call.name} ${result.isError ? `failed: ${result.text.slice(0, 200)}` : 'ok'}`);
         yield { type: 'tool', name: call.name, isError: result.isError, ...(result.isError ? { detail: result.text.slice(0, 200) } : {}) };
-        results.push({ type: 'tool_result', toolUseId: call.id, content: truncate(result.text), isError: result.isError });
+        results.push({ type: 'tool_result', toolUseId: call.id, content: truncate(unchanged ? `${result.text}\n\n(This is the same call with the same result as before, so it changed nothing: stop, or try something different.)` : result.text), isError: result.isError });
       }
       if (signal?.aborted) break;
       messages.push({ role: 'user', content: results });
