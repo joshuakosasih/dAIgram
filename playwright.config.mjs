@@ -19,7 +19,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'node dist/server.js',
-    env: { HOST: '127.0.0.1', PORT: String(port), LOG_LEVEL: 'error', EXPRESS_SERVER_URL: baseURL },
+    env: { HOST: '127.0.0.1', PORT: String(port), LOG_LEVEL: 'error', DAIGRAM_TUTORIAL: 'off', EXPRESS_SERVER_URL: baseURL },
     url: `${baseURL}/health`,
     reuseExistingServer: false,
     timeout: 15000,

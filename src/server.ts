@@ -57,6 +57,7 @@ import {
   releaseDurableStateLock,
 } from './core/canvas-persistence.js';
 import type { DurableStateStatus } from './core/canvas-persistence.js';
+import { tutorialScene } from './core/tutorial.js';
 
 function mutationErrorStatus(error: unknown, fallback: number): number {
   if (error instanceof CanvasPersistenceError) return 500;
@@ -1921,11 +1922,28 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
+// A first start gets a canvas that teaches the editor, built from its own parts. It is made once: a deleted one stays deleted.
+function seedTutorial(canvas: Canvas): void {
+  const now = new Date().toISOString();
+  const { elements, comments } = tutorialScene(now);
+  const created = elements.map(data => {
+    const params = CreateElementSchema.parse(data);
+    return withLabelFont({ id: params.id || generateId(), ...params, fontFamily: normalizeFontFamily(params.fontFamily), createdAt: now, updatedAt: now, version: 1 });
+  });
+  resolveArrowBindings(canvas, created, false);
+  commitCanvasMutation(canvas, () => {
+    created.forEach(el => canvas.elements.set(el.id, el));
+    comments.forEach(comment => canvas.comments.set(comment.id, comment));
+  });
+}
+
 async function startServer(): Promise<void> {
   acquireDurableStateLock();
   let durableState: DurableStateStatus;
   try {
+    const first = process.env.DAIGRAM_TUTORIAL !== 'off' && registry.isFresh();
     durableState = registry.openMain();
+    if (first) seedTutorial(registry.create('Tutorial'));
   } catch (error) {
     releaseDurableStateLockSafely();
     throw error;

@@ -43,6 +43,11 @@ export class CanvasRegistry {
 
   constructor(private readonly root: string | null) {}
 
+  // A data directory with no saved scene and no other canvas has never been used. Without one, nothing is kept, so every start is the first.
+  isFresh(): boolean {
+    return !this.root || (!existsSync(join(this.root, CANVASES_DIR)) && !existsSync(join(this.root, STATE_FILE_NAME)));
+  }
+
   // Call once the data directory lock is held.
   openMain(): DurableStateStatus {
     return this.load(MAIN_CANVAS_ID, this.root).status;

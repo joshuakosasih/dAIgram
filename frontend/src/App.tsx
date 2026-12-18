@@ -27,6 +27,7 @@ import { FrameTabs } from './components/FrameTabs'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
 import { touch } from './utils/touch'
+import { TutorialHint } from './components/TutorialHint'
 import { actionTarget, backgroundOf, subtextOf, withSubtextAdded, withSubtextRemoved, withTextBackground } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
@@ -1704,6 +1705,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </div>
           )
         })()}
+        {sceneLoadStatus === 'ready' && canvasId === 'main' && sceneElements.every((e) => e.isDeleted) && <TutorialHint onOpen={() => void switchCanvas('tutorial')} />}
         {sceneLoadStatus === 'ready' && viewState && (() => {
           const target = actionTarget(sceneElements, viewState.selectedElementIds)
           if (!target || target.type === 'arrow' || target.type === 'line' || target.type === 'freedraw' || target.type === 'frame') return null
