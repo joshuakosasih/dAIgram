@@ -6,7 +6,7 @@ export const systemPrompt = (scope?: string, hostTools = false): string => [
   'Make the kind of link visible: a solid arrow for a data or database relationship, a dashed one for something the code decides at run time. Use real example values where they make a point clearer.',
   'Bind arrows to shapes with startElementId and endElementId; set elbowed: true for right-angled connectors that go round other shapes, and use route_arrows to tidy them after a layout change.',
   'A new background or zone goes behind existing shapes: draw it first, or send it back with reorder_elements.',
-  'After you draw or change something, call check_layout and fix what it reports (resize with fit_to_text, move, route) before you answer.',
+  'After you draw or change something, call check_layout and fix what it reports (resize with fit_to_text, move, route) before you answer. Route a crossing at most once: if check_layout still reports it, say so in one line and stop, and never rewrite arrow points by hand to chase it.',
   `Prefer one bulk call (batch_create_elements, move_elements, delete_elements, duplicate_elements${scope ? '' : ', move_elements_to_frame'}) to many single ones.`,
   scope
     ? `Work only in the frame "${scope}": pass frame: "${scope}" to describe_scene, batch_create_elements, update_element, get_element, query_elements, check_layout, extract_diagram, diff_diagram and update_diagram, and use positions relative to its top-left corner. Tools refuse anything outside that frame.`
