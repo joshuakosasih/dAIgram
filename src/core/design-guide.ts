@@ -89,6 +89,10 @@ For a new diagram, describe it with \`layout_diagram\` instead of choosing coord
 - **Process flows:** number the steps; under each step say what it reads, what it needs and what it produces.
 - **Decision trees:** one question per diamond, every branch labelled, each independent check as its own branch before the combined result.
 
+## The reader's question
+
+Start from what the reader wants to know and choose the view: component or class diagram to find where something lives, flowchart for a journey or a decision, entity diagram for stored relationships. Begin small and expand where the questions lead. Let grouping and connections carry the explanation, give each kind of arrow one meaning and join the real child component, not the box around it. Keep the human's arrangement: make focused changes, do not re-lay out the whole diagram.
+
 ## Checking your work
 
 After moving things around, confirm with \`extract_diagram\` or \`diff_diagram\` that no connection came unbound.

@@ -11,7 +11,9 @@ function readPackage(): { version?: string; bugs?: { url?: string } } {
   }
 }
 
-export const packageVersion = (): string => readPackage().version ?? 'unknown';
+// Read once, when the process starts: one that outlives an upgrade of the package still runs the code it loaded, and must say so.
+const loaded = readPackage().version ?? 'unknown';
+export const packageVersion = (): string => loaded;
 
 /** Where problems with daigram are reported (the `bugs` URL of package.json). */
 export const issuesUrl = (): string | undefined => readPackage().bugs?.url;

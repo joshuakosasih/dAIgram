@@ -242,6 +242,25 @@ try {
     const bad = await mcp('create_container', { ids: ['x', 'nope'], title: 'Z' }).catch(error => ({ error: String(error) }));
     assert.ok(bad.success !== true);
   });
+
+  await check('the CLI takes the options of arrange container and arrange route --trunk, and status says which canvas its counts are of', async () => {
+    const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.json());
+    await send('DELETE', '/api/elements/clear');
+    await send('POST', '/api/elements/batch', { elements: [box('p', 100, 100), box('q', 400, 100)] });
+    const cli = (...args) => spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, encoding: 'utf8' });
+    const container = cli('arrange', 'container', '--ids', 'p,q', '--title', 'Backend', '--color', 'blue', '--padding', '30');
+    assert.equal(container.status, 0, container.stderr);
+    assert.equal(JSON.parse(container.stdout).success, true);
+    const scene = (await send('GET', '/api/elements')).elements;
+    assert.ok(scene.some(e => e.type === 'text' && e.text === 'Backend'));
+    await send('POST', '/api/elements/batch', { elements: [{ id: 'ar', type: 'arrow', x: 0, y: 0, start: { id: 'p' }, end: { id: 'q' }, elbowed: true }] });
+    const route = cli('arrange', 'route', '--ids', 'ar', '--trunk');
+    assert.equal(route.status, 0, route.stderr);
+    assert.equal((await send('GET', '/api/elements')).elements.find(e => e.id === 'ar').customData.trunk, true);
+    const status = JSON.parse(cli('status').stdout);
+    assert.equal(status.canvas, 'main');
+    assert.ok(!('elementCount' in status) && !('websocketClients' in status), 'one name for each count');
+  });
 } finally {
   child.kill('SIGTERM');
 }

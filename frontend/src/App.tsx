@@ -27,6 +27,7 @@ import { FrameTabs } from './components/FrameTabs'
 import { TableControls } from './components/TableControls'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
+import { withPlainBindings } from './utils/bindings'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
@@ -1658,6 +1659,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   }
                 }
               }
+              // An arrow just changed from an elbow arrow keeps the elbow's bindings, which a move would turn into the shapes' centres.
+              const plain = withPlainBindings(changedElements)
+              if (plain) excalidrawAPIRef.current?.updateScene({ elements: plain, captureUpdate: CaptureUpdateAction.NEVER })
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.

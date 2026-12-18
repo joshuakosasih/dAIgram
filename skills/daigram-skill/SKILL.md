@@ -201,6 +201,17 @@ The intermediate waypoint `[50, -40]` lifts the arrow upward. `roundness: {type:
 
 ---
 
+## Workflow: Diagram for a reader (from a study of real use)
+
+- **Start from the reader's question**, then choose the view: a class or component diagram to find where something lives, a flowchart for a journey or a decision, an entity diagram for stored relationships. The wrong view is rework even when every box is right.
+- **Build up in small steps**: a small overview first, then expand where the questions lead. Keep a small breakdown in the same frame; when the overview gets crowded, give the detail its own clearly titled frame next to it.
+- **Let structure carry the explanation.** Grouping and connections say how things relate; boxes side by side do not. Short labels and a few purpose notes beat paragraphs.
+- **Keep dimensions apart**: for example responsibility (what it does) and implementation family (how it is built) are different groupings, so use grouping for one and a consistent colour for the other.
+- **Give arrows one meaning each** (dependency, order of execution and data mapping are different), and join the actual child component, not the box around it. Order the arrows that fan out to match the order of their destinations; a shared trunk is fine when the relationships stay clear.
+- **Keep the human's arrangement and style.** Their edits show a clearer mental model: make focused changes, do not rebuild or re-lay out the whole diagram again and again.
+- **Build for more editing**: text belongs to its box, connectors are bound to their ends, a container has explicit members. A picture that only looks connected is not enough: use `check`.
+- **Read the discussion**: pinned comments, freehand marks and the text beside them. Leave an answered thread open unless asked to resolve it.
+
 ## Workflow: Iterative Refinement
 
 Pairing `describe` with `screenshot` is what makes this skill powerful.
