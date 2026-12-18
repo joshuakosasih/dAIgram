@@ -6,6 +6,8 @@ const intentOf = (element: ExcalidrawElement): Intent => (element.customData?.in
 // The thickness of a lifeline when it is drawn (src/core/sequence-layout.ts): a group stretched to a new size scales it by the
 // same factor as everything else, so how thick it is now says how much the group was scaled.
 const LIFELINE_WIDTH = 10
+// The size of a participant's title when it is drawn.
+const TITLE_SIZE = 16
 const MIN_LIFELINE = 40
 
 const touch = <T extends ExcalidrawElement>(element: T, patch: Partial<T>): T =>
@@ -25,7 +27,9 @@ export function withParticipantsRestored(elements: readonly ExcalidrawElement[])
     if (Math.abs(scale - 1) < 0.02 || !lane) continue
     const header = elements.find((e) => !e.isDeleted && e.type === 'rectangle' && e.groupIds[0] === lane && e.id !== lifeline.id
       && intentOf(e).part !== 'port' && Math.abs(e.y + e.height - lifeline.y) < 2)
-    if (!header) continue
+    const title = header && elements.find((e) => e.type === 'text' && e.containerId === header.id)
+    // Only a group scaled as a whole is restored: a lifeline widened alone leaves the title at its size.
+    if (!header || !title || title.type !== 'text' || Math.abs(title.fontSize / TITLE_SIZE - scale) > 0.02) continue
     const [width, height] = [header.width / scale, header.height / scale]
     const centre = header.x + header.width / 2
     const bottom = lifeline.y + lifeline.height
