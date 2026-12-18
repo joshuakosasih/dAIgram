@@ -65,9 +65,9 @@ export async function drawDiagram(args: unknown) {
   const made = new Set(created.map(e => e.id));
   const found = checkLayout(await getElements()).issues.filter(i => i.ids.some(id => made.has(id)));
   // A crossing the router left is not something the caller can fix by routing again: it is a note, not a to-do.
+  const crossings = found.filter(i => i.kind === 'crossing-arrows').length;
   const issues = found.filter(i => i.kind !== 'crossing-arrows').slice(0, 10);
-  const crossings = found.length - found.filter(i => i.kind !== 'crossing-arrows').length;
-  return { success: true, count: created.length, ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}), ...(crossings ? { note: `${crossings} pair${crossings > 1 ? 's' : ''} of arrows cross where they meet a shape, which the layout could not avoid; check_layout lists them. Leave them and say so: do not draw the arrows again by hand.` } : {}) };
+  return { success: true, count: created.length, ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}), ...(crossings ? { note: `${crossings} arrow crossing(s) the layout could not avoid: leave them and say so, do not redraw arrows by hand.` } : {}) };
 }
 
 // The whole canvas, or one frame and what is on it.
