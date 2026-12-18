@@ -39,6 +39,8 @@ import { importScene } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { bindingsOf, followEnds, reconcileBindings } from './core/binding-integrity.js';
+import { mergeSchema, readSchema, schemaDiagram } from './core/sql-schema.js';
+import type { DiagramSpec } from './core/diagram-layout.js';
 import { arrowEnds } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
@@ -1224,6 +1226,23 @@ app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-str
     res.json({ success: true, imported: result.count, files: result.fileCount, mode: result.mode, ...(result.origin ? { origin: result.origin } : {}) });
   } catch (error) {
     res.status(400).json({ success: false, error: (error as Error).message });
+  }
+});
+
+// The ER diagram that SQL migrations leave behind, from the files sent; with `into` and `group`, merged into a diagram spec, with what changed.
+const SchemaRequest = z.object({
+  files: z.array(z.object({ name: z.string().max(200), sql: z.string().max(1_000_000) })).min(1).max(500),
+  into: z.object({ nodes: z.array(z.any()) }).passthrough().optional(),
+  group: z.string().max(200).optional()
+}).refine((body) => !body.into || !!body.group, { message: 'into needs group: the group of the tables that come from the schema' });
+app.post('/api/schema', (req: Request, res: Response) => {
+  try {
+    const { files, into, group } = SchemaRequest.parse(req.body ?? {});
+    const read = readSchema(files);
+    const derived = schemaDiagram(read);
+    res.json({ success: true, ...(into ? mergeSchema(into as unknown as DiagramSpec, derived, group!) : derived), ...(read.warnings.length ? { warnings: read.warnings } : {}) });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error instanceof z.ZodError ? error.issues[0]?.message ?? 'invalid request' : (error as Error).message });
   }
 });
 

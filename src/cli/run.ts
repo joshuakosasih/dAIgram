@@ -10,6 +10,7 @@ import { frame } from './commands/frame.js';
 import { ai } from './commands/ai.js';
 import { arrange } from './commands/arrange.js';
 import { check } from './commands/check.js';
+import { schema } from './commands/schema.js';
 import { diff, extract, layout, updateDiagramCommand } from './commands/layout.js';
 import { installSkill } from './commands/install-skill.js';
 import { feedback } from './commands/feedback.js';
@@ -49,6 +50,7 @@ const COMMANDS: Record<string, Command> = {
   'update-diagram': { handler: updateDiagramCommand, summary: 'Change the diagram on the canvas: add, rename, recolour, remove nodes and arrows; nothing that is there moves', usage: 'update-diagram [change.json|-] [--dry-run] [--frame <name|id>]  ({add:{nodes:[{id,label,kind?,group?}],edges:[{from,to,label?,style?}]},change:{nodes:[{node,label?,color?}],edges:[{from,to,label?,style?}]},remove:{nodes:[...],edges:[{from,to}]}})' },
   extract: { handler: extract, summary: "Read the canvas's diagram (nodes, edges, groups) as JSON or Mermaid", usage: 'extract [--frame <name|id>] [--mermaid]' },
   diff: { handler: diff, summary: 'Compare a definition of the diagram with the canvas: missing, extra, changed, reversed', usage: 'diff [definition.json|-] [--frame <name|id>] | diff --mermaid <file.mmd|->' },
+  schema: { handler: schema, summary: 'The ER diagram that SQL migrations leave behind, as a diagram spec; --into merges it into a spec that exists and says what changed (no canvas needed)', usage: 'schema <migration.sql | folder> [...] [--into diagram.json --group "<group>"]' },
   check: { handler: check, summary: 'Report what makes the diagram hard to read: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes', usage: 'check [--frame <name|id>]' },
   share: { handler: scene.share, summary: 'Export to a shareable excalidraw.com URL', usage: 'share' },
   clear: { handler: scene.clear, summary: 'Clear the whole canvas', usage: 'clear --yes' },
