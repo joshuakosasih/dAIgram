@@ -87,3 +87,42 @@ test('a link to another host is not followed, a shape on top hides the link unde
   await ctrlClick(page, await paintedBox(page, [153, 233, 242]), 'Control');
   await on(page, 'Beta');
 });
+
+test('a link glides to its frame, and Back glides back even when pressed while it is still moving', async ({ page, request }) => {
+  await open(page, request);
+  await page.evaluate(() => {
+    window.__lefts = [];
+    const scan = () => {
+      const canvas = document.querySelector('canvas.static');
+      const { width, height } = canvas;
+      const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      let left = Infinity;
+      for (let y = 0; y < height; y += 8) for (let x = 0; x < width; x += 8) {
+        const i = (y * width + x) * 4;
+        if (Math.abs(data[i] - 255) < 6 && Math.abs(data[i + 1] - 201) < 6 && Math.abs(data[i + 2] - 201) < 6) left = Math.min(left, x);
+      }
+      window.__lefts.push(left === Infinity ? null : left);
+      window.__sampling = requestAnimationFrame(scan);
+    };
+    scan();
+  });
+  const start = await paintedBox(page, BLUE);
+  await ctrlClick(page, start, 'Control');
+  await on(page, 'Beta');
+  await page.waitForTimeout(900);
+  const lefts = await page.evaluate(() => { cancelAnimationFrame(window.__sampling); return window.__lefts.filter(l => l !== null); });
+  const distinct = [...new Set(lefts)];
+  expect(distinct.length, 'the frame is seen at several places on its way in').toBeGreaterThan(4);
+  expect(lefts.every((l, i) => i === 0 || l <= lefts[i - 1] + 2), 'moving one way').toBe(true);
+
+  // Back pressed while the glide is still moving is not undone by it.
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.waitForTimeout(900);
+  const home = await paintedBox(page, BLUE);
+  await ctrlClick(page, home, 'Control');
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.waitForTimeout(900);
+  const again = await paintedBox(page, BLUE);
+  expect(Math.abs(again.left - home.left) + Math.abs(again.top - home.top)).toBeLessThan(4);
+});

@@ -34,6 +34,7 @@ import { withPlainBindings } from './utils/bindings'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
+import { glideTo, viewAfter } from './utils/glide'
 import { activeFrameId, frameFromHash, hashForFrame, listFrames, nextFrameRect, ownsHash, uniqueFrameName } from './utils/frames'
 import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
@@ -668,6 +669,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   // A link jumps like a tab does; the views it left are kept, so Back (or Alt+Left) returns to them one by one.
   const [trail, setTrail] = useState<View[]>([])
+  const glideRef = useRef<(() => void) | null>(null)
   const followLink = (link: string | null | undefined): boolean => {
     const api = excalidrawAPIRef.current
     const id = linkedId(link)
@@ -675,18 +677,18 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     if (!api || !target) return false
     const { scrollX, scrollY, zoom } = api.getAppState()
     setTrail((views) => [...views, { scrollX, scrollY, zoom: zoom.value }])
-    // Not animated: Back right after a jump would otherwise be undone by the animation still running.
-    api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false })
+    glideRef.current?.()
+    const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false }))
+    glideRef.current = glideTo(api, end)
     return true
   }
   const goBack = (): void => {
     const view = trail[trail.length - 1]
-    if (!view) return
+    const api = excalidrawAPIRef.current
+    if (!view || !api) return
     setTrail(trail.slice(0, -1))
-    excalidrawAPIRef.current?.updateScene({
-      appState: { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: view.zoom as never } },
-      captureUpdate: CaptureUpdateAction.NEVER
-    })
+    glideRef.current?.()
+    glideRef.current = glideTo(api, view)
   }
 
   // On the window, as a click that follows a link does not give the canvas the focus.
