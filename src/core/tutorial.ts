@@ -45,25 +45,27 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     shape(i, 'rectangle', `tutorial-go-${i + 1}-${to + 1}`, side === 'left' ? 40 : 640, 490, 220, 46, label,
       { link: linkTo(frameId(to)), backgroundColor: side === 'left' ? '#e9ecef' : '#b2f2bb' });
 
-  title(0, 'daigram', 'You and an AI agent, drawing on one canvas.');
-  await diagram(0, 60, 170, {
-    direction: 'right', idPrefix: 'w-',
+  text(0, 'tutorial-title-1', 40, 32, 'Welcome to daigram', 36);
+  text(0, 'tutorial-intro', 40, 100, 'A whiteboard where you and an AI agent draw on the same canvas.\nThis tutorial is a canvas like any other: change it, or delete it\nfrom the Canvases panel when you are done.', 22);
+  text(0, 'tutorial-tabs', 40, 250, 'Each frame has a tab along the bottom.\nClick one, or use the green button.', 20, { strokeColor: MUTED });
+  await diagram(0, 460, 250, {
+    direction: 'right', spacing: 30, idPrefix: 'w-',
     nodes: [{ id: 'you', label: 'You', kind: 'person' }, { id: 'canvas', label: 'Canvas', color: 'green' }, { id: 'ai', label: 'AI agent', color: 'purple' }],
     edges: [{ from: 'you', to: 'canvas' }, { from: 'ai', to: 'canvas' }]
   });
   go(0, 1, 'Start the tour →', 'right');
 
-  title(1, 'Draw', 'Press a key, then drag on the canvas.');
-  shape(1, 'rectangle', 'tutorial-key-r', 60, 150, 140, 80, 'R');
-  shape(1, 'diamond', 'tutorial-key-d', 250, 135, 140, 110, 'D', { backgroundColor: '#ffec99' });
-  shape(1, 'ellipse', 'tutorial-key-o', 440, 150, 140, 80, 'O', { backgroundColor: '#b2f2bb' });
-  shape(1, 'rectangle', 'tutorial-key-a', 630, 150, 140, 80, 'A  →', { backgroundColor: '#ffc9c9' });
-  await diagram(1, 60, 300, { direction: 'right', idPrefix: 'd-', nodes: [{ id: 'client', label: 'Client' }, { id: 'server', label: 'Server', color: 'green' }], edges: [{ from: 'client', to: 'server' }] });
-  text(1, 'tutorial-drag', 560, 330, '← drag the Server: the arrow follows', 18, { strokeColor: MUTED });
+  title(1, 'Draw', 'Pick a shape from the toolbar, or press its key. Double-click a shape\nto type its label.');
+  shape(1, 'rectangle', 'tutorial-key-r', 60, 175, 140, 80, 'R');
+  shape(1, 'diamond', 'tutorial-key-d', 250, 160, 140, 110, 'D', { backgroundColor: '#ffec99' });
+  shape(1, 'ellipse', 'tutorial-key-o', 440, 175, 140, 80, 'O', { backgroundColor: '#b2f2bb' });
+  shape(1, 'rectangle', 'tutorial-key-a', 630, 175, 140, 80, 'A  →', { backgroundColor: '#ffc9c9' });
+  await diagram(1, 60, 330, { direction: 'right', idPrefix: 'd-', nodes: [{ id: 'client', label: 'Client' }, { id: 'server', label: 'Server', color: 'green' }], edges: [{ from: 'client', to: 'server' }] });
+  text(1, 'tutorial-drag', 440, 330, '← Drag the Server: the arrow stays\nattached. Select anything and a card\nat the left offers its actions.', 18, { strokeColor: MUTED });
   go(1, 0, '← Welcome', 'left');
   go(1, 2, 'Links →', 'right');
 
-  title(2, 'Links', 'Select a shape, then Set link. Ctrl+click it (Cmd on a Mac) to jump.');
+  title(2, 'Links', 'Select a shape, then Copy link to this, or Set link to open another frame.\nCtrl+click (Cmd+click on a Mac) a linked shape to follow it.');
   await diagram(2, 60, 200, {
     direction: 'right', idPrefix: 'l-',
     nodes: [{ id: 'web', label: 'Web app' }, { id: 'checkout', label: 'Checkout', color: 'orange', link: '4. Inside Checkout' }, { id: 'db', label: 'Orders', kind: 'database' }],
@@ -81,15 +83,15 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
   });
   go(3, 2, '← Back to Links', 'left');
 
-  title(4, 'Comments', 'Ctrl+right-click anywhere (Cmd on a Mac).');
+  title(4, 'Comments', 'Ctrl+right-click (Cmd+right-click on a Mac) anywhere to leave one.\nAn AI agent can read and answer them.');
   shape(4, 'rectangle', 'tutorial-commented', 120, 200, 300, 100, 'Pin a comment here', { backgroundColor: '#ffc9c9' });
   shape(4, 'rectangle', 'tutorial-try-comment', 520, 200, 300, 100, 'Try it: leave your own', { backgroundColor: 'transparent', strokeStyle: 'dashed' });
-  text(4, 'tutorial-plain', 40, 360, 'A plain right-click is the usual menu.', 20, { strokeColor: MUTED });
+  text(4, 'tutorial-plain', 40, 360, 'A plain right-click opens the usual menu.', 20, { strokeColor: MUTED });
   go(4, 2, '← Links', 'left');
   go(4, 5, 'Components →', 'right');
 
-  title(5, 'Components', 'Library, top right.');
-  await diagram(5, 60, 130, {
+  title(5, 'Components', 'The Library button (top right) holds these, and a table and a\nsequence participant. Click one to place it.');
+  await diagram(5, 60, 150, {
     direction: 'right', idPrefix: 'k-',
     nodes: [
       { id: 'customer', label: 'Customer', kind: 'person' }, { id: 'net', label: 'Internet', kind: 'cloud' },
@@ -97,17 +99,17 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     ],
     edges: [{ from: 'customer', to: 'net' }, { from: 'net', to: 'jobs' }, { from: 'jobs', to: 'users' }]
   });
-  shape(5, 'rectangle', 'tutorial-apollo', 60, 330, 220, 100, 'Apollo', { groupIds: ['tutorial-apollo-group'] });
-  text(5, 'tutorial-apollo-sub', 60 + 110 - 20, 330 + 100 / 2 + 16, '{key}', 14, { groupIds: ['tutorial-apollo-group'], strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo' } });
-  text(5, 'tutorial-subtext', 60, 445, 'Add subtext', 18, { strokeColor: MUTED });
-  shape(5, 'rectangle', 'tutorial-stripe', 500, 325, 300, 100, '', { backgroundColor: '#ffc9c9' });
-  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(5).x + 520, y: at(5).y + 345, width: 260, height: 60, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, boundElements: [{ type: 'text', id: 'tutorial-readable' }], customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(5).id });
-  elements.push({ id: 'tutorial-readable', type: 'text', x: at(5).x + 550, y: at(5).y + 362, text: 'Readable on any colour', fontSize: 20, containerId: 'tutorial-readable-bg', textAlign: 'center', verticalAlign: 'middle', frameId: at(5).id });
-  text(5, 'tutorial-background', 500, 445, 'Text background', 18, { strokeColor: MUTED });
+  shape(5, 'rectangle', 'tutorial-apollo', 60, 300, 220, 100, 'Apollo', { groupIds: ['tutorial-apollo-group'] });
+  text(5, 'tutorial-apollo-sub', 60 + 110 - 20, 300 + 100 / 2 + 16, '{key}', 14, { groupIds: ['tutorial-apollo-group'], strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo' } });
+  text(5, 'tutorial-subtext', 60, 410, 'Select a shape,\nthen Add subtext', 18, { strokeColor: MUTED });
+  shape(5, 'rectangle', 'tutorial-stripe', 500, 295, 300, 100, '', { backgroundColor: '#ffc9c9' });
+  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(5).x + 520, y: at(5).y + 315, width: 260, height: 60, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, boundElements: [{ type: 'text', id: 'tutorial-readable' }], customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(5).id });
+  elements.push({ id: 'tutorial-readable', type: 'text', x: at(5).x + 550, y: at(5).y + 332, text: 'Readable on any colour', fontSize: 20, containerId: 'tutorial-readable-bg', textAlign: 'center', verticalAlign: 'middle', frameId: at(5).id });
+  text(5, 'tutorial-background', 500, 410, 'Select a text, then\ntick Text background', 18, { strokeColor: MUTED });
   go(5, 4, '← Comments', 'left');
   go(5, 6, 'The AI →', 'right');
 
-  title(6, 'Work with an AI', 'Chat, top right. Ask, and watch it draw.');
+  title(6, 'Work with an AI', 'Chat (top right) opens a drawer: ask for a diagram or a change,\nand the agent draws it while you watch.');
   shape(6, 'rectangle', 'tutorial-ask', 60, 150, 300, 80, '"Draw a login flow"', { backgroundColor: '#d0bfff', roundness: { type: 3 } });
   await diagram(6, 560, 110, {
     direction: 'down', spacing: 30, idPrefix: 'a-',
