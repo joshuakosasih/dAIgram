@@ -89,6 +89,7 @@ test('a link to another host is not followed, a shape on top hides the link unde
   await on(page, 'Beta');
   await page.getByRole('button', { name: '← Back' }).click();
   await on(page, 'Alpha');
+  await page.waitForTimeout(800); // the glide back settles, so the box measured is where it stays
   await ctrlClick(page, await paintedBox(page, [153, 233, 242]), 'Control');
   await on(page, 'Beta');
 });
