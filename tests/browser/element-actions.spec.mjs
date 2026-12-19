@@ -161,17 +161,40 @@ test('a subtext comes back with its shape when the deletion is undone', async ({
   expect(els.some(e => e.customData?.subtextOf === 'a')).toBe(true);
 });
 
-test('a duplicated shape and subtext leave the original with one subtext, and the copy\'s text plain', async ({ page, request }) => {
+const pairs = els => els.filter(e => e.customData?.subtextOf).map(e => [e.customData.subtextOf, e.text, !!els.find(s => s.id === e.customData.subtextOf && s.type === 'rectangle')]);
+
+test('a shape duplicated with its subtext, by Ctrl+D, has its own copy of the subtext and the original keeps its own', async ({ page, request }) => {
   await page.mouse.click(180, 252);
   await setSubtext(page, '{key}');
   await page.mouse.click(1000, 700);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+d');
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(600);
+  await sync(page);
+  const found = pairs(await live(request));
+  expect(found.length, 'two subtexts').toBe(2);
+  expect(new Set(found.map(([shapeId]) => shapeId)).size, 'for two different shapes').toBe(2);
+  expect(found.every(([, text, isShape]) => text === '{key}' && isShape)).toBe(true);
+});
+
+test('an Alt-drag copy of a shape and its subtext does the same, and the subtext of the original does not leave it', async ({ page, request }) => {
+  await page.mouse.click(180, 252);
+  await setSubtext(page, '{key}');
+  const [original] = pairs(await live(request));
+  await page.mouse.click(1000, 700);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.down('Alt');
+  await page.mouse.move(245, 252); await page.mouse.down(); await page.mouse.move(445, 452, { steps: 8 }); await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await page.waitForTimeout(600);
   await sync(page);
   const els = await live(request);
-  expect(els.filter(e => e.customData?.subtextOf === 'a').length, 'one subtext for the original').toBe(1);
-  expect(els.filter(e => e.type === 'text' && e.text === '{key}').length, 'the copy keeps its text').toBe(2);
+  const found = pairs(els);
+  expect(found.length).toBe(2);
+  expect(new Set(found.map(([shapeId]) => shapeId)).size).toBe(2);
+  const orig = els.find(e => e.id === original[0]);
+  const origSub = els.find(e => e.customData?.subtextOf === original[0]);
+  expect(Math.abs(origSub.x + origSub.width / 2 - (orig.x + orig.width / 2)), 'under the original').toBeLessThan(3);
 });
 
 test('a shape too small for a subtext grows to hold it', async ({ page, request }) => {

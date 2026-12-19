@@ -2,7 +2,7 @@ import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
-// A subtext is a text in its shape's group; a text background is a canvas-coloured box the text is the label of.
+// A subtext is a text that follows its shape; a text background is a canvas-coloured box the text is the label of.
 
 const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
@@ -24,16 +24,21 @@ export const backgroundOf = (elements: readonly ExcalidrawElement[], text: Excal
     ? elements.find((e) => e.id === (text as ExcalidrawTextElement).containerId && !e.isDeleted && data(e).textBackgroundOf === text.id)
     : undefined
 
-const SUBTEXT_STYLE = { fontSize: SUBTEXT_SIZE, textAlign: 'center', strokeColor: SUBTEXT_COLOUR } as const
-
 const subtextElement = (id: string | undefined, text: string, shape: ExcalidrawElement): ExcalidrawTextElement => {
   const [made] = convertToExcalidrawElements([{
-    type: 'text', ...(id ? { id } : {}), x: 0, y: 0, text, ...SUBTEXT_STYLE, frameId: shape.frameId, customData: { subtextOf: shape.id }
+    type: 'text', ...(id ? { id } : {}), x: 0, y: 0, text, fontSize: SUBTEXT_SIZE, textAlign: 'center', strokeColor: SUBTEXT_COLOUR, frameId: shape.frameId, customData: { subtextOf: shape.id }
   }] as Parameters<typeof convertToExcalidrawElements>[0], { regenerateIds: false })
   return made as ExcalidrawTextElement
 }
 
 const middle = (e: ExcalidrawElement): [number, number] => [e.x + e.width / 2, e.y + e.height / 2]
+
+/** The subtext a shape says is its own; the subtext says which shape it is under, so a copy of both can be told from the original. */
+const claimOf = (shape: ExcalidrawElement): string | undefined => (typeof data(shape).subtext === 'string' ? (data(shape).subtext as string) : undefined)
+const withClaim = <T extends ExcalidrawElement>(shape: T, subId: string | undefined): T => {
+  const { subtext: _claimed, ...rest } = data(shape)
+  return touch(shape, { customData: subId ? { ...rest, subtext: subId } : rest } as Partial<T>)
+}
 
 /** What a subtext remembers of its shape, to follow it: where the shape's middle was, and where its own middle was against that. */
 const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): ExcalidrawTextElement => {
@@ -54,7 +59,7 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
   const grow = room < 0 ? -room * 2 : 0
   const height = shape.height + grow
   const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 - label.height / 2 : 0]
-  const grown = touch(shape, { y: shapeY, height })
+  const grown = withClaim(touch(shape, { y: shapeY, height }), sub.id)
   const scene = elements.map((e) => {
     if (e.id === shape.id) return grown
     if (label && e.id === label.id) return touch(e, { y: labelY })
@@ -69,39 +74,56 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
 /** The scene with the subtext of the shape set to `text`: added, changed (it keeps its middle), or removed when `text` is empty. */
 export function withSubtext(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added?: string } {
   const current = subtextOf(elements, shape.id)
-  if (!text.trim()) return { scene: current ? elements.map((e) => (e.id === current.id ? touch(e, { isDeleted: true }) : e)) : [...elements] }
+  if (!text.trim()) return { scene: current ? elements.map((e) => (e.id === current.id ? touch(e, { isDeleted: true }) : e.id === shape.id ? withClaim(e, undefined) : e)) : [...elements] }
   if (!current) return withSubtextAdded(elements, shape, text.trim())
   if (current.text === text.trim()) return { scene: [...elements] }
   const made = subtextElement(current.id, text.trim(), shape)
-  const middle = { x: current.x + current.width / 2, y: current.y + current.height / 2 }
-  const changed = { ...current, text: made.text, originalText: made.originalText, width: made.width, height: made.height, x: middle.x - made.width / 2, y: middle.y - made.height / 2 }
+  const [mx, my] = middle(current)
+  const changed = { ...current, text: made.text, originalText: made.originalText, width: made.width, height: made.height, x: mx - made.width / 2, y: my - made.height / 2 }
   return { scene: elements.map((e) => (e.id === current.id ? touch(current, changed) : e)) }
 }
 
-const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5
+const near = (a: readonly number[], b: readonly number[]): boolean => Math.abs(a[0]! - b[0]!) < 0.5 && Math.abs(a[1]! - b[1]!) < 0.5
 
 /**
- * The scene with each subtext where its shape has taken it, and gone with a shape that is gone (and back with it, on an undo); null when
- * none needed it. A subtext remembers where its shape's middle was and where its own was against it, so a moved or resized shape carries
- * it along, one the user has moved is left where it is, and one moved together with its shape is not moved twice. A shape has one
- * subtext: another that points at it, a copy made with a duplicate, is left as a text of its own.
+ * The scene with each subtext where its shape has taken it, gone with a shape that is gone and back with it on an undo; null when none
+ * needed it. A subtext keeps where its shape's middle was and where its own was against it: a moved shape carries it along, one the
+ * user moved stays put, one moved with its shape is not moved twice. A shape names its subtext, so a copy made by a duplicate of both
+ * goes to the copy of the shape, and one that has no shape of its own to go to is left as a text.
  */
 export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): ExcalidrawElement[] | null {
   const byId = new Map(elements.map((e) => [e.id, e]))
-  const subtextId = (e: ExcalidrawElement): string | undefined => (e.type === 'text' && typeof data(e).subtextOf === 'string' ? (data(e).subtextOf as string) : undefined)
-  const owner = new Map<string, ExcalidrawElement>()
-  for (const e of elements) {
-    const shape = !e.isDeleted && subtextId(e) ? byId.get(subtextId(e)!) : undefined
-    if (!shape) continue
-    const taken = owner.get(shape.id)
-    const [c, d] = [middle(shape), taken ? middle(taken) : null]
-    const distance = (m: [number, number]): number => Math.hypot(m[0] - c[0], m[1] - c[1])
-    if (!taken || distance(middle(e)) < distance(d!)) owner.set(shape.id, e)
+  const shapeOf = (e: ExcalidrawElement): ExcalidrawElement | undefined => {
+    const shape = e.type === 'text' && typeof data(e).subtextOf === 'string' ? byId.get(data(e).subtextOf as string) : undefined
+    return shape && !shape.isDeleted ? shape : undefined
   }
-  let changed = false
+  const subs = elements.filter((e) => !e.isDeleted && shapeOf(e))
+  // The subtext each shape keeps: the one it names, else (before it names one) the nearest.
+  const keeps = new Map<string, ExcalidrawElement>()
+  for (const t of subs) if (claimOf(shapeOf(t)!) === t.id) keeps.set(shapeOf(t)!.id, t)
+  const distance = (t: ExcalidrawElement): number => {
+    const [[px, py], [qx, qy]] = [middle(shapeOf(t)!), middle(t)]
+    return Math.hypot(qx - px, qy - py)
+  }
+  for (const t of subs) {
+    const shape = shapeOf(t)!
+    const kept = keeps.get(shape.id)
+    if (claimOf(shape) === undefined && (!kept || distance(t) < distance(kept))) keeps.set(shape.id, t)
+  }
+  // A subtext its shape does not keep is a copy: it goes to the copy of that shape, when that has none.
+  const goes = new Map<string, ExcalidrawElement>()
+  for (const t of subs) {
+    const shape = shapeOf(t)!
+    if (keeps.get(shape.id) === t) continue
+    const copy = elements.find((q) => !q.isDeleted && q.id !== shape.id && claimOf(q) === claimOf(shape) && !keeps.has(q.id) && ![...goes.values()].includes(q))
+    if (copy) { goes.set(t.id, copy); keeps.set(copy.id, t) }
+  }
+  const claims = new Map([...keeps].filter(([shapeId, t]) => claimOf(byId.get(shapeId)!) !== t.id).map(([shapeId, t]) => [shapeId, t.id]))
+  let changed = claims.size > 0
   const next = elements.map((e) => {
-    const shapeId = subtextId(e)
-    if (!shapeId) return e
+    if (claims.has(e.id)) return withClaim(e, claims.get(e.id))
+    const shapeId = e.type === 'text' ? data(e).subtextOf : undefined
+    if (typeof shapeId !== 'string') return e
     const shape = byId.get(shapeId)
     if (e.isDeleted) {
       if (data(e).gone !== true || !shape || shape.isDeleted) return e
@@ -110,22 +132,21 @@ export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): E
       return stamp(touch(e as ExcalidrawTextElement, { isDeleted: false, customData: kept }), shape)
     }
     if (!shape || shape.isDeleted) { changed = true; return touch(e, { isDeleted: true, customData: { ...data(e), gone: true } }) }
-    if (owner.get(shape.id) !== e) {
+    const home = goes.get(e.id) ?? (keeps.get(shape.id) === e ? shape : undefined)
+    if (!home) {
       changed = true
       const { subtextOf: _of, at: _at, off: _off, ...kept } = data(e)
       return touch(e, { customData: kept })
     }
-    const [cx, cy] = middle(shape)
+    const [cx, cy] = middle(home)
     const [sx, sy] = middle(e)
-    const at = data(e).at as [number, number] | undefined
-    const off = data(e).off as [number, number] | undefined
-    // The shape has moved while the subtext did not go with it: put it back at its place against the shape.
-    const left = at && off && !(near(cx, at[0]) && near(cy, at[1])) && !(near(sx - cx, off[0]) && near(sy - cy, off[1]))
-    const placed = left ? touch(e as ExcalidrawTextElement, { x: e.x + cx + off![0] - sx, y: e.y + cy + off![1] - sy, frameId: shape.frameId }) : touch(e as ExcalidrawTextElement, { frameId: shape.frameId })
-    const stamped = stamp(placed, shape)
-    const stamps = stamped.customData as { at: [number, number]; off: [number, number] }
-    const same = !left && at && off && near(at[0], stamps.at[0]) && near(at[1], stamps.at[1]) && near(off[0], stamps.off[0]) && near(off[1], stamps.off[1]) && e.frameId === shape.frameId
-    if (same) return e
+    const [at, off] = [data(e).at as [number, number] | undefined, data(e).off as [number, number] | undefined]
+    // The shape has moved and the subtext did not go with it: put it back at its place against the shape.
+    const left = !!at && !!off && !near([cx, cy], at) && !near([sx - cx, sy - cy], off)
+    const patch = { frameId: home.frameId, ...(left ? { x: e.x + cx + off![0] - sx, y: e.y + cy + off![1] - sy } : {}) }
+    const stamped = stamp(touch(e as ExcalidrawTextElement, patch), home)
+    const now = stamped.customData as { at: [number, number]; off: [number, number] }
+    if (!left && at && off && near(at, now.at) && near(off, now.off) && e.frameId === home.frameId && data(e).subtextOf === home.id) return e
     changed = true
     return stamped
   })
