@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { base } from './fixtures.mjs';
-import { paintedBox } from './canvas-pixels.mjs';
+import { paintedBox, settled } from './canvas-pixels.mjs';
 
 // The frames are listed in the side panel.
 test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open')));
@@ -23,6 +23,7 @@ async function open(page, request, elements = scene()) {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  await settled(page, BLUE);
 }
 
 async function ctrlClick(page, box, key) {

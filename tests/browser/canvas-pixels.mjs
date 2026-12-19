@@ -21,3 +21,15 @@ export async function paintedBox(page, rgb) {
     };
   }, rgb);
 }
+
+/** Waits until the shape of this colour stands still: the view may still be settling when it is first painted, and a click aimed at it would miss. */
+export async function settled(page, rgb) {
+  let last = null;
+  for (let tries = 0; tries < 40; tries++) {
+    const now = await paintedBox(page, rgb);
+    if (now && last && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(now[k] - last[k]) < 1)) return now;
+    last = now;
+    await page.waitForTimeout(250);
+  }
+  throw new Error('the shape did not settle');
+}
