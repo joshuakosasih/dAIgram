@@ -11,7 +11,7 @@ interface Props {
   aiOpen: boolean
   syncing: boolean
   canSync: boolean
-  fileItems: MenuItem[]
+  menuItems: MenuItem[]
   navLinks: NavLink[]
   onPanel: () => void
   onLock: () => void
@@ -45,8 +45,8 @@ export function CompactBar(props: Props): JSX.Element {
           <div className="more-backdrop" onClick={close} />
           <div className="more-menu" role="menu">
             <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Syncing…' : 'Sync to backend'}</button>
-            {props.fileItems.map((item) => (
-              <button key={item.label} role="menuitem" disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.label}</button>
+            {props.menuItems.map((item) => (
+              <button key={item.label} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.checked ? '✓ ' : ''}{item.label}</button>
             ))}
             {props.navLinks.map((link) => <a key={link.href} role="menuitem" href={link.href}>{link.label}</a>)}
           </div>
