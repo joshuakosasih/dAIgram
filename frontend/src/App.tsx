@@ -26,6 +26,8 @@ import { AiDrawer } from './components/AiDrawer'
 import { FrameBar } from './components/FrameBar'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
+import { createPortal } from 'react-dom'
+import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
 import { actionTarget, backgroundOf, subtextOf, withSubtextAdded, withSubtextRemoved, withTextBackground } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
@@ -628,6 +630,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const sceneElements = excalidrawAPI?.getSceneElements() ?? []
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
+  const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
+  // An arrow, a line, a drawing or a frame has nothing the actions are for.
+  const actionable = actionTargetElement && !['arrow', 'line', 'freedraw', 'frame'].includes(actionTargetElement.type) ? actionTargetElement : undefined
+  const panelSlot = usePanelSlot(!!actionable)
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })
     : null
@@ -1737,20 +1743,20 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </div>
           )
         })()}
-        {sceneLoadStatus === 'ready' && viewState && (() => {
-          const target = actionTarget(sceneElements, viewState.selectedElementIds)
-          if (!target || target.type === 'arrow' || target.type === 'line' || target.type === 'freedraw' || target.type === 'frame') return null
+        {actionable && viewState && (() => {
+          const target = actionable
           const change = (elements: readonly ExcalidrawElement[], select?: string): void => {
             excalidrawAPI?.updateScene({ elements: [...elements], ...(select ? { appState: { selectedElementIds: { [select]: true } } } : {}), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
             setViewTick((tick) => tick + 1)
           }
           const isText = target.type === 'text'
-          return (
+          const card = (
             <ElementActions
               id={target.id}
               link={target.link}
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
+              inPanel={!!panelSlot}
               subtext={isText ? undefined : !!subtextOf(sceneElements, target.id)}
               background={isText ? !!backgroundOf(sceneElements, target) : undefined}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${target.id}`)}
@@ -1761,6 +1767,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               onBackground={(on) => change(withTextBackground(sceneElements, target as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
             />
           )
+          return panelSlot ? createPortal(card, panelSlot) : card
         })()}
         {!locked && sceneLoadStatus === 'ready' && viewState && (() => {
           const table = tableAt(sceneElements, viewState.selectedElementIds)

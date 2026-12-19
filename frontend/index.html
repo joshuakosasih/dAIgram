@@ -456,6 +456,11 @@
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
         .element-link-buttons { display: flex; gap: 6px; }
         .app[data-theme="dark"] .element-actions { background: #2b2b33; }
+        .element-actions.in-panel { position: static; width: auto; padding: 0; background: none; box-shadow: none; gap: 8px; }
+        .element-actions.in-panel h3:not(:first-child) { margin-top: 10px; }
+        .element-actions.in-panel button, .element-actions.in-panel input, .element-actions.in-panel select { padding: 6px 8px; font-size: 13px; border-radius: 6px; }
+        .element-actions.in-panel .btn-secondary { background: var(--button-gray-1, #f1f3f5); color: var(--text-primary-color, #1b1b1f); border: 0; }
+        .element-actions.in-panel .btn-secondary:hover { background: var(--button-gray-2, #e9ecef); }
         .dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.4); }
         .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(720px, 100%); border-radius: 12px; background: #fff; color: #1b1b1f; box-shadow: 0 12px 40px rgba(0,0,0,0.3); overflow: hidden; }
         .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid #e3e3e8; }

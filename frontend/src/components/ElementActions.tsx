@@ -8,6 +8,8 @@ interface Props {
   link: string | null
   frames: FrameChoice[]
   locked: boolean
+  /** Shown as sections of the editor's format panel, rather than as a card of its own. */
+  inPanel: boolean
   /** A shape can carry a subtext; a text can have a background. The other is undefined. */
   subtext?: boolean
   background?: boolean
@@ -17,7 +19,7 @@ interface Props {
   onBackground: (on: boolean) => void
 }
 
-export function ElementActions({ id, link, frames, locked, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [copied, setCopied] = useState(false)
@@ -38,16 +40,10 @@ export function ElementActions({ id, link, frames, locked, subtext, background, 
     setEditing(false)
   }
 
-  return (
-    <div className="element-actions" role="group" aria-label="Element actions">
+  const linkRow = (
+    <>
       <button className="btn-secondary" onClick={() => { onCopyLink(); setCopied(true) }} title="Copy a link that jumps to this element">{copied ? 'Copied' : 'Copy link to this'}</button>
       {!locked && <button className={editing ? 'btn-primary' : 'btn-secondary'} onClick={() => setEditing((open) => !open)} aria-expanded={editing} title="Make this element jump somewhere on Ctrl or Cmd and a click">{link ? 'Change link' : 'Set link'}</button>}
-      {!locked && subtext !== undefined && <button className="btn-secondary" onClick={() => onSubtext(!subtext)} title="A smaller line of text under the label, grouped with the shape">{subtext ? 'Remove subtext' : 'Add subtext'}</button>}
-      {!locked && background !== undefined && (
-        <label className="element-toggle" title="Fill a box behind the text in the colour of the canvas, so it can be read over anything">
-          <input type="checkbox" checked={background} onChange={(event) => onBackground(event.target.checked)} /> Text background
-        </label>
-      )}
       {editing && (
         <form className="element-link-form" onSubmit={(event) => { event.preventDefault(); save() }}>
           <input value={value} onChange={(event) => { setValue(event.target.value); setProblem('') }} placeholder="Paste a link" aria-label="Link" autoFocus />
@@ -62,6 +58,25 @@ export function ElementActions({ id, link, frames, locked, subtext, background, 
           </span>
         </form>
       )}
+    </>
+  )
+  const textRow = !locked && (subtext !== undefined || background !== undefined) && (
+    <>
+      {subtext !== undefined && <button className="btn-secondary" onClick={() => onSubtext(!subtext)} title="A smaller line of text under the label, grouped with the shape">{subtext ? 'Remove subtext' : 'Add subtext'}</button>}
+      {background !== undefined && (
+        <label className="element-toggle" title="Fill a box behind the text in the colour of the canvas, so it can be read over anything">
+          <input type="checkbox" checked={background} onChange={(event) => onBackground(event.target.checked)} /> Text background
+        </label>
+      )}
+    </>
+  )
+
+  return (
+    <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
+      {inPanel && <h3 aria-hidden="true">Link</h3>}
+      {linkRow}
+      {textRow && inPanel && <h3 aria-hidden="true">Text</h3>}
+      {textRow}
     </div>
   )
 }

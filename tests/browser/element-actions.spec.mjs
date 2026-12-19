@@ -46,6 +46,15 @@ test('a selected element offers a link to it and a link from it, and Ctrl+click 
   expect(await linkOf(request, 'a')).toBeNull();
 });
 
+test('the actions are part of the editor\'s format panel, under its own sections', async ({ page }) => {
+  await page.mouse.click(180, 252);
+  const panel = page.locator('.selected-shape-actions');
+  await expect(panel.getByRole('group', { name: 'Element actions' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Copy link to this' })).toBeVisible();
+  await page.mouse.click(1000, 700);
+  await expect(page.getByRole('group', { name: 'Element actions' })).toBeHidden();
+});
+
 test('a link that is not a link is refused', async ({ page, request }) => {
   await page.mouse.click(180, 252);
   const actions = page.getByRole('group', { name: 'Element actions' });
@@ -126,6 +135,8 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   expect(box.strokeColor).toBe('transparent');
   expect(text.containerId).toBe(box.id);
   expect([box.x < text.x, box.y < text.y, box.x + box.width > text.x + text.width, box.y + box.height > text.y + text.height], 'the box surrounds the text').toEqual([true, true, true, true]);
+  expect(box.width - text.width > 0 && box.width - text.width <= 13 && box.height - text.height > 0 && box.height - text.height <= 11, `the box hugs the text (${box.width - text.width} x ${box.height - text.height} more)`).toBe(true);
+  expect(text.height, 'and the text did not wrap').toBeLessThan(40);
   expect(els.findIndex(e => e.id === box.id), 'and is drawn first').toBeLessThan(els.findIndex(e => e.id === 't'));
 
   await expect(actions.getByRole('checkbox', { name: 'Text background' })).toBeChecked();

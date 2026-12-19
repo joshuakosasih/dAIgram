@@ -8,6 +8,9 @@ const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
 const GAP = 4
 const PAD = 8
+// Close to the text: the editor keeps 5 px clear round a label inside its box, so a box of less would wrap or grow.
+const PAD_X = 6
+const PAD_Y = 5
 
 const newId = (): string => Math.random().toString(36).slice(2, 12)
 const data = (e: ExcalidrawElement): Record<string, unknown> => (e.customData ?? {}) as Record<string, unknown>
@@ -68,7 +71,7 @@ export function withTextBackground(elements: readonly ExcalidrawElement[], text:
   }
   if (box || text.containerId) return [...elements]
   const [made] = convertToExcalidrawElements([{
-    type: 'rectangle', x: text.x - PAD, y: text.y - PAD, width: text.width + 2 * PAD, height: text.height + 2 * PAD,
+    type: 'rectangle', x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y,
     backgroundColor: fill, fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, groupIds: text.groupIds,
     frameId: text.frameId, customData: { textBackgroundOf: text.id }
   }] as Parameters<typeof convertToExcalidrawElements>[0])
