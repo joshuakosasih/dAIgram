@@ -54,11 +54,13 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   const home = await paintedBox(page, [255, 201, 201]);
   await ctrlClick(page, home, 'Control');
   await on(page, 'Alpha');
+  await page.waitForTimeout(800); // the glide settles before the keys and clicks that follow
   // With something selected Alt+Arrow belongs to Excalidraw's flowchart move.
   await page.keyboard.press('Alt+ArrowLeft');
   await page.waitForTimeout(300);
   await on(page, 'Alpha');
-  await page.mouse.click(1100, 780);
+  const canvas = await page.locator('.excalidraw').boundingBox();
+  await page.mouse.click(canvas.x + canvas.width * 0.8, canvas.y + canvas.height - 20); // empty canvas: nothing selected
   await page.keyboard.press('Alt+ArrowLeft');
   await on(page, 'Beta');
   await page.keyboard.press('Alt+ArrowLeft');

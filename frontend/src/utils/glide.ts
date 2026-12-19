@@ -26,11 +26,12 @@ export function viewAfter(api: ExcalidrawImperativeAPI, scroll: () => void): Vie
 
 /**
  * Moves the view to another one in a smooth glide: the middle of the view travels in a straight line while the zoom changes evenly, so
- * a jump across the canvas reads as a movement. Returns what stops it; so does the user panning or zooming meanwhile.
+ * a jump across the canvas reads as a movement. Returns what stops it; so does the user panning or zooming meanwhile, and `onEnd` says
+ * the glide is over (arrived, or the user took the view), which stopping it from outside does not.
  */
-export function glideTo(api: ExcalidrawImperativeAPI, to: View): () => void {
+export function glideTo(api: ExcalidrawImperativeAPI, to: View, onEnd: () => void): () => void {
   const from = current(api)
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { place(api, to); return () => undefined }
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { place(api, to); onEnd(); return () => undefined }
   const { width, height } = api.getAppState()
   const centre = (view: View): { x: number; y: number } => ({ x: -view.scrollX + width / (2 * view.zoom), y: -view.scrollY + height / (2 * view.zoom) })
   const [a, b] = [centre(from), centre(to)]
@@ -40,7 +41,7 @@ export function glideTo(api: ExcalidrawImperativeAPI, to: View): () => void {
   const step = (now: number): void => {
     const shown = current(api)
     // Something else moved the view since the last step: the user, who now has it.
-    if (Math.abs(shown.scrollX - last.scrollX) > 1 || Math.abs(shown.scrollY - last.scrollY) > 1 || Math.abs(shown.zoom - last.zoom) > 0.001) return
+    if (Math.abs(shown.scrollX - last.scrollX) > 1 || Math.abs(shown.scrollY - last.scrollY) > 1 || Math.abs(shown.zoom - last.zoom) > 0.001) { onEnd(); return }
     const t = Math.min(1, (now - started) / DURATION_MS)
     const e = ease(t)
     const zoom = from.zoom * (to.zoom / from.zoom) ** e
@@ -48,6 +49,7 @@ export function glideTo(api: ExcalidrawImperativeAPI, to: View): () => void {
     last = t === 1 ? to : { scrollX: width / (2 * zoom) - x, scrollY: height / (2 * zoom) - y, zoom }
     place(api, last)
     if (t < 1) frame = requestAnimationFrame(step)
+    else onEnd()
   }
   frame = requestAnimationFrame(step)
   return () => cancelAnimationFrame(frame)

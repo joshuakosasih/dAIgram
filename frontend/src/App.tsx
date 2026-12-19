@@ -671,17 +671,24 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // The views a link left are kept, so Back (or Alt+Left) returns to them one by one.
   const [trail, setTrail] = useState<View[]>([])
   const glideRef = useRef<(() => void) | null>(null)
+  // Where a glide in progress is heading: a link followed meanwhile leaves that view, not the one passed on the way.
+  const glideEndRef = useRef<View | null>(null)
   useEffect(() => () => glideRef.current?.(), [])
+  const glideView = (api: ExcalidrawImperativeAPI, to: View): void => {
+    glideRef.current?.()
+    glideEndRef.current = to
+    glideRef.current = glideTo(api, to, () => { glideEndRef.current = null })
+  }
   const followLink = (link: string | null | undefined): boolean => {
     const api = excalidrawAPIRef.current
     const id = linkedId(link)
     const target = id === undefined ? undefined : api?.getSceneElements().find((e) => e.id === id && !e.isDeleted)
     if (!api || !target) return false
     const { scrollX, scrollY, zoom } = api.getAppState()
-    setTrail((views) => [...views, { scrollX, scrollY, zoom: zoom.value }])
-    glideRef.current?.()
+    const left = glideEndRef.current ?? { scrollX, scrollY, zoom: zoom.value }
+    setTrail((views) => [...views, left])
     const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false }))
-    glideRef.current = glideTo(api, end)
+    glideView(api, end)
     return true
   }
   const goBack = (): void => {
@@ -689,8 +696,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     const api = excalidrawAPIRef.current
     if (!view || !api) return
     setTrail(trail.slice(0, -1))
-    glideRef.current?.()
-    glideRef.current = glideTo(api, view)
+    glideView(api, view)
   }
 
   // On the window, as a click that follows a link does not give the canvas the focus.
