@@ -131,6 +131,49 @@ test('a subtext the user has moved stays where it was put when the shape moves',
   expect(Math.round(sub.x), 'moved with the shape by the same 40').toBe(440);
 });
 
+test('a subtext dragged together with its shape moves once, not twice', async ({ page, request }) => {
+  await page.mouse.click(180, 252);
+  await setSubtext(page, '{key}');
+  const before = await live(request);
+  const [shape, sub] = [before.find(e => e.id === 'a'), before.find(e => e.customData?.subtextOf === 'a')];
+  await page.mouse.click(1000, 700);
+  await page.keyboard.press('Control+a'); // the shape, its label and its subtext
+  await page.mouse.move(245, 252); await page.mouse.down(); await page.mouse.move(345, 252, { steps: 6 }); await page.mouse.up(); // the edge past the panel
+  await sync(page);
+  const after = await live(request);
+  const [moved, movedSub] = [after.find(e => e.id === 'a'), after.find(e => e.customData?.subtextOf === 'a')];
+  expect(moved.x - shape.x, 'the shape moved').toBeGreaterThan(50);
+  expect(Math.round(movedSub.x - sub.x), 'the subtext by the same').toBe(Math.round(moved.x - shape.x));
+});
+
+test('a subtext comes back with its shape when the deletion is undone', async ({ page, request }) => {
+  await page.mouse.click(180, 252);
+  await setSubtext(page, '{key}');
+  await page.mouse.click(1000, 700);
+  await page.mouse.click(180, 252);
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(500);
+  await sync(page);
+  const els = await live(request);
+  expect(els.some(e => e.id === 'a')).toBe(true);
+  expect(els.some(e => e.customData?.subtextOf === 'a')).toBe(true);
+});
+
+test('a duplicated shape and subtext leave the original with one subtext, and the copy\'s text plain', async ({ page, request }) => {
+  await page.mouse.click(180, 252);
+  await setSubtext(page, '{key}');
+  await page.mouse.click(1000, 700);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+d');
+  await page.waitForTimeout(500);
+  await sync(page);
+  const els = await live(request);
+  expect(els.filter(e => e.customData?.subtextOf === 'a').length, 'one subtext for the original').toBe(1);
+  expect(els.filter(e => e.type === 'text' && e.text === '{key}').length, 'the copy keeps its text').toBe(2);
+});
+
 test('a shape too small for a subtext grows to hold it', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'small', type: 'rectangle', x: 100, y: 200, width: 160, height: 44, boundElements: [{ type: 'text', id: 'small-label' }] }, { id: 'small-label', type: 'text', x: 120, y: 212, width: 40, height: 20, text: 'Tiny', fontSize: 20, containerId: 'small' }] } });
