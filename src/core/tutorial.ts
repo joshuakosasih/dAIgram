@@ -13,8 +13,8 @@ const INSIDE_H = 720;
 const STEP = 1000;
 const MUTED = '#868e96';
 
-const WELCOME = 0, LINKS = 1, INSIDE = 2, DRAW = 3, COMMENTS = 4, COMPONENTS = 5, AI = 6;
-const frameNames = ['1. Welcome', '2. Links', '3. Inside Checkout', '4. Draw', '5. Comments', '6. Components', '7. Work with an AI'];
+const WELCOME = 0, LINKS = 1, INSIDE = 2, DRAW = 3, FRAMES = 4, COMMENTS = 5, COMPONENTS = 6, AI = 7;
+const frameNames = ['1. Welcome', '2. Links', '3. Inside Checkout', '4. Draw', '5. Frames', '6. Comments', '7. Components', '8. Work with an AI'];
 const frameId = (i: number): string => `tutorial-frame-${i + 1}`;
 
 /** The scene of the tutorial canvas, built from the same parts the editor offers, and the comment pinned in it. */
@@ -105,16 +105,25 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
   text(DRAW, 'tutorial-key-a-label', 690, 179, 'A', 20);
   arrow(DRAW, 'tutorial-key-a', 630, 215, 140, 0, { strokeColor: '#1e1e1e', strokeWidth: 4 });
   await diagram(DRAW, 60, 330, { direction: 'right', idPrefix: 'd-', nodes: [{ id: 'client', label: 'Client' }, { id: 'server', label: 'Server', color: 'green' }], edges: [{ from: 'client', to: 'server' }] });
-  text(DRAW, 'tutorial-drag', 440, 330, '← Drag the Server: the arrow stays\nattached. Select anything and a card\nat the left offers its actions.', 18, { strokeColor: MUTED });
+  text(DRAW, 'tutorial-drag', 440, 330, '← Drag the Server: the arrow stays\nattached. Select anything and the panel\nat the left offers more: a link, a subtext.', 18, { strokeColor: MUTED });
   go(DRAW, LINKS, '← Links', 'left');
-  go(DRAW, COMMENTS, 'Comments →', 'right');
+  go(DRAW, FRAMES, 'Frames →', 'right');
+
+  title(FRAMES, 'Frames', 'The frames are listed in the side panel at the left (the Canvases button).');
+  text(FRAMES, 'tutorial-frames-add', 40, 130, '+ Frame, at the end of the list, adds one.\nDouble-click a frame there to rename it.', 20);
+  for (const [n, x] of [[1, 80], [2, 340], [3, 600]] as const) shape(FRAMES, 'rectangle', `tutorial-frame-box-${n}`, x, 260, 200, 100, `Frame ${n}`, { backgroundColor: 'transparent', strokeStyle: 'dashed' });
+  arrow(FRAMES, 'tutorial-frames-drag', 700, 245, -520, 0);
+  text(FRAMES, 'tutorial-frames-drag-text', 350, 205, 'Drag a frame in the list to reorder it.', 18, { strokeColor: MUTED });
+  text(FRAMES, 'tutorial-frames-more', 40, 395, 'Select some shapes, then Make frame from selection wraps them in a new frame.\nSettings (top bar) has Focus: it dims everything outside the current frame.', 18, { strokeColor: MUTED });
+  go(FRAMES, DRAW, '← Draw', 'left');
+  go(FRAMES, COMMENTS, 'Comments →', 'right');
 
   title(COMMENTS, 'Comments', 'Ctrl/Cmd + right-click anywhere to leave one.');
   shape(COMMENTS, 'rectangle', 'tutorial-commented', 120, 220, 300, 100, 'Pin a comment here', { backgroundColor: '#ffc9c9' });
   shape(COMMENTS, 'rectangle', 'tutorial-try-comment', 520, 220, 300, 100, 'Try it: leave your own', { backgroundColor: 'transparent', strokeStyle: 'dashed' });
   text(COMMENTS, 'tutorial-plain', 40, 380, 'A plain right-click opens the usual menu.\nAn AI agent can read and answer comments.', 18, { strokeColor: MUTED });
   pointer(COMMENTS, 'tutorial-comments-button', 'The Comments button\nlists them all');
-  go(COMMENTS, DRAW, '← Draw', 'left');
+  go(COMMENTS, FRAMES, '← Frames', 'left');
   go(COMMENTS, COMPONENTS, 'Components →', 'right');
 
   title(COMPONENTS, 'Components', 'Place these from the Library, then edit them.');
@@ -127,9 +136,9 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     edges: [{ from: 'customer', to: 'net' }, { from: 'net', to: 'jobs' }, { from: 'jobs', to: 'users' }]
   });
   pointer(COMPONENTS, 'tutorial-library-button', 'The Library (also a table\nand a sequence participant)', 105);
-  shape(COMPONENTS, 'rectangle', 'tutorial-apollo', 60, 335, 220, 100, 'Apollo', { groupIds: ['tutorial-apollo-group'] });
-  text(COMPONENTS, 'tutorial-apollo-sub', 60 + 110 - 20, 335 + 100 / 2 + 16, '{key}', 14, { groupIds: ['tutorial-apollo-group'], strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo' } });
-  text(COMPONENTS, 'tutorial-subtext', 60, 445, 'Select a shape: Add subtext', 18, { strokeColor: MUTED });
+  shape(COMPONENTS, 'rectangle', 'tutorial-apollo', 60, 335, 220, 100, 'Apollo');
+  text(COMPONENTS, 'tutorial-apollo-sub', 60 + 110 - 20, 335 + 100 / 2 + 16, '{key}', 14, { strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo', at: [at(COMPONENTS).x + 170, at(COMPONENTS).y + 385] } });
+  text(COMPONENTS, 'tutorial-subtext', 60, 445, 'Select a shape: type a Subtext', 18, { strokeColor: MUTED });
   arrow(COMPONENTS, 'tutorial-cross-1', 500, 361, 306, 30, { strokeColor: '#1e1e1e', strokeWidth: 2 });
   arrow(COMPONENTS, 'tutorial-cross-2', 810, 362, -319, 37, { strokeColor: '#1e1e1e', strokeWidth: 2 });
   elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(COMPONENTS).x + 532, y: at(COMPONENTS).y + 364, width: 236, height: 33, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, boundElements: [{ type: 'text', id: 'tutorial-readable' }], customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(COMPONENTS).id });
