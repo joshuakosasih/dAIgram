@@ -58,3 +58,14 @@ test('the frames of another canvas open when its row is expanded, and one goes t
   await ready(page);
   await expect(page.getByRole('treeitem', { name: /^South/ })).toHaveAttribute('aria-selected', 'true');
 });
+
+test('a rename left open when the panel is closed is not open again when it comes back', async ({ page }) => {
+  await page.goto('/');
+  await ready(page);
+  await page.getByRole('button', { name: 'Add frame' }).click();
+  await expect(page.getByRole('textbox', { name: 'Frame name' })).toBeFocused();
+  await page.getByRole('button', { name: 'Hide the canvases panel' }).click();
+  await page.getByRole('button', { name: 'Canvases' }).click();
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta', 'Frame 1']);
+  await expect(page.getByRole('textbox', { name: 'Frame name' })).toHaveCount(0);
+});

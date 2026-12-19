@@ -671,6 +671,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // A link jumps like a tab does; the views it left are kept, so Back (or Alt+Left) returns to them one by one.
   const [trail, setTrail] = useState<View[]>([])
   const glideRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => glideRef.current?.(), [])
   const followLink = (link: string | null | undefined): boolean => {
     const api = excalidrawAPIRef.current
     const id = linkedId(link)
@@ -849,6 +850,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
 
   const toggleCanvasPanel = (): void => {
+    // A name being typed in the list goes with the list.
+    setRenamingFrameId(null)
     setCanvasPanelOpen((open) => {
       // The remembered state is the wide screen's: a panel opened briefly on a phone must not reopen on a desktop.
       if (!compact) try { window.localStorage.setItem('daigram-canvas-panel', open ? 'closed' : 'open') } catch { /* per-viewer convenience only */ }
