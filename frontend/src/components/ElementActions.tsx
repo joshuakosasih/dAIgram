@@ -10,13 +10,31 @@ interface Props {
   locked: boolean
   /** Shown as sections of the editor's format panel, rather than as a card of its own. */
   inPanel: boolean
-  /** A shape can carry a subtext; a text can have a background. The other is undefined. */
-  subtext?: boolean
+  /** A shape can carry a subtext (its text, empty for none); a text can have a background. The other is undefined. */
+  subtext?: string
   background?: boolean
   onCopyLink: () => void
   onSetLink: (link: string | null) => void
-  onSubtext: (on: boolean) => void
+  onSubtext: (text: string) => void
   onBackground: (on: boolean) => void
+}
+
+/** A smaller line of text under a shape's label: typed here, and set when Enter is pressed or the field is left; empty takes it away. */
+function SubtextField({ value, onCommit }: { value: string; onCommit: (text: string) => void }): JSX.Element {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const commit = (): void => { if (draft.trim() !== value) onCommit(draft) }
+  return (
+    <input
+      className="subtext-field"
+      value={draft}
+      placeholder="Subtext, under the label"
+      aria-label="Subtext"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit() } }}
+    />
+  )
 }
 
 export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
@@ -63,7 +81,7 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
   const hasText = !locked && (subtext !== undefined || background !== undefined)
   const textRow = hasText && (
     <>
-      {subtext !== undefined && <button className="btn-secondary" onClick={() => onSubtext(!subtext)} title="A smaller line of text under the label, grouped with the shape">{subtext ? 'Remove subtext' : 'Add subtext'}</button>}
+      {subtext !== undefined && <SubtextField key={id} value={subtext} onCommit={onSubtext} />}
       {background !== undefined && (
         <label className="element-toggle" title="Fill a box behind the text in the colour of the canvas, so it can be read over anything">
           <input type="checkbox" checked={background} onChange={(event) => onBackground(event.target.checked)} /> Text background

@@ -29,7 +29,7 @@ import { ElementActions } from './components/ElementActions'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
-import { actionTarget, backgroundOf, subtextOf, withSubtextAdded, withSubtextRemoved, withTextBackground } from './utils/textParts'
+import { actionTarget, backgroundOf, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -1700,7 +1700,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               }
               // An arrow just changed from an elbow arrow keeps the elbow's bindings, which a move would turn into the shapes' centres.
               const plain = withPlainBindings(changedElements)
-              if (plain) excalidrawAPIRef.current?.updateScene({ elements: plain, captureUpdate: CaptureUpdateAction.NEVER })
+              // A subtext goes where its shape goes, and with it.
+              const followed = withSubtextsFollowing(plain ?? changedElements) ?? plain
+              if (followed) excalidrawAPIRef.current?.updateScene({ elements: followed, captureUpdate: CaptureUpdateAction.NEVER })
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
@@ -1756,13 +1758,11 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText ? undefined : !!subtextOf(sceneElements, actionable.id)}
+              subtext={isText ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? !!backgroundOf(sceneElements, actionable) : undefined}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
-              onSubtext={(on) => {
-                if (on) { const { scene, added } = withSubtextAdded(sceneElements, actionable, 'Subtext'); change(scene, added) } else change(withSubtextRemoved(sceneElements, actionable))
-              }}
+              onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
               onBackground={(on) => change(withTextBackground(sceneElements, actionable as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
             />
           )

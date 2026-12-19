@@ -67,21 +67,22 @@ test('a link that is not a link is refused', async ({ page, request }) => {
 
 const live = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
 
-test('Add subtext puts a smaller line of text under the label, grouped with the shape so it moves with it, and Remove takes it away', async ({ page, request }) => {
+const subtextField = page => page.getByRole('group', { name: 'Element actions' }).getByRole('textbox', { name: 'Subtext' });
+const setSubtext = async (page, text) => { const field = subtextField(page); await field.fill(text); await field.press('Enter'); await sync(page); };
+
+test('a subtext is typed in the panel: a smaller line under the label that moves with its shape, with no group, and clearing the field takes it away', async ({ page, request }) => {
   await page.mouse.click(180, 252);
-  const actions = page.getByRole('group', { name: 'Element actions' });
-  await actions.getByRole('button', { name: 'Add subtext' }).click();
-  await sync(page);
+  await setSubtext(page, '{key}');
   let els = await live(request);
   const sub = els.find(e => e.type === 'text' && e.customData?.subtextOf === 'a');
   const shape = els.find(e => e.id === 'a');
   const label = els.find(e => e.type === 'text' && e.containerId === 'a');
+  expect(sub.text).toBe('{key}');
   expect(sub.fontSize, 'smaller than the label').toBeLessThan(label.fontSize);
   expect(sub.y, 'under the label').toBeGreaterThan(label.y + label.height - 1);
   expect(sub.y + sub.height, 'inside the shape').toBeLessThanOrEqual(shape.y + shape.height);
   expect(Math.abs(sub.x + sub.width / 2 - (shape.x + shape.width / 2)), 'in the middle').toBeLessThan(2);
-  const group = sub.groupIds[0];
-  expect([shape, label].every(e => e.groupIds.includes(group)), 'one group with the shape and its label').toBe(true);
+  expect([shape, label, sub].every(e => (e.groupIds ?? []).length === 0), 'nothing is grouped').toBe(true);
 
   await page.mouse.click(1000, 700);
   await page.mouse.move(180, 252); await page.mouse.down(); await page.mouse.move(260, 332, { steps: 6 }); await page.mouse.up();
@@ -90,15 +91,44 @@ test('Add subtext puts a smaller line of text under the label, grouped with the 
   const [moved, movedSub] = [els.find(e => e.id === 'a'), els.find(e => e.customData?.subtextOf === 'a')];
   expect(moved.x, 'the shape moved').toBeGreaterThan(150);
   expect(Math.round(movedSub.x - sub.x), 'and the subtext with it').toBe(Math.round(moved.x - shape.x));
+  expect(Math.round(movedSub.y - sub.y)).toBe(Math.round(moved.y - shape.y));
 
   await page.mouse.click(1000, 700);
-  await page.mouse.move(260, 332); await page.mouse.click(260, 332);
-  await expect(actions).toBeVisible();
-  await actions.getByRole('button', { name: 'Remove subtext' }).click();
-  await sync(page);
+  await page.mouse.click(260, 332);
+  await setSubtext(page, 'second');
+  els = await live(request);
+  const renamed = els.find(e => e.customData?.subtextOf === 'a');
+  expect([renamed.id, renamed.text], 'the same element, with the new text').toEqual([sub.id, 'second']);
+  expect(Math.abs(renamed.x + renamed.width / 2 - (movedSub.x + movedSub.width / 2)), 'still in the middle').toBeLessThan(2);
+
+  await setSubtext(page, '');
   els = await live(request);
   expect(els.some(e => e.customData?.subtextOf === 'a')).toBe(false);
-  expect(els.find(e => e.id === 'a').groupIds.length, 'the shape leaves the group made for it').toBe(0);
+});
+
+test('a subtext goes with its shape when that is deleted', async ({ page, request }) => {
+  await page.mouse.click(180, 252);
+  await setSubtext(page, '{key}');
+  await page.mouse.click(1000, 700);
+  await page.mouse.click(180, 252);
+  await page.keyboard.press('Delete');
+  await sync(page);
+  const els = await live(request);
+  expect(els.some(e => e.id === 'a' || e.customData?.subtextOf === 'a')).toBe(false);
+});
+
+test('a subtext the user has moved stays where it was put when the shape moves', async ({ page, request }) => {
+  await page.mouse.click(180, 252);
+  await setSubtext(page, '{key}');
+  await request.put('/api/elements/' + (await live(request)).find(e => e.customData?.subtextOf === 'a').id, { data: { x: 400, y: 400 } });
+  await page.waitForTimeout(500);
+  await request.put('/api/elements/a', { data: { x: 140 } });
+  await page.waitForTimeout(800);
+  await sync(page);
+  const els = await live(request);
+  const [shape, sub] = [els.find(e => e.id === 'a'), els.find(e => e.customData?.subtextOf === 'a')];
+  expect(shape.x).toBe(140);
+  expect(Math.round(sub.x), 'moved with the shape by the same 40').toBe(440);
 });
 
 test('a shape too small for a subtext grows to hold it', async ({ page, request }) => {
@@ -108,8 +138,7 @@ test('a shape too small for a subtext grows to hold it', async ({ page, request 
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(180, 252);
-  await page.getByRole('group', { name: 'Element actions' }).getByRole('button', { name: 'Add subtext' }).click();
-  await sync(page);
+  await setSubtext(page, '{key}');
   const els = await live(request);
   const [shape, sub] = [els.find(e => e.id === 'small'), els.find(e => e.customData?.subtextOf === 'small')];
   expect(shape.height).toBeGreaterThan(44);
@@ -147,21 +176,17 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   expect(els.find(e => e.id === 't').containerId ?? null).toBeNull();
 });
 
-test('a subtext added to a shape already in a group keeps that group around everything, and a shape in a frame brings its subtext into the frame', async ({ page, request }) => {
+test('a subtext of a shape in a frame is in that frame', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [
     { id: 'f', type: 'frame', name: 'F', x: 300, y: 0, width: 600, height: 500 },
-    { id: 'a', type: 'rectangle', x: 400, y: 200, width: 160, height: 80, groupIds: ['g'], frameId: 'f' },
-    { id: 'b', type: 'rectangle', x: 600, y: 200, width: 160, height: 80, groupIds: ['g'], frameId: 'f' }
+    { id: 'a', type: 'rectangle', x: 400, y: 200, width: 160, height: 80, frameId: 'f' }
   ] } });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
-  await page.mouse.click(480, 252); await page.mouse.dblclick(480, 252); // into the group: one shape of it selected
-  await page.getByRole('group', { name: 'Element actions' }).getByRole('button', { name: 'Add subtext' }).click();
-  await sync(page);
-  const els = await live(request);
-  const sub = els.find(e => e.customData?.subtextOf === 'a');
-  expect(sub.groupIds.at(-1), 'the old group stays the outermost').toBe('g');
+  await page.mouse.click(480, 252);
+  await setSubtext(page, '{key}');
+  const sub = (await live(request)).find(e => e.customData?.subtextOf === 'a');
   expect(sub.frameId).toBe('f');
 });
