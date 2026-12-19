@@ -9,6 +9,7 @@ type Spec = Record<string, unknown> & { type: string; x: number; y: number };
 
 const FRAME_W = 900;
 const FRAME_H = 560;
+const INSIDE_H = 720;
 const STEP = 1000;
 const MUTED = '#868e96';
 
@@ -20,7 +21,7 @@ const frameId = (i: number): string => `tutorial-frame-${i + 1}`;
 export async function tutorialScene(now: string): Promise<{ elements: Spec[]; comments: CanvasComment[] }> {
   const elements: Spec[] = [];
   const frames = frameNames.map((name, i) => ({ id: frameId(i), name, x: i * STEP, y: 0 }));
-  for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: FRAME_H });
+  for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: f.id === frameId(INSIDE) ? INSIDE_H : FRAME_H });
   const targets = new Map(frames.map(f => [f.name, f.id]));
 
   const at = (i: number) => frames[i]!;
@@ -85,13 +86,17 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
   go(LINKS, DRAW, 'Draw →', 'right');
 
   title(INSIDE, 'Inside Checkout', 'A link can open a frame of its own.');
-  await diagram(INSIDE, 60, 130, {
+  await diagram(INSIDE, 40, 130, {
     idPrefix: 'c-',
-    nodes: [{ id: 'customer', label: 'Customer' }, { id: 'cart', label: 'Cart' }, { id: 'pay', label: 'Payment' }],
-    edges: [{ from: 'customer', to: 'cart', label: 'add item' }, { from: 'cart', to: 'pay', label: 'pay' }, { from: 'pay', to: 'customer', label: 'receipt' }]
+    nodes: [{ id: 'customer', label: 'Customer' }, { id: 'cart', label: 'Cart' }, { id: 'stock', label: 'Warehouse' }, { id: 'pay', label: 'Payment' }, { id: 'bank', label: 'Bank' }],
+    edges: [
+      { from: 'customer', to: 'cart', label: 'add item' }, { from: 'cart', to: 'stock', label: 'reserve' },
+      { from: 'customer', to: 'pay', label: 'pay' }, { from: 'pay', to: 'bank', label: 'charge card' },
+      { from: 'bank', to: 'pay', label: 'approved' }, { from: 'pay', to: 'customer', label: 'receipt' }
+    ]
   }, true);
-  text(INSIDE, 'tutorial-back', 60, 470, 'To go back: the Back button, or Alt/Option + ←', 18, { strokeColor: MUTED });
-  arrow(INSIDE, 'tutorial-back-arrow', 50, 505, -30, 45);
+  text(INSIDE, 'tutorial-back', 60, 655, 'To go back: the Back button, or Alt/Option + ←', 18, { strokeColor: MUTED });
+  arrow(INSIDE, 'tutorial-back-arrow', 50, 685, -30, 25);
 
   title(DRAW, 'Draw', 'Pick a shape from the toolbar, or press its key. Double-click a shape\nto type its label.');
   shape(DRAW, 'rectangle', 'tutorial-key-r', 60, 175, 140, 80, 'R');
