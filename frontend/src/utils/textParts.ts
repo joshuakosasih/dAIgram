@@ -7,7 +7,7 @@ import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excal
 const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
 const GAP = 4
-const PAD = 8
+const SHAPE_PAD = 8
 // Close to the text: the editor keeps 5 px clear round a label inside its box, so a box of less would wrap or grow.
 const PAD_X = 6
 const PAD_Y = 5
@@ -37,7 +37,7 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
   // The label stays where it is, in the middle; the subtext goes under it.
   const labelBottom = label ? shape.y + shape.height / 2 + label.height / 2 : shape.y + shape.height / 2 - sub.height / 2 - GAP
   const top = labelBottom + GAP
-  const room = shape.y + shape.height - PAD - (top + sub.height)
+  const room = shape.y + shape.height - SHAPE_PAD - (top + sub.height)
   const grow = room < 0 ? -room * 2 : 0
   const height = shape.height + grow
   const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 - label.height / 2 : 0]

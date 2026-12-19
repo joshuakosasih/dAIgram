@@ -60,7 +60,8 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
       )}
     </>
   )
-  const textRow = !locked && (subtext !== undefined || background !== undefined) && (
+  const hasText = !locked && (subtext !== undefined || background !== undefined)
+  const textRow = hasText && (
     <>
       {subtext !== undefined && <button className="btn-secondary" onClick={() => onSubtext(!subtext)} title="A smaller line of text under the label, grouped with the shape">{subtext ? 'Remove subtext' : 'Add subtext'}</button>}
       {background !== undefined && (
@@ -75,7 +76,7 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
     <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
       {inPanel && <h3 aria-hidden="true">Link</h3>}
       {linkRow}
-      {textRow && inPanel && <h3 aria-hidden="true">Text</h3>}
+      {hasText && inPanel && <h3 aria-hidden="true">Text</h3>}
       {textRow}
     </div>
   )

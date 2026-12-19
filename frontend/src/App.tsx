@@ -1744,27 +1744,26 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {actionable && viewState && (() => {
-          const target = actionable
           const change = (elements: readonly ExcalidrawElement[], select?: string): void => {
             excalidrawAPI?.updateScene({ elements: [...elements], ...(select ? { appState: { selectedElementIds: { [select]: true } } } : {}), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
             setViewTick((tick) => tick + 1)
           }
-          const isText = target.type === 'text'
+          const isText = actionable.type === 'text'
           const card = (
             <ElementActions
-              id={target.id}
-              link={target.link}
+              id={actionable.id}
+              link={actionable.link}
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText ? undefined : !!subtextOf(sceneElements, target.id)}
-              background={isText ? !!backgroundOf(sceneElements, target) : undefined}
-              onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${target.id}`)}
-              onSetLink={(link) => change(sceneElements.map((e) => (e.id === target.id ? touch(e, { link }) : e)))}
+              subtext={isText ? undefined : !!subtextOf(sceneElements, actionable.id)}
+              background={isText ? !!backgroundOf(sceneElements, actionable) : undefined}
+              onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
+              onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(on) => {
-                if (on) { const { scene, added } = withSubtextAdded(sceneElements, target, 'Subtext'); change(scene, added) } else change(withSubtextRemoved(sceneElements, target))
+                if (on) { const { scene, added } = withSubtextAdded(sceneElements, actionable, 'Subtext'); change(scene, added) } else change(withSubtextRemoved(sceneElements, actionable))
               }}
-              onBackground={(on) => change(withTextBackground(sceneElements, target as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
+              onBackground={(on) => change(withTextBackground(sceneElements, actionable as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
             />
           )
           return panelSlot ? createPortal(card, panelSlot) : card
