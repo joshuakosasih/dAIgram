@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 const PANEL = '.selected-shape-actions .panelColumn'
 
@@ -9,7 +9,7 @@ const PANEL = '.selected-shape-actions .panelColumn'
 export function usePanelSlot(wanted: boolean): HTMLElement | null {
   const host = useRef<HTMLElement | null>(null)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     host.current ??= document.createElement('div')
     const column = wanted ? document.querySelector<HTMLElement>(PANEL) : null
     if (column && host.current.parentElement !== column) column.appendChild(host.current)
