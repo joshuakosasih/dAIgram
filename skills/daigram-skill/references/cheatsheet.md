@@ -94,9 +94,9 @@ JSON results on stdout — except `describe` (plain text) and raw-content output
 
 | Tool | Description | Required params |
 |------|-------------|-----------------|
-| `list_frames` | Frames in tab order: id, name, position, `canvasX`/`canvasY`, size, shape count, open comments | (none) |
-| `add_frame` | Add a frame last in the tab order, in free space | `name`, (optional) `width`, `height` |
-| `reorder_frame` | Change tab order only (1 = first tab); nothing moves | `frame`, `position` |
+| `list_frames` | Frames in order: id, name, position, `canvasX`/`canvasY`, size, shape count, open comments | (none) |
+| `add_frame` | Add a frame last in the frame order, in free space | `name`, (optional) `width`, `height` |
+| `reorder_frame` | Change frame order only (1 = first); nothing moves | `frame`, `position` |
 | `list_comments` | Comment threads with the element each sits on | (optional) `status`, `frame` |
 | `add_comment` | Leave a comment on an element or a canvas point | `text`, (optional) `elementId` or `x` and `y` |
 | `reply_to_comment` | Reply to a thread | `id`, `text` |

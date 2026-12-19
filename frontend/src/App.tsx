@@ -23,7 +23,7 @@ import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
-import { FrameTabs } from './components/FrameTabs'
+import { FrameBar } from './components/FrameBar'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
 import { touch } from './utils/touch'
@@ -35,6 +35,7 @@ import { withPlainBindings } from './utils/bindings'
 import type { Table } from './utils/tableRows'
 import { linkAt, linkedId } from './utils/links'
 import type { View } from './utils/links'
+import { glideTo, viewAfter } from './utils/glide'
 import { activeFrameId, frameFromHash, hashForFrame, listFrames, nextFrameRect, ownsHash, uniqueFrameName } from './utils/frames'
 import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
@@ -151,7 +152,7 @@ interface AppProps {
   navLinks: NavLink[]
   locked: boolean
   onLockedChange: (locked: boolean) => void
-  onSwitch: (id: string) => void
+  onSwitch: (id: string, frameId?: string) => void
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
@@ -248,7 +249,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {
     if (window.matchMedia(COMPACT_QUERY).matches) return false
-    try { return window.localStorage.getItem('daigram-canvas-panel') === 'open' } catch { return false }
+    // It lists the frames, so a first visit finds it open.
+    try { return window.localStorage.getItem('daigram-canvas-panel') !== 'closed' } catch { return true }
   })
   const [showResolvedComments, setShowResolvedComments] = useState<boolean>(false)
   const [commentNotice, setCommentNotice] = useState<string | null>(null)
@@ -333,7 +335,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
     } else if (!openedOnContentRef.current) {
-      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames are tabs and keep their own view.
+      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames keep their own view.
       const content = api.getSceneElements()
       const { scrollX, scrollY, zoom, width, height } = api.getAppState()
       const offScreen = content.some((e) => {
@@ -667,27 +669,35 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true })
   }
 
-  // A link jumps like a tab does; the views it left are kept, so Back (or Alt+Left) returns to them one by one.
+  // The views a link left are kept, so Back (or Alt+Left) returns to them one by one.
   const [trail, setTrail] = useState<View[]>([])
+  const glideRef = useRef<(() => void) | null>(null)
+  // Where a glide in progress is heading: a link followed meanwhile leaves that view, not the one passed on the way.
+  const glideEndRef = useRef<View | null>(null)
+  useEffect(() => () => glideRef.current?.(), [])
+  const glideView = (api: ExcalidrawImperativeAPI, to: View): void => {
+    glideRef.current?.()
+    glideEndRef.current = to
+    glideRef.current = glideTo(api, to, () => { glideEndRef.current = null })
+  }
   const followLink = (link: string | null | undefined): boolean => {
     const api = excalidrawAPIRef.current
     const id = linkedId(link)
     const target = id === undefined ? undefined : api?.getSceneElements().find((e) => e.id === id && !e.isDeleted)
     if (!api || !target) return false
     const { scrollX, scrollY, zoom } = api.getAppState()
-    setTrail((views) => [...views, { scrollX, scrollY, zoom: zoom.value }])
-    // Not animated: Back right after a jump would otherwise be undone by the animation still running.
-    api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false })
+    const left = glideEndRef.current ?? { scrollX, scrollY, zoom: zoom.value }
+    setTrail((views) => [...views, left])
+    const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false }))
+    glideView(api, end)
     return true
   }
   const goBack = (): void => {
     const view = trail[trail.length - 1]
-    if (!view) return
+    const api = excalidrawAPIRef.current
+    if (!view || !api) return
     setTrail(trail.slice(0, -1))
-    excalidrawAPIRef.current?.updateScene({
-      appState: { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: view.zoom as never } },
-      captureUpdate: CaptureUpdateAction.NEVER
-    })
+    glideView(api, view)
   }
 
   // On the window, as a click that follows a link does not give the canvas the focus.
@@ -743,6 +753,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     updateFrames((all) => numberFrames([...all, frame], [...frames.map((p) => p.id), frame.id]))
     selectFrame(frame)
     setRenamingFrameId(frame.id)
+    // The name is typed in the list, so the list has to be showing.
+    setCanvasPanelOpen(true)
   }
 
   const makeFrameFromSelection = (): void => {
@@ -767,6 +779,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     })
     selectFrame(frame)
     setRenamingFrameId(frame.id)
+    setCanvasPanelOpen(true)
   }
 
   const renameFrame = (id: string, name: string): void => {
@@ -793,7 +806,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     updateFrames((all) => all.map((e) => (e.id === id ? touch(e, box) : e)))
   }
 
-  // A frame goes with what is on it, as from the tab bar; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
+  // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
   const deleteFrames = (ids: readonly string[], also: Readonly<Record<string, unknown>> = {}): void => {
     const doomed = new Set(ids)
     const named = frames.filter((f) => doomed.has(f.id))
@@ -844,6 +857,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
 
   const toggleCanvasPanel = (): void => {
+    // A name being typed in the list goes with the list.
+    setRenamingFrameId(null)
     setCanvasPanelOpen((open) => {
       // The remembered state is the wide screen's: a panel opened briefly on a phone must not reopen on a desktop.
       if (!compact) try { window.localStorage.setItem('daigram-canvas-panel', open ? 'closed' : 'open') } catch { /* per-viewer convenience only */ }
@@ -1368,7 +1383,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // An edit not yet saved would be dropped with this instance. A later click, or leaving by Back, cancels this one.
   const switchToken = useRef(0)
   useEffect(() => () => { switchToken.current += 1 }, [])
-  const switchCanvas = async (id: string): Promise<void> => {
+  const switchCanvas = async (id: string, frameId?: string): Promise<void> => {
     const token = ++switchToken.current
     if (autoSyncTimerRef.current) {
       clearTimeout(autoSyncTimerRef.current)
@@ -1377,7 +1392,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     for (let waited = 0; syncInFlightRef.current && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
     const api = excalidrawAPIRef.current
     if (api && hashElementsVersion(api.getSceneElements()) !== serverSceneHashRef.current) await syncToBackend({ silent: true })
-    if (token === switchToken.current) onSwitch(id)
+    if (token === switchToken.current) onSwitch(id, frameId)
   }
 
   const clearCanvas = async (): Promise<void> => {
@@ -1556,7 +1571,25 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       {/* Canvas Container */}
       <div className="canvas-container">
         {compact && canvasPanelOpen && <div className="panel-backdrop" onClick={toggleCanvasPanel} />}
-        {canvasPanelOpen && <CanvasPanel currentId={canvasId} onHide={toggleCanvasPanel} onSwitch={(id) => void switchCanvas(id)} />}
+        {canvasPanelOpen && (
+          <CanvasPanel
+            currentId={canvasId}
+            onHide={toggleCanvasPanel}
+            onSwitch={(id, frameId) => void switchCanvas(id, frameId)}
+            frames={{
+              frames,
+              activeId: activeFrame,
+              openComments: openCommentsByFrame,
+              renamingId: renamingFrameId,
+              onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) selectFrame(target) },
+              onReorder: reorderFrame,
+              onStartRename: setRenamingFrameId,
+              onRename: renameFrame,
+              onFit: fitFrame,
+              onDelete: (id) => deleteFrames([id])
+            }}
+          />
+        )}
         <div className="canvas-stage">
         <div
           onDoubleClickCapture={(event) => {
@@ -1746,21 +1779,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
-        <FrameTabs
-          frames={frames}
-          activeId={activeFrame}
-          openComments={openCommentsByFrame}
-          renamingId={renamingFrameId}
+        <FrameBar
+          hasFrames={frames.length > 0}
           canMakeFrame={selectedForFrame.length > 0}
           dim={dimFrames}
-          onReorder={reorderFrame}
-          onSelect={(id) => { const target = sceneElements.find((e) => e.id === id); if (target) selectFrame(target) }}
           onAdd={addFrame}
           onMakeFromSelection={makeFrameFromSelection}
-          onStartRename={setRenamingFrameId}
-          onRename={renameFrame}
-          onFit={fitFrame}
-          onDelete={(id) => deleteFrames([id])}
           onToggleDim={toggleDim}
         />
         <CommentLayer

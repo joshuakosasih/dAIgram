@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { base } from './fixtures.mjs';
 
+// Where a test picks a frame, the side panel that lists them is open.
+const panelOpen = page => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open'));
+
 const frame = (id, name, x, index) => ({ ...base, id, type: 'frame', name, x, y: 0, width: 800, height: 500, index });
 const ENABLED = { enabled: true, provider: 'openai-compatible', model: 'test-model', busy: false };
 const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
@@ -69,8 +72,9 @@ test('a message streams the reply and the tool steps, and the next one carries t
 
 test('the current frame is the default scope, and it can be switched off', async ({ page, request }) => {
   const ai = await mockAi(page);
+  await panelOpen(page);
   await open(page, request, [frame('fa', 'Alpha', 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
-  await page.getByRole('tab', { name: /^Alpha/ }).click();
+  await page.getByRole('treeitem', { name: /^Alpha/ }).click();
   await chat(page).click();
   await expect(page.getByLabel('Only change “Alpha”')).toBeChecked();
   await message(page).fill('tidy');
@@ -442,8 +446,9 @@ test('Ask AI is not limited to the current frame, because the comment may be any
   const ai = await mockAi(page);
   for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
   await request.post('/api/comments', { data: { text: 'Elsewhere', x: 2000, y: 300 } });
+  await panelOpen(page);
   await open(page, request, [frame('fa', 'Alpha', 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
-  await page.getByRole('tab', { name: /^Alpha/ }).click();
+  await page.getByRole('treeitem', { name: /^Alpha/ }).click();
   await commentsButton(page).click();
   await commentsPanel(page).getByRole('button', { name: 'Ask AI to process' }).click();
   await expect.poll(() => ai.runs.length).toBe(1);

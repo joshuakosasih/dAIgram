@@ -39,7 +39,7 @@ Results are JSON on stdout — except `describe` (plain text) and raw-content ou
 | Draw a diagram | `layout [diagram.json|-] [--frame <name|id>]`: nodes, edges and groups in, a placed, sized and joined diagram out (see Workflow: Describe, do not place) |
 | Layout check | `check [--frame <name|id>]`: labels that do not fit, overlaps, arrows through shapes, labels struck out by another arrow, cramped or oversized shapes, anything clipped by its frame; run it after drawing and fix what it reports |
 | Snapshots | `snapshot save\|list\|restore <name>` |
-| Frames | `frame list`, `frame add <name> [--around a,b,c]` (a frame name is its tab's label: keep it short, at most 24 characters, or it is refused), `frame adopt <name> --ids a,b,c`, `frame reorder <name> <position>`, `frame delete <name>`; `--frame <name>` on `add`, `apply`, `update`, `get`, `query`, `describe`, `screenshot` and `comment list` |
+| Frames | `frame list`, `frame add <name> [--around a,b,c]` (a frame name is its label in the side panel: keep it short, at most 24 characters, or it is refused), `frame adopt <name> --ids a,b,c`, `frame reorder <name> <position>`, `frame delete <name>`; `--frame <name>` on `add`, `apply`, `update`, `get`, `query`, `describe`, `screenshot` and `comment list` |
 | Comments | `comment list [--open]`, `comment add <text> [--element <id>]`, `comment reply <id> <text>`, `comment resolve <id>... [--note <text>]`, `comment reopen\|delete <id>` |
 | Share link | `share` (encrypted upload → excalidraw.com or a configured self-hosted URL) |
 | Wipe canvas | `clear --yes` |
@@ -279,13 +279,13 @@ By default, snapshots are in memory and lost on restart. Set `DAIGRAM_DATA_DIR` 
 
 ## Workflow: Frames
 
-Each top-level frame has a tab along the bottom of the canvas, which is how the user switches between them. On a canvas with frames, work on one at a time, because the whole canvas can be large:
+Each top-level frame is listed in the side panel, which is how the user switches between them. On a canvas with frames, work on one at a time, because the whole canvas can be large:
 
-1. `frame list` (MCP `list_frames`) gives each frame's name, tab `position`, `canvasX`/`canvasY` (canvas coordinates, for orientation only), size, shape count and open comments.
+1. `frame list` (MCP `list_frames`) gives each frame's name, `position`, `canvasX`/`canvasY` (canvas coordinates, for orientation only), size, shape count and open comments.
 2. `describe --frame <name>` instead of `describe`. The plain `describe` ends with how many shapes are on no frame.
 3. Stay in frame coordinates: with `--frame`, `add`, `apply`, `update`, `get`, `query` and `describe` all read and write positions relative to the frame's top-left corner, which is (0, 0). Never negative: frames grow right and down. New shapes belong to the frame, and the frame grows to hold shapes you add, move or resize (the result's `frameGrew` says so, in canvas coordinates, and names any frame it now overlaps), because a frame clips whatever lies outside it.
 4. `screenshot --frame <name>` to check the result, and `comment list --open --frame <name>` for its comments.
-5. `frame add <name>` creates a frame last in the tab order and in free space; `frame reorder <name> <position>` changes tab order only (1 = first tab) and moves no frame or shape; `frame delete <name>` removes the frame and its shapes.
+5. `frame add <name>` creates a frame last in the frame order and in free space; `frame reorder <name> <position>` changes frame order only (1 = first) and moves no frame or shape; `frame delete <name>` removes the frame and its shapes.
 
 ## Workflow: Resolve Comments
 

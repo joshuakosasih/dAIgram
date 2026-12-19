@@ -103,10 +103,10 @@ test('a panel opened on a phone is not remembered for a wide screen', async ({ p
   await ready(page);
   await page.getByRole('button', { name: 'Canvases' }).tap();
   await expect(page.getByRole('complementary', { name: 'Canvases' })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('daigram-canvas-panel'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('daigram-canvas-panel')), 'what the wide screen left is unchanged').toBe('closed');
 });
 
-test('the frame tabs sit inside the screen and clear of the editor\'s bottom bar', async ({ page, request }) => {
+test('the frame bar sits inside the screen and clear of the editor\'s bottom bar', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [{ id: 'mf', type: 'frame', name: 'Tab one', x: 0, y: 0, width: 700, height: 500 }] } });
   await page.goto('/');
   await ready(page);

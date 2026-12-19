@@ -1,10 +1,10 @@
 import type { ServerElement } from '../types.js';
 import { extentOf } from './layout-check.js';
 
-/** A long name makes the tab bar scroll; keep it in step with frontend/src/utils/frames.ts. */
+/** A long name is cut off in the side panel; keep it in step with frontend/src/utils/frames.ts. */
 export const MAX_FRAME_NAME = 24;
 
-// Every top-level frame is a tab. Keep the ordering rule in step with frontend/src/utils/frames.ts.
+// Every top-level frame is listed in the side panel. Keep the ordering rule in step with frontend/src/utils/frames.ts.
 export interface Frame {
   id: string;
   name: string;
@@ -17,7 +17,7 @@ export interface Frame {
 const orderOf = (e: ServerElement): number =>
   typeof e.customData?.frameOrder === 'number' && Number.isFinite(e.customData.frameOrder) ? e.customData.frameOrder : Infinity;
 
-// Tab order is stored on the frame (customData.frameOrder), not derived from where frames sit. Frames without
+// Frame order is stored on the frame (customData.frameOrder), not derived from where frames sit. Frames without
 // one come after the numbered ones, in the order they were created.
 export function listFrames(elements: readonly ServerElement[]): Frame[] {
   const frames = elements
