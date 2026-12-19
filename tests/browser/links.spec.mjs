@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import { base } from './fixtures.mjs';
 import { paintedBox } from './canvas-pixels.mjs';
 
+// The frames are listed in the side panel.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open')));
+
 const BLUE = [165, 216, 255]; // #a5d8ff
 
 const frame = (id, name, x, index) => ({ ...base, id, type: 'frame', name, x, y: 0, width: 800, height: 500, index });
@@ -12,8 +15,8 @@ const scene = () => [
   { ...base, id: 'home', type: 'rectangle', x: 1400, y: 150, width: 300, height: 200, backgroundColor: '#ffc9c9', frameId: 'fb', index: 'a3', link: '?element=fa' }
 ];
 
-const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
-const on = (page, name) => expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+const row = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
+const on = (page, name) => expect(row(page, name)).toHaveAttribute('aria-selected', 'true');
 
 async function open(page, request, elements = scene()) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
@@ -51,11 +54,13 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   const home = await paintedBox(page, [255, 201, 201]);
   await ctrlClick(page, home, 'Control');
   await on(page, 'Alpha');
+  await page.waitForTimeout(800); // the glide settles before the keys and clicks that follow
   // With something selected Alt+Arrow belongs to Excalidraw's flowchart move.
   await page.keyboard.press('Alt+ArrowLeft');
   await page.waitForTimeout(300);
   await on(page, 'Alpha');
-  await page.mouse.click(1100, 780);
+  const canvas = await page.locator('.excalidraw').boundingBox();
+  await page.mouse.click(canvas.x + canvas.width * 0.8, canvas.y + canvas.height - 20); // empty canvas: nothing selected
   await page.keyboard.press('Alt+ArrowLeft');
   await on(page, 'Beta');
   await page.keyboard.press('Alt+ArrowLeft');
@@ -86,4 +91,43 @@ test('a link to another host is not followed, a shape on top hides the link unde
   await on(page, 'Alpha');
   await ctrlClick(page, await paintedBox(page, [153, 233, 242]), 'Control');
   await on(page, 'Beta');
+});
+
+test('a link glides to its frame, and Back glides back even when pressed while it is still moving', async ({ page, request }) => {
+  await open(page, request);
+  await page.evaluate(() => {
+    window.__lefts = [];
+    const scan = () => {
+      const canvas = document.querySelector('canvas.static');
+      const { width, height } = canvas;
+      const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      let left = Infinity;
+      for (let y = 0; y < height; y += 8) for (let x = 0; x < width; x += 8) {
+        const i = (y * width + x) * 4;
+        if (Math.abs(data[i] - 255) < 6 && Math.abs(data[i + 1] - 201) < 6 && Math.abs(data[i + 2] - 201) < 6) left = Math.min(left, x);
+      }
+      window.__lefts.push(left === Infinity ? null : left);
+      window.__sampling = requestAnimationFrame(scan);
+    };
+    scan();
+  });
+  const start = await paintedBox(page, BLUE);
+  await ctrlClick(page, start, 'Control');
+  await on(page, 'Beta');
+  await page.waitForTimeout(900);
+  const lefts = await page.evaluate(() => { cancelAnimationFrame(window.__sampling); return window.__lefts.filter(l => l !== null); });
+  const distinct = [...new Set(lefts)];
+  expect(distinct.length, 'the frame is seen at several places on its way in').toBeGreaterThan(4);
+  expect(lefts.every((l, i) => i === 0 || l <= lefts[i - 1] + 2), 'moving one way').toBe(true);
+
+  // Back pressed while the glide is still moving is not undone by it.
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.waitForTimeout(900);
+  const home = await paintedBox(page, BLUE);
+  await ctrlClick(page, home, 'Control');
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.waitForTimeout(900);
+  const again = await paintedBox(page, BLUE);
+  expect(Math.abs(again.left - home.left) + Math.abs(again.top - home.top)).toBeLessThan(4);
 });

@@ -34,10 +34,10 @@ export default function Root(): JSX.Element {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
-  const onSwitch = (id: string): void => {
+  const onSwitch = (id: string, frameId?: string): void => {
     if (id === canvasId) return
     elementLink = null
-    window.history.pushState(null, '', canvasBaseOf(id))
+    window.history.pushState(null, '', `${canvasBaseOf(id)}${frameId ? `#frame=${encodeURIComponent(frameId)}` : ''}`)
     setCanvasId(id)
   }
 

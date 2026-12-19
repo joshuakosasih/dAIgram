@@ -712,16 +712,16 @@ export const tools: Tool[] = [
   },
   {
     name: 'list_frames',
-    description: 'List the canvas frames in tab order: id, name, position (1 = first tab), canvasX/canvasY (canvas coordinates, for orientation only), size, shape count, open comments, and any frames it overlaps. Tools that take a frame use positions relative to its top-left corner (0, 0, never negative); the others use canvas coordinates. Work one frame at a time on a large canvas.',
+    description: 'List the canvas frames in order: id, name, position (1 = first), canvasX/canvasY (canvas coordinates, for orientation only), size, shape count, open comments, and any frames it overlaps. Tools that take a frame use positions relative to its top-left corner (0, 0, never negative); the others use canvas coordinates. Work one frame at a time on a large canvas.',
     inputSchema: { type: 'object', properties: {} }
   },
   {
     name: 'add_frame',
-    description: 'Add a frame (a tab) last in the tab order, in free space to the right of the existing content. With around, the frame is fitted around those elements (and their labels and groups) and they are put on it, without moving.',
+    description: 'Add a frame last in the frame order, in free space to the right of the existing content. With around, the frame is fitted around those elements (and their labels and groups) and they are put on it, without moving.',
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Unique frame name: a short label for the tab, at most 24 characters' },
+        name: { type: 'string', description: 'Unique frame name: a short label, at most 24 characters (it is listed in the side panel)' },
         width: { type: 'number', exclusiveMinimum: 0, description: 'Default 1600' },
         height: { type: 'number', exclusiveMinimum: 0, description: 'Default 1000' },
         around: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Element ids to wrap; width and height are then taken from them' },
@@ -732,12 +732,12 @@ export const tools: Tool[] = [
   },
   {
     name: 'reorder_frame',
-    description: 'Change a frame\'s tab order only (position 1 = first tab). No frame or shape moves.',
+    description: 'Change a frame\'s order only (position 1 = first). No frame or shape moves.',
     inputSchema: {
       type: 'object',
       properties: {
         frame: { type: 'string', description: 'Frame name or id' },
-        position: { type: 'integer', minimum: 1, description: 'New 1-based tab position' }
+        position: { type: 'integer', minimum: 1, description: 'New 1-based position' }
       },
       required: ['frame', 'position']
     }

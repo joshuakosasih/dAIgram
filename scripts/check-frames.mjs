@@ -80,7 +80,7 @@ await check('frame order does not depend on where frames sit', async () => {
   assert.deepEqual(Object.keys(first).sort(), ['canvasX', 'canvasY', 'elements', 'height', 'id', 'name', 'openComments', 'position', 'width']);
 });
 
-await check('frame reorder changes the tab order only and moves no frame', async () => {
+await check('frame reorder changes the frame order only and moves no frame', async () => {
   await reset([{ ...frame('a', 'A', 0, 0), ...order(0) }, { ...frame('b', 'B', 1000, 0), ...order(1) }, { ...frame('c', 'C', 2000, 0), ...order(2) }]);
   const moved = JSON.parse((await cli(['frame', 'reorder', 'c', '1'])).stdout);
   assert.deepEqual(moved.order, ['C', 'A', 'B']);
@@ -90,7 +90,7 @@ await check('frame reorder changes the tab order only and moves no frame', async
   const pos = JSON.parse((await cli(['frame', 'reorder', 'b', '1'])).stdout);
   assert.deepEqual(pos.order, ['B', 'C', 'A']);
   const listed = JSON.parse((await cli(['frame', 'list'])).stdout);
-  assert.deepEqual(listed.map(f => [f.name, f.position, f.canvasX]), [['B', 1, 1000], ['C', 2, 2000], ['A', 3, 0]], 'list shows tab position and canvas coordinates');
+  assert.deepEqual(listed.map(f => [f.name, f.position, f.canvasX]), [['B', 1, 1000], ['C', 2, 2000], ['A', 3, 0]], 'list shows position and canvas coordinates');
   assert.ok(listed.every(f => !('x' in f) && !('y' in f)), 'no bare x/y that could be mistaken for frame-relative');
 });
 
