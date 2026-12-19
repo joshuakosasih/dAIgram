@@ -14,6 +14,9 @@ export interface FrameListProps {
   onRename: (id: string, name: string) => void
   onFit: (id: string) => void
   onDelete: (id: string) => void
+  onAdd: () => void
+  canMakeFrame: boolean
+  onMakeFromSelection: () => void
 }
 
 function NameInput({ initial, commit, cancel }: { initial: string; commit: (name: string) => void; cancel: () => void }): JSX.Element {
@@ -82,6 +85,10 @@ export function FrameList(props: FrameListProps): JSX.Element {
           )}
         </li>
       ))}
+      <li role="none" className="frame-actions">
+        <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>
+        {props.canMakeFrame && <button className="frame-add" onClick={props.onMakeFromSelection}>Make frame from selection</button>}
+      </li>
     </ul>
   )
 }

@@ -491,28 +491,8 @@
             box-shadow: 0 0 0 100vmax rgba(255, 255, 255, 0.72);
         }
 
-        .frames-bar {
-            position: absolute;
-            inset: auto 0 12px 0;
-            margin-inline: auto;
-            width: max-content;
-            max-width: calc(100% - 560px);
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            padding: 6px;
-            border: 1px solid #ced4da;
-            border-radius: 10px;
-            background: #fff;
-            color: #1b1b1f;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
-            z-index: 5;
-        }
 
-        /* Excalidraw docks this at the bottom centre, where the frame bar sits. */
-        .excalidraw .layer-ui__wrapper .scroll-back-to-content { bottom: 76px; }
 
-        .frames-bar button { flex: none; padding: 6px 12px; white-space: nowrap; }
         .frame-list { list-style: none; margin: 2px 0 4px 14px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
         .frame-list-note { margin: 2px 0 4px 14px; font-size: 13px; opacity: 0.6; }
         .frame-row { display: flex; align-items: stretch; border-radius: 6px; }
@@ -534,8 +514,8 @@
             font-weight: 700;
         }
 
-        .frame-add, .frame-focus { background: transparent; color: inherit; border: 1px dashed #adb5bd; }
-        .frame-focus.on { background: #e7f5ff; border-style: solid; color: #1971c2; }
+        .frame-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+        .frame-add { padding: 5px 10px; font-size: 13px; background: transparent; color: inherit; border: 1px dashed #adb5bd; border-radius: 6px; cursor: pointer; }
 
         .frame-name-input {
             box-sizing: border-box;
@@ -547,10 +527,8 @@
         }
 
         .app[data-theme="dark"] .frame-dim { box-shadow: 0 0 0 100vmax rgba(18, 18, 18, 0.72); }
-        .app[data-theme="dark"] .frames-bar { background: #2b2b33; border-color: #4a4a55; color: #e3e3e8; }
         .app[data-theme="dark"] .frame-row:hover { background: #3a3a44; }
         .app[data-theme="dark"] .frame-row.active { background: #4c6ef5; }
-        .app[data-theme="dark"] .frame-focus.on { background: #1c3b5a; color: #a5d8ff; }
 
         .app[data-theme="dark"] .comment-bubble,
         .app[data-theme="dark"] .comment-panel {
@@ -604,7 +582,6 @@
             .comment-panel { height: auto; max-height: 62%; }
             /* 16px keeps iOS from zooming the page when a field is focused. */
             .ai-composer textarea, .ai-connect-form input, .ai-connect-form select, .canvas-input { font-size: 16px; }
-            .frames-bar { max-width: calc(100% - 16px); bottom: calc(68px + env(safe-area-inset-bottom)); }
             .scene-load-status { padding: 8px 12px; font-size: 14px; }
         }
     </style>

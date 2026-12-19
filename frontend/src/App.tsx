@@ -23,7 +23,6 @@ import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
-import { FrameBar } from './components/FrameBar'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
 import { createPortal } from 'react-dom'
@@ -43,7 +42,7 @@ import { elementAt, pinPoint, upsertComment } from './utils/comments'
 import type { CanvasComment, Point } from './utils/comments'
 import type { ServerElement } from './utils/scene'
 import { canvasBaseOf } from './utils/canvasPath'
-import { FileMenu } from './components/FileMenu'
+import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
 import type { MenuItem } from './utils/fileActions'
@@ -1430,8 +1429,11 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     { label: 'Export & share…', run: () => setExportOpen(true), disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
-    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme },
     { label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }
+  ]
+  const settingsItems: MenuItem[] = [
+    { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
+    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   const fileLinks = navLinks.filter((link) => link.group === 'file')
   const headerLinks = navLinks.filter((link) => !link.group)
@@ -1469,7 +1471,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
-          fileItems={fileItems}
+          menuItems={[...fileItems, ...settingsItems]}
           navLinks={navLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
@@ -1487,7 +1489,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             >
               Canvases
             </button>
-            <FileMenu items={fileItems} links={fileLinks} />
+            <HeaderMenu label="File" items={fileItems} links={fileLinks} />
+            <HeaderMenu label="Settings" items={settingsItems} links={[]} />
             <h1>daigram</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
@@ -1591,7 +1594,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               onStartRename: setRenamingFrameId,
               onRename: renameFrame,
               onFit: fitFrame,
-              onDelete: (id) => deleteFrames([id])
+              onDelete: (id) => deleteFrames([id]),
+              onAdd: addFrame,
+              canMakeFrame: selectedForFrame.length > 0,
+              onMakeFromSelection: makeFrameFromSelection
             }}
           />
         )}
@@ -1783,14 +1789,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
-        <FrameBar
-          hasFrames={frames.length > 0}
-          canMakeFrame={selectedForFrame.length > 0}
-          dim={dimFrames}
-          onAdd={addFrame}
-          onMakeFromSelection={makeFrameFromSelection}
-          onToggleDim={toggleDim}
-        />
         <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}
