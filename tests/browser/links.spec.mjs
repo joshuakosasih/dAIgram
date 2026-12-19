@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import { base } from './fixtures.mjs';
 import { paintedBox } from './canvas-pixels.mjs';
 
+// The frames are listed in the side panel.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open')));
+
 const BLUE = [165, 216, 255]; // #a5d8ff
 
 const frame = (id, name, x, index) => ({ ...base, id, type: 'frame', name, x, y: 0, width: 800, height: 500, index });
@@ -12,7 +15,7 @@ const scene = () => [
   { ...base, id: 'home', type: 'rectangle', x: 1400, y: 150, width: 300, height: 200, backgroundColor: '#ffc9c9', frameId: 'fb', index: 'a3', link: '?element=fa' }
 ];
 
-const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
+const tab = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
 const on = (page, name) => expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
 
 async function open(page, request, elements = scene()) {

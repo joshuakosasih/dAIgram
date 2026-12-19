@@ -23,7 +23,7 @@ import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
-import { FrameTabs } from './components/FrameTabs'
+import { FrameBar } from './components/FrameBar'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
 import { touch } from './utils/touch'
@@ -151,7 +151,7 @@ interface AppProps {
   navLinks: NavLink[]
   locked: boolean
   onLockedChange: (locked: boolean) => void
-  onSwitch: (id: string) => void
+  onSwitch: (id: string, frameId?: string) => void
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
@@ -248,7 +248,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {
     if (window.matchMedia(COMPACT_QUERY).matches) return false
-    try { return window.localStorage.getItem('daigram-canvas-panel') === 'open' } catch { return false }
+    // It lists the frames, so a first visit finds it open.
+    try { return window.localStorage.getItem('daigram-canvas-panel') !== 'closed' } catch { return true }
   })
   const [showResolvedComments, setShowResolvedComments] = useState<boolean>(false)
   const [commentNotice, setCommentNotice] = useState<string | null>(null)
@@ -744,6 +745,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     updateFrames((all) => numberFrames([...all, frame], [...frames.map((p) => p.id), frame.id]))
     selectFrame(frame)
     setRenamingFrameId(frame.id)
+    // The name is typed in the list, so the list has to be showing.
+    setCanvasPanelOpen(true)
   }
 
   const makeFrameFromSelection = (): void => {
@@ -768,6 +771,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     })
     selectFrame(frame)
     setRenamingFrameId(frame.id)
+    setCanvasPanelOpen(true)
   }
 
   const renameFrame = (id: string, name: string): void => {
@@ -1369,7 +1373,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // An edit not yet saved would be dropped with this instance. A later click, or leaving by Back, cancels this one.
   const switchToken = useRef(0)
   useEffect(() => () => { switchToken.current += 1 }, [])
-  const switchCanvas = async (id: string): Promise<void> => {
+  const switchCanvas = async (id: string, frameId?: string): Promise<void> => {
     const token = ++switchToken.current
     if (autoSyncTimerRef.current) {
       clearTimeout(autoSyncTimerRef.current)
@@ -1378,7 +1382,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     for (let waited = 0; syncInFlightRef.current && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
     const api = excalidrawAPIRef.current
     if (api && hashElementsVersion(api.getSceneElements()) !== serverSceneHashRef.current) await syncToBackend({ silent: true })
-    if (token === switchToken.current) onSwitch(id)
+    if (token === switchToken.current) onSwitch(id, frameId)
   }
 
   const clearCanvas = async (): Promise<void> => {
@@ -1557,7 +1561,25 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       {/* Canvas Container */}
       <div className="canvas-container">
         {compact && canvasPanelOpen && <div className="panel-backdrop" onClick={toggleCanvasPanel} />}
-        {canvasPanelOpen && <CanvasPanel currentId={canvasId} onHide={toggleCanvasPanel} onSwitch={(id) => void switchCanvas(id)} />}
+        {canvasPanelOpen && (
+          <CanvasPanel
+            currentId={canvasId}
+            onHide={toggleCanvasPanel}
+            onSwitch={(id, frameId) => void switchCanvas(id, frameId)}
+            frames={{
+              frames,
+              activeId: activeFrame,
+              openComments: openCommentsByFrame,
+              renamingId: renamingFrameId,
+              onSelect: (id) => { const target = sceneElements.find((e) => e.id === id); if (target) selectFrame(target) },
+              onReorder: reorderFrame,
+              onStartRename: setRenamingFrameId,
+              onRename: renameFrame,
+              onFit: fitFrame,
+              onDelete: (id) => deleteFrames([id])
+            }}
+          />
+        )}
         <div className="canvas-stage">
         <div
           onDoubleClickCapture={(event) => {
@@ -1746,21 +1768,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
-        <FrameTabs
-          frames={frames}
-          activeId={activeFrame}
-          openComments={openCommentsByFrame}
-          renamingId={renamingFrameId}
+        <FrameBar
+          hasFrames={frames.length > 0}
           canMakeFrame={selectedForFrame.length > 0}
           dim={dimFrames}
-          onReorder={reorderFrame}
-          onSelect={(id) => { const target = sceneElements.find((e) => e.id === id); if (target) selectFrame(target) }}
           onAdd={addFrame}
           onMakeFromSelection={makeFrameFromSelection}
-          onStartRename={setRenamingFrameId}
-          onRename={renameFrame}
-          onFit={fitFrame}
-          onDelete={(id) => deleteFrames([id])}
           onToggleDim={toggleDim}
         />
         <CommentLayer

@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
-import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, renameCanvas } from '../utils/canvasesClient'
+import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, listFramesOf, renameCanvas } from '../utils/canvasesClient'
+import { FrameList, OtherFrames } from './FrameList'
+import type { FrameListProps } from './FrameList'
 import type { CanvasInfo } from '../utils/canvasesClient'
 
 interface Props {
   currentId: string
+  frames: FrameListProps
   onHide: () => void
-  onSwitch: (id: string) => void
+  onSwitch: (id: string, frameId?: string) => void
 }
 
-export function CanvasPanel({ currentId, onHide, onSwitch: open }: Props): JSX.Element {
+export function CanvasPanel({ currentId, frames, onHide, onSwitch: open }: Props): JSX.Element {
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [canvases, setCanvases] = useState<CanvasInfo[]>([])
   const [error, setError] = useState('')
   const [menuId, setMenuId] = useState<string | null>(null)
@@ -77,6 +81,14 @@ export function CanvasPanel({ currentId, onHide, onSwitch: open }: Props): JSX.E
               />
             ) : (
               <div className={`canvas-row${canvas.id === currentId ? ' current' : ''}`}>
+                {canvas.id !== currentId && (
+                  <button
+                    className="canvas-more"
+                    aria-label={`${expanded.has(canvas.id) ? 'Hide' : 'Show'} the frames of ${canvas.name}`}
+                    aria-expanded={expanded.has(canvas.id)}
+                    onClick={() => setExpanded((all) => { const next = new Set(all); if (!next.delete(canvas.id)) next.add(canvas.id); return next })}
+                  >{expanded.has(canvas.id) ? '▾' : '▸'}</button>
+                )}
                 <button
                   className="canvas-name"
                   aria-current={canvas.id === currentId ? 'page' : undefined}
@@ -85,6 +97,8 @@ export function CanvasPanel({ currentId, onHide, onSwitch: open }: Props): JSX.E
                 <button className="canvas-more" aria-label={`Actions for ${canvas.name}`} onClick={() => setMenuId(menuId === canvas.id ? null : canvas.id)}>⋯</button>
               </div>
             )}
+            {canvas.id === currentId && <FrameList {...frames} />}
+            {canvas.id !== currentId && expanded.has(canvas.id) && <OtherFrames canvasId={canvas.id} load={listFramesOf} onGo={(frameId) => open(canvas.id, frameId)} />}
             {menuId === canvas.id && (
               <div className="canvas-menu">
                 <button onClick={() => { setDraft(canvas.name); setRenamingId(canvas.id); setMenuId(null) }}>Rename</button>

@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import { base } from './fixtures.mjs';
 import { paintedBox } from './canvas-pixels.mjs';
 
+// The frames are listed in the side panel.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open')));
+
 const BLUE = [165, 216, 255]; // #a5d8ff
 const RED = [255, 201, 201]; // #ffc9c9
 
@@ -21,13 +24,13 @@ async function openCanvas(page, request, elements = []) {
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
 }
 
-const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
+const tab = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
 const serverFrames = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted && e.type === 'frame');
 const serverElements = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
 
-test('tabs list the frames, and a tab scrolls its frame into view', async ({ page, request }) => {
+test('the list shows the frames, and a click scrolls its frame into view', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
 
   await tab(page, 'Beta').click();
   await expect.poll(() => paintedBox(page, RED)).not.toBeNull();
@@ -37,34 +40,34 @@ test('tabs list the frames, and a tab scrolls its frame into view', async ({ pag
   await expect.poll(() => paintedBox(page, RED)).toBeNull();
 });
 
-test('moving a frame moves no tab, and a tab still finds its frame', async ({ page, request }) => {
+test('moving a frame moves no row, and a row still finds its frame', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
   await request.put('/api/elements/fa', { data: { x: 3000 } });
   await request.put('/api/elements/ca', { data: { x: 3200 } });
   await expect.poll(() => paintedBox(page, BLUE)).toBeNull(); // the move has reached the page
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
   await tab(page, 'Alpha').click();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
   await expect.poll(() => paintedBox(page, RED)).toBeNull();
 });
 
-test('dragging a tab reorders the tabs and moves no frame', async ({ page, request }) => {
+test('dragging a frame in the list reorders it and moves no frame', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
   await tab(page, 'Beta').dragTo(tab(page, 'Alpha'));
-  await expect(page.getByRole('tab')).toHaveText(['Beta', 'Alpha']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Beta', 'Alpha']);
   await expect.poll(async () => (await serverFrames(request)).map(f => [f.id, f.customData?.frameOrder]).sort()).toEqual([['fa', 1], ['fb', 0]]);
   expect((await serverFrames(request)).map(f => [f.id, f.x]).sort()).toEqual([['fa', 0], ['fb', 1200]]);
   await page.reload();
-  await expect(page.getByRole('tab')).toHaveText(['Beta', 'Alpha']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Beta', 'Alpha']);
 });
 
 test('a tab order changed from outside, as by frame reorder, reaches the tabs', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
   for (const [id, order] of [['fb', 0], ['fa', 1]]) {
     expect((await request.put(`/api/elements/${id}`, { data: { customData: { frameOrder: order } } })).ok()).toBeTruthy();
   }
-  await expect(page.getByRole('tab')).toHaveText(['Beta', 'Alpha']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Beta', 'Alpha']);
 });
 
 test('the active tab follows the view as the canvas is panned', async ({ page, request }) => {
@@ -105,7 +108,7 @@ test('frame names stay unique: a new frame skips a taken name, and a duplicate r
   await tab(page, 'Beta').dblclick();
   await page.getByRole('textbox', { name: 'Frame name' }).fill('frame 2');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab')).toHaveText(['Frame 2', 'frame 2 2', 'Frame 1']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Frame 2', 'frame 2 2', 'Frame 1']);
 });
 
 test('double-click renames a frame', async ({ page, request }) => {
@@ -113,7 +116,7 @@ test('double-click renames a frame', async ({ page, request }) => {
   await tab(page, 'Beta').dblclick();
   await page.getByRole('textbox', { name: 'Frame name' }).fill('Billing');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Billing']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Billing']);
   await expect.poll(async () => (await serverFrames(request)).map(f => f.name).sort()).toEqual(['Alpha', 'Billing']);
 });
 
@@ -130,12 +133,12 @@ test('Delete frame removes the frame and its shapes, only after confirmation', a
   page.once('dialog', d => d.accept());
   await tab(page, 'Beta').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete frame' }).click();
-  await expect(page.getByRole('tab')).toHaveText(['Alpha']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha']);
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['ca', 'fa']);
 });
 
 // The frame's border is its handle: a click on it selects the frame, not the shapes inside.
-const selectFrame = async page => { await page.mouse.click(2, 300); await expect(trash(page)).toBeVisible(); };
+const selectFrame = async page => { await page.mouse.click((await page.locator('.excalidraw').boundingBox()).x + 2, 300); await expect(trash(page)).toBeVisible(); };
 const trash = page => page.locator('.selected-shape-actions').getByRole('button', { name: 'Delete', exact: true });
 
 test('the Delete key and the panel trash button delete a selected frame with its shapes, in one undo step', async ({ page, request }) => {
@@ -146,12 +149,12 @@ test('the Delete key and the panel trash button delete a selected frame with its
 
   await selectFrame(page);
   await page.keyboard.press('Delete');
-  await expect(page.getByRole('tab')).toHaveText(['Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Beta']);
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['cb', 'fb']);
   expect(messages).toEqual(['Delete "Alpha" and its 1 shape?']);
 
   await page.keyboard.press('Control+z');
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
   await expect.poll(async () => (await serverElements(request)).map(e => e.id).sort()).toEqual(['ca', 'cb', 'fa', 'fb']);
 
   await selectFrame(page);
@@ -181,7 +184,7 @@ test('an empty frame is deleted without asking', async ({ page, request }) => {
 test('a long frame name is cut short in its tab, with the whole name on hover', async ({ page, request }) => {
   const long = 'A frame with a far too long name for a tab';
   await openCanvas(page, request, [frame('fa', long, 0, 'a0'), frame('fb', 'Beta', 1200, 'a1')]);
-  const first = page.getByRole('tab').first();
+  const first = page.getByRole('treeitem').first();
   await expect(first).toHaveAttribute('title', long);
   expect((await first.boundingBox()).width).toBeLessThan(200);
 });
@@ -203,7 +206,7 @@ test('a label left in another frame than its shape does not stop the scene loadi
   };
   await openCanvas(page, request, [frame('fa', 'Alpha', 0, 'a0'), shape, label, frame('fb', 'Beta', 1200, 'a3')]);
   await expect(page.locator('.scene-load-status')).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
 });
 
 test('everything outside the current frame is dimmed, and Focus turns it off and stays off', async ({ page, request }) => {
@@ -261,22 +264,22 @@ test('Escape cancels a rename instead of committing it on blur', async ({ page, 
   await page.getByRole('textbox', { name: 'Frame name' }).fill('Oops');
   await page.keyboard.press('Escape');
   await expect(tab(page, 'Beta')).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveText(['Alpha', 'Beta']);
+  await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
 });
 
-test('the scroll-back button is not covered by the tab bar', async ({ page, request }) => {
+test('the scroll-back button is not covered by the frame bar', async ({ page, request }) => {
   await openCanvas(page, request, twoFrames());
   await page.mouse.move(600, 400);
   await page.mouse.wheel(0, 6000);
   const button = page.getByRole('button', { name: 'Scroll back to content' });
   await expect(button).toBeVisible();
-  const [b, bar] = [await button.boundingBox(), await page.getByRole('tablist', { name: 'Frames' }).boundingBox()];
+  const [b, bar] = [await button.boundingBox(), await page.getByRole('toolbar', { name: 'Frames' }).boundingBox()];
   expect(b.y + b.height).toBeLessThanOrEqual(bar.y);
   const middle = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.scroll-back-to-content') !== null, middle)).toBe(true);
 });
 
-test('a #frame= link opens that frame, by name or by id, and clicking a tab updates the link', async ({ page, request }) => {
+test('a #frame= link opens that frame, by name or by id, and clicking a frame updates the link', async ({ page, request }) => {
   expect((await request.post('/api/elements/sync', { data: { elements: twoFrames() } })).ok()).toBeTruthy();
   await page.goto('/#frame=beta');
   await expect(tab(page, 'Beta')).toHaveAttribute('aria-selected', 'true');
@@ -298,10 +301,10 @@ test('a frame added with + Frame becomes the link', async ({ page, request }) =>
 test('a #frame= link to a missing frame is ignored, and other hashes are left alone', async ({ page, request }) => {
   expect((await request.post('/api/elements/sync', { data: { elements: twoFrames() } })).ok()).toBeTruthy();
   await page.goto('/#frame=nope');
-  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('treeitem')).toHaveCount(2);
   await page.goto('about:blank');
   await page.goto('/#something-else');
-  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('treeitem')).toHaveCount(2);
   await tab(page, 'Beta').click();
   expect(await page.evaluate(() => location.hash)).toBe('#something-else');
 });
