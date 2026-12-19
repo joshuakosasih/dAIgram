@@ -218,12 +218,15 @@ test('everything outside the current frame is dimmed, and Focus turns it off and
   expect(shown.width).toBeGreaterThan(300);
   expect(shown.x).toBeGreaterThanOrEqual(0);
 
-  await page.getByRole('button', { name: 'Focus' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /Focus on the current frame/ }).click();
   await expect(veil).toBeHidden();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
   await row(page, 'Alpha').click();
-  await expect(page.getByRole('button', { name: 'Focus' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Focus on the current frame/ })).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
   await expect(page.locator('.frame-dim')).toBeHidden();
 });
 
@@ -265,18 +268,6 @@ test('Escape cancels a rename instead of committing it on blur', async ({ page, 
   await page.keyboard.press('Escape');
   await expect(row(page, 'Beta')).toBeVisible();
   await expect(page.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
-});
-
-test('the scroll-back button is not covered by the frame bar', async ({ page, request }) => {
-  await openCanvas(page, request, twoFrames());
-  await page.mouse.move(600, 400);
-  await page.mouse.wheel(0, 6000);
-  const button = page.getByRole('button', { name: 'Scroll back to content' });
-  await expect(button).toBeVisible();
-  const [b, bar] = [await button.boundingBox(), await page.getByRole('toolbar', { name: 'Frames' }).boundingBox()];
-  expect(b.y + b.height).toBeLessThanOrEqual(bar.y);
-  const middle = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.scroll-back-to-content') !== null, middle)).toBe(true);
 });
 
 test('a #frame= link opens that frame, by name or by id, and clicking a frame updates the link', async ({ page, request }) => {

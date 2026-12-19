@@ -25,17 +25,20 @@ test.describe('a first visit', () => {
   });
 });
 
-test('the bottom bar has + Frame and Focus', async ({ page }) => {
+test('+ Frame is at the end of the frame list, and nothing of the frames is left at the bottom of the canvas', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open'));
   await page.goto('/');
   await ready(page);
-  const bar = page.getByRole('toolbar', { name: 'Frames' });
-  await expect(bar.getByRole('button')).toHaveText(['+ Frame', 'Focus']);
+  const list = page.getByRole('tree', { name: 'Frames' });
+  await expect(list.getByRole('button', { name: 'Add frame' })).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Frames' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Focus' })).toHaveCount(0);
 });
 
-test('+ Frame with the panel closed opens it, so the new name can be typed', async ({ page }) => {
+test('+ Frame opens the new frame\'s name to type', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open'));
   await page.goto('/');
   await ready(page);
-  await expect(page.getByRole('complementary', { name: 'Canvases' })).toBeHidden();
   await page.getByRole('button', { name: 'Add frame' }).click();
   await expect(page.getByRole('textbox', { name: 'Frame name' })).toBeFocused();
   await page.keyboard.type('Gamma');
@@ -59,6 +62,7 @@ test('the frames of another canvas open when its row is expanded, and one goes t
 });
 
 test('a rename left open when the panel is closed is not open again when it comes back', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('daigram-canvas-panel', 'open'));
   await page.goto('/');
   await ready(page);
   await page.getByRole('button', { name: 'Add frame' }).click();

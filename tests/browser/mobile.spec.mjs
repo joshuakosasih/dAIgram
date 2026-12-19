@@ -106,20 +106,6 @@ test('a panel opened on a phone is not remembered for a wide screen', async ({ p
   expect(await page.evaluate(() => localStorage.getItem('daigram-canvas-panel')), 'what the wide screen left is unchanged').toBe('closed');
 });
 
-test('the frame bar sits inside the screen and clear of the editor\'s bottom bar', async ({ page, request }) => {
-  await request.post('/api/elements/sync', { data: { elements: [{ id: 'mf', type: 'frame', name: 'Tab one', x: 0, y: 0, width: 700, height: 500 }] } });
-  await page.goto('/');
-  await ready(page);
-  const bar = page.locator('.frames-bar');
-  await expect(bar).toBeVisible();
-  const b = await box(bar);
-  expect(b.x).toBeGreaterThanOrEqual(0);
-  expect(b.x + b.width).toBeLessThanOrEqual(390);
-  const bottom = await box(page.locator('.App-toolbar'));
-  expect(b.y + b.height).toBeLessThanOrEqual(bottom.y);
-  await request.post('/api/elements/sync', { data: { elements: [] } });
-});
-
 test.describe('a phone turned sideways', () => {
   test.use({ viewport: { width: 900, height: 400 } });
 

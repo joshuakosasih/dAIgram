@@ -5,6 +5,8 @@ export interface MenuItem {
   label: string
   run: () => void
   disabled?: boolean
+  /** A setting that is on or off: shown ticked when on. */
+  checked?: boolean
 }
 
 export const download = (blob: Blob, name: string): void => {

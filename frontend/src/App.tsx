@@ -23,12 +23,13 @@ import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
-import { FrameBar } from './components/FrameBar'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
+import { createPortal } from 'react-dom'
+import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
-import { actionTarget, backgroundOf, subtextOf, withSubtextAdded, withSubtextRemoved, withTextBackground } from './utils/textParts'
+import { actionTarget, backgroundOf, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -42,7 +43,7 @@ import { elementAt, pinPoint, upsertComment } from './utils/comments'
 import type { CanvasComment, Point } from './utils/comments'
 import type { ServerElement } from './utils/scene'
 import { canvasBaseOf } from './utils/canvasPath'
-import { FileMenu } from './components/FileMenu'
+import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
 import type { MenuItem } from './utils/fileActions'
@@ -629,6 +630,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const sceneElements = excalidrawAPI?.getSceneElements() ?? []
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
+  const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
+  // An arrow, a line, a drawing or a frame has nothing the actions are for.
+  const actionable = actionTargetElement && !['arrow', 'line', 'freedraw', 'frame'].includes(actionTargetElement.type) ? actionTargetElement : undefined
+  const panelSlot = usePanelSlot(!!actionable)
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })
     : null
@@ -1425,8 +1430,11 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     { label: 'Export & share…', run: () => setExportOpen(true), disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
-    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme },
     { label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }
+  ]
+  const settingsItems: MenuItem[] = [
+    { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
+    { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   const fileLinks = navLinks.filter((link) => link.group === 'file')
   const headerLinks = navLinks.filter((link) => !link.group)
@@ -1464,7 +1472,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
-          fileItems={fileItems}
+          menuItems={[...fileItems, ...settingsItems]}
           navLinks={navLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
@@ -1482,7 +1490,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             >
               Canvases
             </button>
-            <FileMenu items={fileItems} links={fileLinks} />
+            <HeaderMenu label="File" items={fileItems} links={fileLinks} />
+            <HeaderMenu label="Settings" items={settingsItems} links={[]} />
             <h1>daigram</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
@@ -1586,7 +1595,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               onStartRename: setRenamingFrameId,
               onRename: renameFrame,
               onFit: fitFrame,
-              onDelete: (id) => deleteFrames([id])
+              onDelete: (id) => deleteFrames([id]),
+              onAdd: addFrame,
+              canMakeFrame: selectedForFrame.length > 0,
+              onMakeFromSelection: makeFrameFromSelection
             }}
           />
         )}
@@ -1695,7 +1707,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               }
               // An arrow just changed from an elbow arrow keeps the elbow's bindings, which a move would turn into the shapes' centres.
               const plain = withPlainBindings(changedElements)
-              if (plain) excalidrawAPIRef.current?.updateScene({ elements: plain, captureUpdate: CaptureUpdateAction.NEVER })
+              // A subtext goes where its shape goes, and with it.
+              const followed = withSubtextsFollowing(plain ?? changedElements) ?? plain
+              if (followed) excalidrawAPIRef.current?.updateScene({ elements: followed, captureUpdate: CaptureUpdateAction.NEVER })
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
@@ -1739,30 +1753,28 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {sceneLoadStatus === 'ready' && canvasId === 'main' && sceneElements.every((e) => e.isDeleted) && <TutorialHint onOpen={() => void switchCanvas('tutorial')} />}
-        {sceneLoadStatus === 'ready' && viewState && (() => {
-          const target = actionTarget(sceneElements, viewState.selectedElementIds)
-          if (!target || target.type === 'arrow' || target.type === 'line' || target.type === 'freedraw' || target.type === 'frame') return null
+        {actionable && viewState && (() => {
           const change = (elements: readonly ExcalidrawElement[], select?: string): void => {
             excalidrawAPI?.updateScene({ elements: [...elements], ...(select ? { appState: { selectedElementIds: { [select]: true } } } : {}), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
             setViewTick((tick) => tick + 1)
           }
-          const isText = target.type === 'text'
-          return (
+          const isText = actionable.type === 'text'
+          const card = (
             <ElementActions
-              id={target.id}
-              link={target.link}
+              id={actionable.id}
+              link={actionable.link}
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
-              subtext={isText ? undefined : !!subtextOf(sceneElements, target.id)}
-              background={isText ? !!backgroundOf(sceneElements, target) : undefined}
-              onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${target.id}`)}
-              onSetLink={(link) => change(sceneElements.map((e) => (e.id === target.id ? touch(e, { link }) : e)))}
-              onSubtext={(on) => {
-                if (on) { const { scene, added } = withSubtextAdded(sceneElements, target, 'Subtext'); change(scene, added) } else change(withSubtextRemoved(sceneElements, target))
-              }}
-              onBackground={(on) => change(withTextBackground(sceneElements, target as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
+              inPanel={!!panelSlot}
+              subtext={isText ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              background={isText ? !!backgroundOf(sceneElements, actionable) : undefined}
+              onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
+              onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
+              onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
+              onBackground={(on) => change(withTextBackground(sceneElements, actionable as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
             />
           )
+          return panelSlot ? createPortal(card, panelSlot) : card
         })()}
         {!locked && sceneLoadStatus === 'ready' && viewState && (() => {
           const table = tableAt(sceneElements, viewState.selectedElementIds)
@@ -1779,14 +1791,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
-        <FrameBar
-          hasFrames={frames.length > 0}
-          canMakeFrame={selectedForFrame.length > 0}
-          dim={dimFrames}
-          onAdd={addFrame}
-          onMakeFromSelection={makeFrameFromSelection}
-          onToggleDim={toggleDim}
-        />
         <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}

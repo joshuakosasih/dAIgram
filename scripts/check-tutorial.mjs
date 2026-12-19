@@ -38,7 +38,7 @@ await check('a first start has a tutorial canvas whose links all lead somewhere,
     const { elements } = await server.call('/c/tutorial/api/elements');
     const ids = new Set(elements.map(e => e.id));
     const frames = elements.filter(e => e.type === 'frame');
-    assert.equal(frames.length, 8);
+    assert.equal(frames.length, 7);
     const links = elements.filter(e => e.link);
     assert.ok(links.length >= 8);
     const inside = links.filter(e => !e.link.startsWith('https://'));
