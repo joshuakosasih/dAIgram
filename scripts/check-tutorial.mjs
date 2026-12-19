@@ -41,7 +41,9 @@ await check('a first start has a tutorial canvas whose links all lead somewhere,
     assert.equal(frames.length, 7);
     const links = elements.filter(e => e.link);
     assert.ok(links.length >= 8);
-    for (const e of links) assert.ok(ids.has(/element=([^&]+)/.exec(e.link)[1]), `${e.id} links to something`);
+    const inside = links.filter(e => !e.link.startsWith('https://'));
+    assert.ok(inside.length < links.length, 'one link goes to another website');
+    for (const e of inside) assert.ok(ids.has(/element=([^&]+)/.exec(e.link)[1]), `${e.id} links to something`);
     for (const e of elements.filter(e => e.frameId)) assert.ok(frames.some(f => f.id === e.frameId), `${e.id} is in a frame`);
     const [comment] = (await server.call('/c/tutorial/api/comments')).comments;
     assert.ok(ids.has(comment.anchorElementId));
