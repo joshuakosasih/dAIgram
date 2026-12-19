@@ -15,8 +15,8 @@ const scene = () => [
   { ...base, id: 'home', type: 'rectangle', x: 1400, y: 150, width: 300, height: 200, backgroundColor: '#ffc9c9', frameId: 'fb', index: 'a3', link: '?element=fa' }
 ];
 
-const tab = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
-const on = (page, name) => expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+const row = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
+const on = (page, name) => expect(row(page, name)).toHaveAttribute('aria-selected', 'true');
 
 async function open(page, request, elements = scene()) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();

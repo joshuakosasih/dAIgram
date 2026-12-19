@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { listFramesOf } from '../utils/canvasesClient'
 import { MAX_FRAME_NAME } from '../utils/frames'
 import type { Frame } from '../utils/frames'
 
@@ -35,7 +36,7 @@ function NameInput({ initial, commit, cancel }: { initial: string; commit: (name
   )
 }
 
-/** The frames of the open canvas, in tab order: click one to go there, drag one to move it in the order. */
+/** The frames of the open canvas, in order: click one to go there, drag one to move it in the order. */
 export function FrameList(props: FrameListProps): JSX.Element {
   const { frames, activeId, openComments, renamingId } = props
   const [menuId, setMenuId] = useState<string | null>(null)
@@ -86,20 +87,20 @@ export function FrameList(props: FrameListProps): JSX.Element {
 }
 
 /** The frames of a canvas that is not open, read when its row is opened; a click goes to the canvas and the frame. */
-export function OtherFrames({ canvasId, load, onGo }: { canvasId: string; load: (canvasId: string) => Promise<Frame[]>; onGo: (frameId: string) => void }): JSX.Element {
+export function OtherFrames({ canvasId, onGo }: { canvasId: string; onGo: (frameId: string) => void }): JSX.Element {
   const [frames, setFrames] = useState<Frame[] | null>(null)
   useEffect(() => {
     let current = true
-    load(canvasId).then((list) => { if (current) setFrames(list) }, () => { if (current) setFrames([]) })
+    listFramesOf(canvasId).then((list) => { if (current) setFrames(list) }, () => { if (current) setFrames([]) })
     return () => { current = false }
-  }, [canvasId, load])
+  }, [canvasId])
   if (!frames) return <div className="frame-list-note">Loading…</div>
   if (frames.length === 0) return <div className="frame-list-note">No frames</div>
   return (
     <ul className="frame-list" role="tree" aria-label={`Frames of ${canvasId}`}>
       {frames.map((frame) => (
         <li key={frame.id} role="none">
-          <div className="frame-row"><button role="treeitem" aria-selected={false} className="frame-name" onClick={() => onGo(frame.id)}><span className="frame-label">{frame.name}</span></button></div>
+          <div className="frame-row"><button role="treeitem" className="frame-name" onClick={() => onGo(frame.id)}><span className="frame-label">{frame.name}</span></button></div>
         </li>
       ))}
     </ul>

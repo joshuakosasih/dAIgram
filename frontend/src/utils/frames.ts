@@ -1,4 +1,4 @@
-// Every top-level frame is a tab: nothing is stored beyond the frame element itself.
+// Every top-level frame is listed in the side panel: nothing is stored beyond the frame element itself.
 export interface Frame {
   id: string
   name: string
@@ -50,7 +50,7 @@ export function uniqueFrameName(frames: readonly Frame[], wanted?: string, excep
   for (let n = wanted ? 2 : 1; ; n++) if (fresh(`${base} ${n}`)) return `${base} ${n}`
 }
 
-// The same limit the server holds names to (MAX_FRAME_NAME in src/core/frames.ts): a long name makes the tab bar scroll.
+// The same limit the server holds names to (MAX_FRAME_NAME in src/core/frames.ts): a long name is cut off in the side panel.
 export const MAX_FRAME_NAME = 24
 export const FRAME_WIDTH = 1600
 export const FRAME_HEIGHT = 1000

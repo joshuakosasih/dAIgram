@@ -25,12 +25,11 @@ test.describe('a first visit', () => {
   });
 });
 
-test('the bottom bar has + Frame and Focus but no tabs', async ({ page }) => {
+test('the bottom bar has + Frame and Focus', async ({ page }) => {
   await page.goto('/');
   await ready(page);
   const bar = page.getByRole('toolbar', { name: 'Frames' });
   await expect(bar.getByRole('button')).toHaveText(['+ Frame', 'Focus']);
-  await expect(page.getByRole('tab')).toHaveCount(0);
 });
 
 test('+ Frame with the panel closed opens it, so the new name can be typed', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, listFramesOf, renameCanvas } from '../utils/canvasesClient'
+import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, renameCanvas } from '../utils/canvasesClient'
 import { FrameList, OtherFrames } from './FrameList'
 import type { FrameListProps } from './FrameList'
 import type { CanvasInfo } from '../utils/canvasesClient'
@@ -98,7 +98,7 @@ export function CanvasPanel({ currentId, frames, onHide, onSwitch: open }: Props
               </div>
             )}
             {canvas.id === currentId && <FrameList {...frames} />}
-            {canvas.id !== currentId && expanded.has(canvas.id) && <OtherFrames canvasId={canvas.id} load={listFramesOf} onGo={(frameId) => open(canvas.id, frameId)} />}
+            {canvas.id !== currentId && expanded.has(canvas.id) && <OtherFrames canvasId={canvas.id} onGo={(frameId) => open(canvas.id, frameId)} />}
             {menuId === canvas.id && (
               <div className="canvas-menu">
                 <button onClick={() => { setDraft(canvas.name); setRenamingId(canvas.id); setMenuId(null) }}>Rename</button>

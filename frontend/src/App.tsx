@@ -334,7 +334,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
     } else if (!openedOnContentRef.current) {
-      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames are tabs and keep their own view.
+      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames keep their own view.
       const content = api.getSceneElements()
       const { scrollX, scrollY, zoom, width, height } = api.getAppState()
       const offScreen = content.some((e) => {
@@ -668,7 +668,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true })
   }
 
-  // A link jumps like a tab does; the views it left are kept, so Back (or Alt+Left) returns to them one by one.
+  // The views a link left are kept, so Back (or Alt+Left) returns to them one by one.
   const [trail, setTrail] = useState<View[]>([])
   const glideRef = useRef<(() => void) | null>(null)
   useEffect(() => () => glideRef.current?.(), [])
@@ -799,7 +799,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     updateFrames((all) => all.map((e) => (e.id === id ? touch(e, box) : e)))
   }
 
-  // A frame goes with what is on it, as from the tab bar; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
+  // A frame goes with what is on it, as from the frame list; `also` are other selected shapes that go with it. Asks first only if it holds shapes.
   const deleteFrames = (ids: readonly string[], also: Readonly<Record<string, unknown>> = {}): void => {
     const doomed = new Set(ids)
     const named = frames.filter((f) => doomed.has(f.id))

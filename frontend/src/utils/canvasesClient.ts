@@ -24,7 +24,6 @@ export const renameCanvas = async (id: string, name: string): Promise<CanvasInfo
 export const duplicateCanvas = async (id: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>(`/${id}/duplicate`, 'POST', {})).canvas
 export const deleteCanvas = async (id: string): Promise<void> => { await call(`/${id}`, 'DELETE') }
 
-/** The frames of a canvas, in tab order, read from its scene. */
 export async function listFramesOf(id: string): Promise<Frame[]> {
   const response = await fetch(`${canvasBaseOf(id)}/api/elements`, { signal: AbortSignal.timeout(10000) })
   const data = await response.json().catch(() => null)
