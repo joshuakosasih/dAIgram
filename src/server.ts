@@ -1923,9 +1923,9 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 });
 
 // A first start gets a canvas that teaches the editor, built from its own parts. It is made once: a deleted one stays deleted.
-function seedTutorial(canvas: Canvas): void {
+async function seedTutorial(canvas: Canvas): Promise<void> {
   const now = new Date().toISOString();
-  const { elements, comments } = tutorialScene(now);
+  const { elements, comments } = await tutorialScene(now);
   const created = elements.map(data => {
     const params = CreateElementSchema.parse(data);
     return withLabelFont({ id: params.id || generateId(), ...params, fontFamily: normalizeFontFamily(params.fontFamily), createdAt: now, updatedAt: now, version: 1 });
@@ -1943,7 +1943,7 @@ async function startServer(): Promise<void> {
   try {
     const first = process.env.DAIGRAM_TUTORIAL !== 'off' && registry.isFresh();
     durableState = registry.openMain();
-    if (first) seedTutorial(registry.create('Tutorial'));
+    if (first) await seedTutorial(registry.create('Tutorial'));
   } catch (error) {
     releaseDurableStateLockSafely();
     throw error;

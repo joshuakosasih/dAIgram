@@ -1,5 +1,8 @@
 import type { CanvasComment } from '../types.js';
+import { layoutDiagram } from './diagram-layout.js';
+import type { DiagramSpec } from './diagram-layout.js';
 import { linkTo } from './links.js';
+import { prepareElement } from './normalize.js';
 
 type Spec = Record<string, unknown> & { type: string; x: number; y: number };
 
@@ -8,81 +11,124 @@ const FRAME_H = 560;
 const STEP = 1000;
 const MUTED = '#868e96';
 
-const frameNames = ['1. Welcome', '2. Draw and edit', '3. Links and comments', '4. Components', '5. Work with an AI'];
+const frameNames = ['1. Welcome', '2. Draw', '3. Links', '4. Inside Checkout', '5. Comments', '6. Components', '7. Work with an AI'];
 const frameId = (i: number): string => `tutorial-frame-${i + 1}`;
 
-const MODIFIER = 'Ctrl (Cmd on a Mac)';
-
 /** The scene of the tutorial canvas, built from the same parts the editor offers, and the comment pinned in it. */
-export function tutorialScene(now: string): { elements: Spec[]; comments: CanvasComment[] } {
+export async function tutorialScene(now: string): Promise<{ elements: Spec[]; comments: CanvasComment[] }> {
   const elements: Spec[] = [];
   const frames = frameNames.map((name, i) => ({ id: frameId(i), name, x: i * STEP, y: 0 }));
   for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: FRAME_H });
+  const targets = new Map(frames.map(f => [f.name, f.id]));
 
   const at = (i: number) => frames[i]!;
   const text = (i: number, id: string, x: number, y: number, body: string, fontSize = 20, extra: Record<string, unknown> = {}): void => {
     elements.push({ id, type: 'text', x: at(i).x + x, y: at(i).y + y, text: body, fontSize, frameId: at(i).id, ...extra });
   };
-  const box = (i: number, id: string, x: number, y: number, width: number, height: number, label: string, extra: Record<string, unknown> = {}): void => {
-    elements.push({ id, type: 'rectangle', x: at(i).x + x, y: at(i).y + y, width, height, label: { text: label }, frameId: at(i).id, backgroundColor: '#a5d8ff', fillStyle: 'solid', ...extra });
+  const shape = (i: number, type: string, id: string, x: number, y: number, width: number, height: number, label: string, extra: Record<string, unknown> = {}): void => {
+    elements.push({ id, type, x: at(i).x + x, y: at(i).y + y, width, height, ...(label ? { label: { text: label } } : {}), frameId: at(i).id, backgroundColor: '#a5d8ff', fillStyle: 'solid', ...extra });
   };
-  const title = (i: number, body: string): void => text(i, `tutorial-title-${i + 1}`, 40, 36, body, 32);
-  const next = (i: number, to: number, label: string): void =>
-    box(i, `tutorial-go-${i + 1}-${to + 1}`, 40 + (to < i ? 0 : 520), 470, 320, 56, label, { link: linkTo(frameId(to)), backgroundColor: to < i ? '#e9ecef' : '#b2f2bb' });
+  // A diagram drawn by the same layout the agent uses, placed in a frame.
+  const diagram = async (i: number, x: number, y: number, spec: DiagramSpec): Promise<void> => {
+    const laid = await layoutDiagram(spec, new Set(), targets);
+    // An arrow joined to shapes takes its place from its ends; anything else is moved.
+    for (const e of laid.elements) {
+      const placed = e.type === 'arrow' && e.startElementId ? e : { ...e, x: at(i).x + x + e.x, y: at(i).y + y + e.y };
+      elements.push({ ...prepareElement(placed), frameId: at(i).id } as Spec);
+    }
+  };
+  const title = (i: number, body: string, hint?: string): void => {
+    text(i, `tutorial-title-${i + 1}`, 40, 32, body, 36);
+    if (hint) text(i, `tutorial-hint-${i + 1}`, 40, 86, hint, 20, { strokeColor: MUTED });
+  };
+  const go = (i: number, to: number, label: string, side: 'left' | 'right'): void =>
+    shape(i, 'rectangle', `tutorial-go-${i + 1}-${to + 1}`, side === 'left' ? 40 : 640, 490, 220, 46, label,
+      { link: linkTo(frameId(to)), backgroundColor: side === 'left' ? '#e9ecef' : '#b2f2bb' });
 
-  title(0, 'Welcome to daigram');
-  text(0, 'tutorial-intro', 40, 110, 'A whiteboard where you and an AI agent draw on the same canvas.\nThis tutorial is a canvas like any other: change it, or delete it\nfrom the Canvases panel when you are done.', 22);
-  text(0, 'tutorial-tabs', 40, 250, 'Each frame has a tab along the bottom of the screen. Click one to go there.', 20);
-  text(0, 'tutorial-jump', 40, 310, `A box with a link jumps when you hold ${MODIFIER} and click it.\nThe Back button, or Alt+Left, takes you back. Try the green box.`, 20);
-  next(0, 1, 'Next: Draw and edit →');
+  title(0, 'daigram', 'You and an AI agent, drawing on one canvas.');
+  await diagram(0, 60, 170, {
+    direction: 'right', idPrefix: 'w-',
+    nodes: [{ id: 'you', label: 'You', kind: 'person' }, { id: 'canvas', label: 'Canvas', color: 'green' }, { id: 'ai', label: 'AI agent', color: 'purple' }],
+    edges: [{ from: 'you', to: 'canvas' }, { from: 'ai', to: 'canvas' }]
+  });
+  go(0, 1, 'Start the tour →', 'right');
 
-  title(1, 'Draw and edit');
-  text(1, 'tutorial-tools', 40, 100, 'Pick a shape from the toolbar, or press R (rectangle), D (diamond), O (ellipse),\nA (arrow) or T (text). Double-click a shape to type its label.', 20);
-  box(1, 'tutorial-client', 60, 230, 200, 80, 'Client');
-  box(1, 'tutorial-server', 500, 230, 200, 80, 'Server', { backgroundColor: '#b2f2bb' });
-  elements.push({ id: 'tutorial-request', type: 'arrow', x: at(1).x + 260, y: at(1).y + 270, width: 240, height: 0, start: { id: 'tutorial-client' }, end: { id: 'tutorial-server' }, elbowed: true, frameId: at(1).id });
-  text(1, 'tutorial-arrows', 40, 350, 'Draw an arrow from the edge of one shape to another. It stays attached:\ndrag the Server and the arrow follows.', 20);
-  text(1, 'tutorial-select', 40, 420, 'Select anything and a small card appears at the left, with the actions\nfor that element: copy a link to it, set a link, add a subtext.', 20);
-  next(1, 0, '← Welcome');
-  next(1, 2, 'Next: Links and comments →');
+  title(1, 'Draw', 'Press a key, then drag on the canvas.');
+  shape(1, 'rectangle', 'tutorial-key-r', 60, 150, 140, 80, 'R');
+  shape(1, 'diamond', 'tutorial-key-d', 250, 135, 140, 110, 'D', { backgroundColor: '#ffec99' });
+  shape(1, 'ellipse', 'tutorial-key-o', 440, 150, 140, 80, 'O', { backgroundColor: '#b2f2bb' });
+  shape(1, 'rectangle', 'tutorial-key-a', 630, 150, 140, 80, 'A  →', { backgroundColor: '#ffc9c9' });
+  await diagram(1, 60, 300, { direction: 'right', idPrefix: 'd-', nodes: [{ id: 'client', label: 'Client' }, { id: 'server', label: 'Server', color: 'green' }], edges: [{ from: 'client', to: 'server' }] });
+  text(1, 'tutorial-drag', 560, 330, '← drag the Server: the arrow follows', 18, { strokeColor: MUTED });
+  go(1, 0, '← Welcome', 'left');
+  go(1, 2, 'Links →', 'right');
 
-  title(2, 'Links and comments');
-  text(2, 'tutorial-links', 40, 100, `Links make a diagram you can drill into. Select a shape, then use\n"Copy link to this" to get its address, or "Set link" to make it open\nanother frame. Ctrl+click (Cmd+click on a Mac) a linked shape to follow it.`, 20);
-  box(2, 'tutorial-linked', 60, 240, 300, 70, 'Linked: back to Welcome', { link: linkTo(frameId(0)), backgroundColor: '#ffec99' });
-  text(2, 'tutorial-comments', 40, 350, `Ctrl+right-click (Cmd+right-click on a Mac) anywhere to leave a comment.\nA plain right-click opens the usual menu. Comments sit beside the picture,\nso they do not clutter it, and an AI agent can read and answer them.`, 20);
-  box(2, 'tutorial-commented', 500, 240, 300, 70, 'A comment is pinned here', { backgroundColor: '#ffc9c9' });
-  next(2, 1, '← Draw and edit');
-  next(2, 3, 'Next: Components →');
+  title(2, 'Links', 'Select a shape, then Set link. Ctrl+click it (Cmd on a Mac) to jump.');
+  await diagram(2, 60, 200, {
+    direction: 'right', idPrefix: 'l-',
+    nodes: [{ id: 'web', label: 'Web app' }, { id: 'checkout', label: 'Checkout', color: 'orange', link: '4. Inside Checkout' }, { id: 'db', label: 'Orders', kind: 'database' }],
+    edges: [{ from: 'web', to: 'checkout' }, { from: 'checkout', to: 'db' }]
+  });
+  text(2, 'tutorial-try', 270, 360, '↑ Ctrl+click Checkout (Cmd on a Mac)', 20);
+  go(2, 1, '← Draw', 'left');
+  go(2, 4, 'Comments →', 'right');
 
-  title(3, 'Components');
-  text(3, 'tutorial-library', 40, 100, 'The Library button (top right) holds a database, queue, cloud, person, table\nand sequence participant. Click one to place it as a single group.', 20);
-  box(3, 'tutorial-apollo', 60, 220, 220, 100, 'Apollo', { groupIds: ['tutorial-apollo-group'] });
-  text(3, 'tutorial-apollo-sub', 60 + 110 - 20, 220 + 100 / 2 + 16, '{key}', 14, { groupIds: ['tutorial-apollo-group'], strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo' } });
-  text(3, 'tutorial-subtext', 40, 340, 'A subtext is a smaller line under a label.\nSelect a shape and choose Add subtext.', 18);
-  box(3, 'tutorial-stripe', 500, 215, 300, 100, '', { backgroundColor: '#ffc9c9', label: undefined });
-  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(3).x + 520, y: at(3).y + 235, width: 260, height: 60, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, boundElements: [{ type: 'text', id: 'tutorial-readable' }], customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(3).id });
-  elements.push({ id: 'tutorial-readable', type: 'text', x: at(3).x + 550, y: at(3).y + 252, text: 'Readable on any colour', fontSize: 20, containerId: 'tutorial-readable-bg', textAlign: 'center', verticalAlign: 'middle', frameId: at(3).id });
-  text(3, 'tutorial-background', 500, 340, 'Select a text and tick Text background\nso it stays readable over other shapes.', 18);
-  next(3, 2, '← Links and comments');
-  next(3, 4, 'Next: Work with an AI →');
+  title(3, 'Inside Checkout', 'A link can open a frame of its own. Back (or Alt+Left) returns.');
+  await diagram(3, 60, 180, {
+    direction: 'right', idPrefix: 'c-',
+    nodes: [{ id: 'cart', label: 'Cart' }, { id: 'pay', label: 'Payment', color: 'orange' }, { id: 'receipt', label: 'Receipt', color: 'green' }],
+    edges: [{ from: 'cart', to: 'pay' }, { from: 'pay', to: 'receipt' }]
+  });
+  go(3, 2, '← Back to Links', 'left');
 
-  title(4, 'Work with an AI');
-  text(4, 'tutorial-chat', 40, 100, 'Chat (top right) opens a drawer: ask for a diagram or a change, and the agent\ndraws it on this canvas while you watch. You can keep editing at the same time.', 20);
-  text(4, 'tutorial-cli', 40, 220, 'Agents in a terminal use the same canvas through the command line:\n   daigram describe          what is on the canvas\n   daigram check             find layout problems\n   daigram screenshot        see its own work', 20, { fontFamily: 3 });
-  text(4, 'tutorial-more', 40, 400, 'Everything is saved as an ordinary .excalidraw file (File → Save to file),\nand File → Export & share makes a picture of the canvas or a frame.', 20);
-  next(4, 3, '← Components');
-  next(4, 0, 'Back to the start');
+  title(4, 'Comments', 'Ctrl+right-click anywhere (Cmd on a Mac).');
+  shape(4, 'rectangle', 'tutorial-commented', 120, 200, 300, 100, 'Pin a comment here', { backgroundColor: '#ffc9c9' });
+  shape(4, 'rectangle', 'tutorial-try-comment', 520, 200, 300, 100, 'Try it: leave your own', { backgroundColor: 'transparent', strokeStyle: 'dashed' });
+  text(4, 'tutorial-plain', 40, 360, 'A plain right-click is the usual menu.', 20, { strokeColor: MUTED });
+  go(4, 2, '← Links', 'left');
+  go(4, 5, 'Components →', 'right');
+
+  title(5, 'Components', 'Library, top right.');
+  await diagram(5, 60, 130, {
+    direction: 'right', idPrefix: 'k-',
+    nodes: [
+      { id: 'customer', label: 'Customer', kind: 'person' }, { id: 'net', label: 'Internet', kind: 'cloud' },
+      { id: 'jobs', label: 'Jobs', kind: 'queue' }, { id: 'users', label: 'Users', kind: 'database' }
+    ],
+    edges: [{ from: 'customer', to: 'net' }, { from: 'net', to: 'jobs' }, { from: 'jobs', to: 'users' }]
+  });
+  shape(5, 'rectangle', 'tutorial-apollo', 60, 330, 220, 100, 'Apollo', { groupIds: ['tutorial-apollo-group'] });
+  text(5, 'tutorial-apollo-sub', 60 + 110 - 20, 330 + 100 / 2 + 16, '{key}', 14, { groupIds: ['tutorial-apollo-group'], strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo' } });
+  text(5, 'tutorial-subtext', 60, 445, 'Add subtext', 18, { strokeColor: MUTED });
+  shape(5, 'rectangle', 'tutorial-stripe', 500, 325, 300, 100, '', { backgroundColor: '#ffc9c9' });
+  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(5).x + 520, y: at(5).y + 345, width: 260, height: 60, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, boundElements: [{ type: 'text', id: 'tutorial-readable' }], customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(5).id });
+  elements.push({ id: 'tutorial-readable', type: 'text', x: at(5).x + 550, y: at(5).y + 362, text: 'Readable on any colour', fontSize: 20, containerId: 'tutorial-readable-bg', textAlign: 'center', verticalAlign: 'middle', frameId: at(5).id });
+  text(5, 'tutorial-background', 500, 445, 'Text background', 18, { strokeColor: MUTED });
+  go(5, 4, '← Comments', 'left');
+  go(5, 6, 'The AI →', 'right');
+
+  title(6, 'Work with an AI', 'Chat, top right. Ask, and watch it draw.');
+  shape(6, 'rectangle', 'tutorial-ask', 60, 150, 300, 80, '"Draw a login flow"', { backgroundColor: '#d0bfff', roundness: { type: 3 } });
+  await diagram(6, 560, 110, {
+    direction: 'down', spacing: 30, idPrefix: 'a-',
+    nodes: [{ id: 'form', label: 'Login form' }, { id: 'check', label: 'Check', kind: 'decision' }, { id: 'home', label: 'Home', color: 'green' }],
+    edges: [{ from: 'form', to: 'check' }, { from: 'check', to: 'home', label: 'ok' }]
+  });
+  text(6, 'tutorial-agent-arrow', 400, 175, '→', 36, { strokeColor: MUTED });
+  text(6, 'tutorial-cli', 60, 330, 'In a terminal:\ndaigram describe\ndaigram check\ndaigram screenshot', 20, { fontFamily: 3 });
+  go(6, 5, '← Components', 'left');
+  go(6, 0, 'Back to the start', 'right');
 
   const comment: CanvasComment = {
     id: 'tutorial-comment',
     number: 1,
-    x: at(2).x + 800,
-    y: at(2).y + 240,
+    x: at(4).x + 420,
+    y: at(4).y + 200,
     anchorElementId: 'tutorial-commented',
     dx: 300,
     dy: 0,
     status: 'open',
-    messages: [{ from: 'agent', text: 'Click a pin to see its thread. Reply, resolve or reopen it here.', at: now }],
+    messages: [{ from: 'agent', text: 'Click the pin to open the thread: reply, resolve or reopen.', at: now }],
     createdAt: now,
     updatedAt: now
   };
