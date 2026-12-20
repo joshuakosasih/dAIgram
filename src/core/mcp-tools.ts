@@ -133,7 +133,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'delete_elements',
-    description: 'Delete several elements in one call, with the text labels bound to them. Frames are not deleted here.',
+    description: 'Delete several elements in one call, with the text labels bound to them and the arrows joined to them. Frames are not deleted here. To take back a diagram drawn by layout_diagram, delete all of its `ids`.',
     inputSchema: {
       type: 'object',
       properties: { ids: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'IDs of the elements to delete' } },
