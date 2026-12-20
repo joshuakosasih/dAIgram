@@ -11,6 +11,7 @@ const FRAME_W = 900;
 const FRAME_H = 560;
 // Taller than the rest: a sequence diagram, and a flow the AI draws, need the room.
 const TALL: Record<number, number> = { 2: 720, 6: 720 };
+const heightOf = (i: number): number => TALL[i] ?? FRAME_H;
 const STEP = 1000;
 const MUTED = '#868e96';
 
@@ -21,8 +22,8 @@ const frameId = (i: number): string => `tutorial-frame-${i + 1}`;
 /** The scene of the tutorial canvas, built from the same parts the editor offers, and the comment pinned in it. */
 export async function tutorialScene(now: string): Promise<{ elements: Spec[]; comments: CanvasComment[] }> {
   const elements: Spec[] = [];
-  const frames = frameNames.map((name, i) => ({ id: frameId(i), name, x: i * STEP, y: 0 }));
-  for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: TALL[frames.indexOf(f)] ?? FRAME_H });
+  const frames = frameNames.map((name, i) => ({ id: frameId(i), name, x: i * STEP, y: 0, height: heightOf(i) }));
+  for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: f.height });
   const targets = new Map(frames.map(f => [f.name, f.id]));
 
   const at = (i: number) => frames[i]!;
@@ -50,7 +51,7 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     if (hint) text(i, `tutorial-hint-${i + 1}`, 40, 86, hint, 20, { strokeColor: MUTED });
   };
   const go = (i: number, to: number, label: string, side: 'left' | 'right'): void =>
-    shape(i, 'rectangle', `tutorial-go-${i + 1}-${to + 1}`, side === 'left' ? 40 : 640, (TALL[i] ?? FRAME_H) - 70, 220, 46, label,
+    shape(i, 'rectangle', `tutorial-go-${i + 1}-${to + 1}`, side === 'left' ? 40 : 640, heightOf(i) - 70, 220, 46, label,
       { link: linkTo(frameId(to)), backgroundColor: side === 'left' ? '#e9ecef' : '#b2f2bb' });
   // A note that points up and to the right, at a button of the editor's top bar.
   const pointer = (i: number, id: string, body: string, y = 140): void => {
@@ -58,7 +59,7 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     arrow(i, `${id}-arrow`, 820, y - 10, 50, 40 - y);
   };
 
-  text(WELCOME, 'tutorial-title-1', 40, 32, 'Welcome to daigram', 36);
+  title(WELCOME, 'Welcome to daigram');
   text(WELCOME, 'tutorial-intro', 40, 100, 'A whiteboard where you and an AI agent draw on the same canvas.\nThis tutorial is a canvas like any other: change it, or delete it\nfrom the Canvases panel when you are done.', 22);
   text(WELCOME, 'tutorial-frames', 40, 250, 'The frames are listed in the side panel,\nunder the Canvases button.', 20, { strokeColor: MUTED });
   await diagram(WELCOME, 460, 250, {
@@ -80,8 +81,7 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     ],
     edges: [{ from: 'user', to: 'web' }, { from: 'web', to: 'checkout' }, { from: 'web', to: 'google' }, { from: 'checkout', to: 'db' }]
   });
-  const google = elements.find(e => e.id === 'l-google');
-  if (google) google.link = 'https://www.google.com';
+  elements.find(e => e.id === 'l-google')!.link = 'https://www.google.com';
   text(LINKS, 'tutorial-follow', 40, 435, 'Click a shape\'s link icon, or Ctrl/Cmd + click the shape.', 18, { strokeColor: MUTED });
   go(LINKS, WELCOME, '← Welcome', 'left');
   go(LINKS, DRAW, 'Draw →', 'right');
@@ -128,8 +128,10 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     edges: [{ from: 'customer', to: 'net' }, { from: 'net', to: 'jobs' }, { from: 'jobs', to: 'users' }]
   });
   pointer(COMPONENTS, 'tutorial-library-button', 'The Library (also a table\nand a sequence participant)', 105);
-  shape(COMPONENTS, 'rectangle', 'tutorial-apollo', 60, 335, 220, 100, 'Apollo');
-  text(COMPONENTS, 'tutorial-apollo-sub', 60 + 110 - 20, 335 + 100 / 2 + 16, '{key}', 14, { strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo', at: [at(COMPONENTS).x + 170, at(COMPONENTS).y + 385] } });
+  const apollo = { x: 60, y: 335, width: 220, height: 100 };
+  shape(COMPONENTS, 'rectangle', 'tutorial-apollo', apollo.x, apollo.y, apollo.width, apollo.height, 'Apollo');
+  const [middleX, middleY] = [apollo.x + apollo.width / 2, apollo.y + apollo.height / 2];
+  text(COMPONENTS, 'tutorial-apollo-sub', middleX - 20, middleY + 16, '{key}', 14, { strokeColor: MUTED, customData: { subtextOf: 'tutorial-apollo', at: [at(COMPONENTS).x + middleX, at(COMPONENTS).y + middleY] } });
   text(COMPONENTS, 'tutorial-subtext', 60, 445, 'Select a shape: type a Subtext', 18, { strokeColor: MUTED });
   arrow(COMPONENTS, 'tutorial-cross-1', 500, 361, 306, 30, { strokeColor: '#1e1e1e', strokeWidth: 2 });
   arrow(COMPONENTS, 'tutorial-cross-2', 810, 362, -319, 37, { strokeColor: '#1e1e1e', strokeWidth: 2 });
