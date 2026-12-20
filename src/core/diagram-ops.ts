@@ -67,7 +67,7 @@ export async function drawDiagram(args: unknown) {
   // A crossing the router left is not something the caller can fix by routing again: it is a note, not a to-do.
   const crossings = found.filter(i => i.kind === 'crossing-arrows').length;
   const issues = found.filter(i => i.kind !== 'crossing-arrows').slice(0, 10);
-  const grew = frameGrew ? `The frame grew from ${frameGrew.from.width}x${frameGrew.from.height} to ${frameGrew.to.width}x${frameGrew.to.height} to hold a diagram ${Math.round(laid.width)} wide. If that is more than you want, delete the diagram (delete_elements with its ids) and draw it again with direction "down", fewer nodes or shorter labels; the frame itself can be resized with update_element, without the frame option.` : '';
+  const grew = frameGrew ? `The frame grew to ${frameGrew.to.width}x${frameGrew.to.height}. To undo, delete_elements its ids and draw again with direction "down" or fewer, shorter nodes.` : '';
   const notes = [grew, crossings ? `${crossings} arrow crossing(s) the layout could not avoid: leave them and say so, do not redraw arrows by hand.` : ''].filter(Boolean).join(' ');
   return { success: true, count: created.length, ids: created.map(e => e.id), ...(laid.warnings.length ? { warnings: laid.warnings } : {}), ...(laid.idPrefix ? { idPrefix: laid.idPrefix } : {}), shapes: laid.shapes, size: { width: laid.width, height: laid.height }, ...(frameGrew ? { frameGrew } : {}), ...(issues.length ? { issues } : {}), ...(notes ? { note: notes } : {}) };
 }

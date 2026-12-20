@@ -80,7 +80,7 @@ export async function deleteElements(ids: readonly string[]): Promise<string[]> 
   const named = withCompanions(all, ids, false);
   noFrames(named, 'deleted here (use frame delete)');
   const gone = new Set(named.map(e => e.id));
-  const joined = all.filter(e => (e.type === 'arrow' || e.type === 'line') && !gone.has(e.id) && arrowEnds(e).some(end => end && gone.has(end)));
+  const joined = all.filter(e => (e.type === 'arrow' || e.type === 'line') && arrowEnds(e).some(end => end && gone.has(end)));
   const targets = withCompanions(all, [...gone, ...joined.map(e => e.id)], false);
   const done: string[] = [];
   for (const e of targets) await step(() => deleteElementStrict(e.id), done, e.id);

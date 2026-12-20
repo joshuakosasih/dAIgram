@@ -80,7 +80,7 @@ For a new diagram, describe it with \`layout_diagram\` instead of choosing coord
 ## Saying it clearly
 
 - **One idea per diagram or frame.** A data model, a process and a decision are three diagrams; connect them by naming the same things, not by cramming them together.
-- **Fit the frame.** \`layout_diagram\` with a frame grows the frame to hold the diagram (the reply says so and gives its \`size\`). For a narrow frame use direction \`down\` or fewer, shorter nodes; to take a diagram back, delete all of its \`ids\`.
+- **Fit the frame.** \`layout_diagram\` with a frame grows the frame to hold the diagram: for a narrow frame use direction \`down\` or fewer, shorter nodes.
 - **Short labels.** A few words in a box; anything longer goes in a note beside it or its own frame. If a box needs more than three lines, split it.
 - **Size boxes to their text** (see Sizing Rules). A box far larger than its label looks empty and pushes everything apart.
 - **Show what kind of link it is.** Solid = a data or database relationship (a foreign key). Dashed = something the code decides at run time. Never imply a relationship by only placing two boxes side by side: draw the arrow, or leave space between them.
