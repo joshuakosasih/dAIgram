@@ -27,7 +27,7 @@ async function start(env = {}) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const child = spawn('node', [serverPath], {
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ENABLE_CANVAS_SYNC: 'true', ...env },
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ENABLE_CANVAS_SYNC: 'true', DAIGRAM_TUTORIAL: 'off', ...env },
     stdio: 'ignore',
   });
   const deadline = Date.now() + 20000;

@@ -503,7 +503,7 @@ export interface HealthStatus {
   /** The server's version (0.4.0 and later report it). */
   version?: string;
   timestamp: string;
-  /** The canvas the counts below are of (0.6.1 and later). */
+  /** The canvas the counts below are of (0.7.0 and later). */
   canvas?: string;
   elements_count: number;
   websocket_clients: number;

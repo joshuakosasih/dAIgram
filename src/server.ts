@@ -39,7 +39,7 @@ import { importScene } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
 import { bindingsOf, followEnds, reconcileBindings } from './core/binding-integrity.js';
-import { arrowEnds } from './core/layout-check.js';
+import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
@@ -57,6 +57,7 @@ import {
   releaseDurableStateLock,
 } from './core/canvas-persistence.js';
 import type { DurableStateStatus } from './core/canvas-persistence.js';
+import { tutorialScene } from './core/tutorial.js';
 
 function mutationErrorStatus(error: unknown, fallback: number): number {
   if (error instanceof CanvasPersistenceError) return 500;
@@ -585,6 +586,11 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
         updatedElement.originalText = normalizedExistingOriginalText;
       } else {
         updatedElement.originalText = incomingText;
+      }
+      // The size kept is that of the old text: a label in a shape loses it, so the checker wraps it to the shape; a free text gets an estimate.
+      if (updatedElement.text !== existingElement.text && !['width', 'height'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
+        if (updatedElement.containerId) { delete updatedElement.width; delete updatedElement.height; }
+        else Object.assign(updatedElement, estimatedTextSize(String(updatedElement.text ?? ''), Number(updatedElement.fontSize ?? 20)));
       }
     }
 
@@ -1921,11 +1927,31 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
+// A first start gets a canvas that teaches the editor, built from its own parts. It is made once: a deleted one stays deleted.
+async function seedTutorial(canvas: Canvas): Promise<void> {
+  const now = new Date().toISOString();
+  const { elements, comments } = await tutorialScene(now);
+  const created = elements.map(data => {
+    const params = CreateElementSchema.parse(data);
+    return withLabelFont({ id: params.id || generateId(), ...params, fontFamily: normalizeFontFamily(params.fontFamily), createdAt: now, updatedAt: now, version: 1 });
+  });
+  resolveArrowBindings(canvas, created, false);
+  commitCanvasMutation(canvas, () => {
+    created.forEach(el => canvas.elements.set(el.id, el));
+    comments.forEach(comment => canvas.comments.set(comment.id, comment));
+  });
+}
+
 async function startServer(): Promise<void> {
   acquireDurableStateLock();
   let durableState: DurableStateStatus;
   try {
+    const first = process.env.DAIGRAM_TUTORIAL !== 'off' && registry.isFresh();
     durableState = registry.openMain();
+    if (first) {
+      // A tutorial that could not be made is not a reason for the server not to start.
+      try { await seedTutorial(registry.create('Tutorial')); } catch (error) { logger.warn(`The tutorial canvas could not be made: ${(error as Error).message}`); }
+    }
   } catch (error) {
     releaseDurableStateLockSafely();
     throw error;

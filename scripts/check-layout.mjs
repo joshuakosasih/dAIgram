@@ -261,6 +261,25 @@ try {
     assert.equal(status.canvas, 'main');
     assert.ok(!('elementCount' in status) && !('websocketClients' in status), 'one name for each count');
   });
+
+  await check('a label renamed to a longer text loses its old size, so the checker sees that it no longer fits', async () => {
+    const send = (method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.json());
+    await send('DELETE', '/api/elements/clear');
+    await send('POST', '/api/elements/sync', { elements: [
+      { id: 'dia', type: 'diamond', x: 100, y: 100, width: 200, height: 120, boundElements: [{ type: 'text', id: 'dia-label' }] },
+      { id: 'dia-label', type: 'text', x: 150, y: 140, width: 60, height: 25, text: 'Go on', originalText: 'Go on', fontSize: 20, containerId: 'dia' },
+      { id: 'free', type: 'text', x: 600, y: 100, width: 40, height: 25, text: 'Hi', originalText: 'Hi', fontSize: 20 }
+    ] });
+    await send('PUT', '/api/elements/dia-label', { text: 'Is the request authenticated and allowed' });
+    await send('PUT', '/api/elements/free', { text: 'A much longer free text' });
+    const scene = (await send('GET', '/api/elements')).elements;
+    assert.ok(scene.find(e => e.id === 'dia-label').width === undefined, 'a label has no size until it is measured again');
+    assert.ok(scene.find(e => e.id === 'free').width > 100, 'a free text has the size of its new text');
+    assert.ok(checkLayout(scene).issues.some(i => i.kind === 'text-overflow' && i.ids.includes('dia')), 'the diamond is too small for the new label');
+    await send('PUT', '/api/elements/free', { text: 'A much longer free text', fontSize: 20 });
+    const kept = (await send('GET', '/api/elements')).elements.find(e => e.id === 'free');
+    assert.equal(kept.width, scene.find(e => e.id === 'free').width, 'the same text sent again keeps the size it has');
+  });
 } finally {
   child.kill('SIGTERM');
 }
