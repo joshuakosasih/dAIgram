@@ -7,7 +7,7 @@ import { compactElement } from './compact.js';
 import { addFrame, frameScope, growFrame } from './frame-ops.js';
 import type { FrameGrowth } from './frame-ops.js';
 import { listFrames, overlappingFrames } from './frames.js';
-import { fittedSize } from './layout-check.js';
+import { arrowEnds, fittedSize } from './layout-check.js';
 
 /** What the canvas holds after a write, read back from the server: a write that reports success but changed nothing shows here. */
 export async function sceneSummary(): Promise<{ elements: number }> {
@@ -74,10 +74,14 @@ export async function addFrameAround(name: string, ids: readonly string[], paddi
   return { frame, adopted: targets.length, ...(reassigned ? { reassigned } : {}), ...(overlaps.length ? { overlaps } : {}) };
 }
 
-// Deletes elements and the text labels bound to them.
+// Deletes elements, the text labels bound to them and the arrows joined to them (an arrow with an end gone is left pointing at nothing).
 export async function deleteElements(ids: readonly string[]): Promise<string[]> {
-  const targets = withCompanions(await getElements(), ids, false);
-  noFrames(targets, 'deleted here (use frame delete)');
+  const all = await getElements();
+  const named = withCompanions(all, ids, false);
+  noFrames(named, 'deleted here (use frame delete)');
+  const gone = new Set(named.map(e => e.id));
+  const joined = all.filter(e => (e.type === 'arrow' || e.type === 'line') && !gone.has(e.id) && arrowEnds(e).some(end => end && gone.has(end)));
+  const targets = withCompanions(all, [...gone, ...joined.map(e => e.id)], false);
   const done: string[] = [];
   for (const e of targets) await step(() => deleteElementStrict(e.id), done, e.id);
   return done;

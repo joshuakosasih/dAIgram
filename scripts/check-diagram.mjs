@@ -240,6 +240,10 @@ try {
     assert.equal(shape.frameId, frame.id);
     assert.ok(shape.x >= frame.x && shape.y >= frame.y);
     assert.ok(result.frameGrew, 'the frame grew');
+    assert.match(result.note, /frame grew from 300x200/, 'and the reply says so, with what to do');
+    assert.ok(result.ids.includes('g-start') && result.ids.length === result.count, 'it lists everything it made, arrows too');
+    await tool('delete_elements', { ids: result.ids });
+    assert.equal((await scene()).filter(e => e.id.startsWith('g-') || e.frameId === frame.id).length, 0, 'deleting those ids takes the diagram back whole');
   });
 
   await check('the CLI draws a diagram from a file', async () => {

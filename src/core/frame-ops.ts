@@ -26,7 +26,7 @@ export async function frameScope(ref: string): Promise<FrameScope> {
 export function assertOnFrame(element: ServerElement, frame: Frame): void {
   if (element.frameId !== frame.id) {
     throw new Error(element.id === frame.id
-      ? `${element.id} is the frame "${frame.name}" itself; it is positioned in canvas coordinates, so leave out the frame option`
+      ? `${element.id} is the frame "${frame.name}" itself; it is positioned in canvas coordinates, so leave out the frame option (the frame itself can be resized or moved with update_element without it)`
       : `Element ${element.id} is not on frame "${frame.name}"`);
   }
 }
