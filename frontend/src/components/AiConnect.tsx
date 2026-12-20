@@ -28,6 +28,8 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone
   const [model, setModel] = useState(own?.model ?? '')
   const [apiKey, setApiKey] = useState(own?.apiKey ?? '')
   const chosen = PRESETS.find((p) => p.id === preset)!
+  const site = new URL(mcpUrl)
+  const canvasId = /\/c\/([^/]+)\/mcp$/.exec(site.pathname)?.[1] ?? 'main'
 
   const pick = (id: string): void => {
     setPreset(id)
@@ -103,7 +105,10 @@ export function AiConnect({ status, source, own, mcpUrl, onSource, onOwn, onDone
       <h3>Your own agent</h3>
       <p className="ai-note">Claude Code, Codex, Cursor and others can draw on this canvas over MCP, with no key here. It works alongside the chat above.</p>
       <code className="ai-command">claude mcp add --transport http daigram {mcpUrl}</code>
-      <p className="ai-note">If this site asks you to sign in, add <code>--header &quot;Authorization: Bearer &lt;access token&gt;&quot;</code> with a token from your account page.</p>
+      <p className="ai-note">Or install the skill, and the agent works through the command line, pointed at this canvas.</p>
+      <code className="ai-command">npx -y daigram install-skill</code>
+      <code className="ai-command">export EXPRESS_SERVER_URL={site.origin} CANVAS_ID={canvasId}</code>
+      <p className="ai-note">If this site asks you to sign in, use an access token from your account page: <code>--header &quot;Authorization: Bearer &lt;access token&gt;&quot;</code> for MCP, or <code>DAIGRAM_HEADERS</code> set to <code>{'{"Authorization":"Bearer <access token>"}'}</code> for the command line.</p>
     </section>
   )
 }

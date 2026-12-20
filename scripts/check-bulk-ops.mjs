@@ -116,6 +116,17 @@ try {
     assert.deepEqual((await scene()).map(e => e.id).slice(-2), ['m2', label]);
   });
 
+  await check('delete_elements takes the arrows joined to a deleted shape, and their labels, with it, and leaves arrows between the others', async () => {
+    await seed([
+      { id: 'da', type: 'rectangle', x: 0, y: 1500, width: 100, height: 60 }, { id: 'db', type: 'rectangle', x: 300, y: 1500, width: 100, height: 60 }, { id: 'dc', type: 'rectangle', x: 600, y: 1500, width: 100, height: 60 },
+      { id: 'ab', type: 'arrow', x: 100, y: 1530, start: { id: 'da' }, end: { id: 'db' } }, { id: 'bc', type: 'arrow', x: 400, y: 1530, start: { id: 'db' }, end: { id: 'dc' } }
+    ]);
+    const result = await tool('delete_elements', { ids: ['da'] });
+    assert.deepEqual(result.ids.sort(), ['ab', 'da']);
+    const left = (await scene()).map(e => e.id);
+    assert.ok(left.includes('bc') && left.includes('db') && !left.includes('ab'));
+  });
+
   await check('delete_elements removes several elements and their labels at once, and refuses a missing id and a frame', async () => {
     const label = (await scene()).find(e => e.containerId === 'm1').id;
     const result = await tool('delete_elements', { ids: ['m1', 'm2'] });
