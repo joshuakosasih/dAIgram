@@ -275,7 +275,7 @@ test('with no server model, the connect panel takes your own key, and the chat t
   await chat(page).click();
   await expect(connect(page).getByText('claude mcp add --transport http daigram')).toBeVisible();
   await expect(connect(page).getByText('npx -y daigram install-skill')).toBeVisible();
-  await expect(connect(page).getByText(/EXPRESS_SERVER_URL=http:\/\/127\.0\.0\.1:\d+ CANVAS_ID=main/)).toBeVisible();
+  await expect(connect(page).getByText(/export EXPRESS_SERVER_URL=http:\/\/127\.0\.0\.1:\d+ CANVAS_ID=main/)).toBeVisible();
   await saveOwnKey(page);
   await expect(connect(page)).toHaveCount(0);
   await message(page).fill('draw a box');
