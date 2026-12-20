@@ -1943,7 +1943,10 @@ async function startServer(): Promise<void> {
   try {
     const first = process.env.DAIGRAM_TUTORIAL !== 'off' && registry.isFresh();
     durableState = registry.openMain();
-    if (first) await seedTutorial(registry.create('Tutorial'));
+    if (first) {
+      // A tutorial that could not be made is not a reason for the server not to start.
+      try { await seedTutorial(registry.create('Tutorial')); } catch (error) { logger.warn(`The tutorial canvas could not be made: ${(error as Error).message}`); }
+    }
   } catch (error) {
     releaseDurableStateLockSafely();
     throw error;
