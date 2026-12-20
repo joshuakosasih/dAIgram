@@ -139,7 +139,7 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
   go(COMPONENTS, AI, 'The AI →', 'right');
 
   title(AI, 'Work with an AI', 'Ask for a diagram or a change, and watch it draw.');
-  text(AI, 'tutorial-try-ask', 40, 150, 'Open Chat and try: "Draw a login flow"', 22);
+  text(AI, 'tutorial-try-ask', 40, 150, 'Open Chat and try:\n"Draw a login flow, top to bottom, in this frame"', 22);
   pointer(AI, 'tutorial-chat-button', 'The Chat button opens it', 105);
   go(AI, COMPONENTS, '← Components', 'left');
   go(AI, WELCOME, 'Back to the start', 'right');
