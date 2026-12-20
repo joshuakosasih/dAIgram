@@ -276,6 +276,9 @@ try {
     assert.ok(scene.find(e => e.id === 'dia-label').width === undefined, 'a label has no size until it is measured again');
     assert.ok(scene.find(e => e.id === 'free').width > 100, 'a free text has the size of its new text');
     assert.ok(checkLayout(scene).issues.some(i => i.kind === 'text-overflow' && i.ids.includes('dia')), 'the diamond is too small for the new label');
+    await send('PUT', '/api/elements/free', { text: 'A much longer free text', fontSize: 20 });
+    const kept = (await send('GET', '/api/elements')).elements.find(e => e.id === 'free');
+    assert.equal(kept.width, scene.find(e => e.id === 'free').width, 'the same text sent again keeps the size it has');
   });
 } finally {
   child.kill('SIGTERM');
