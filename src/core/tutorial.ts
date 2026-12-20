@@ -9,7 +9,8 @@ type Spec = Record<string, unknown> & { type: string; x: number; y: number };
 
 const FRAME_W = 900;
 const FRAME_H = 560;
-const INSIDE_H = 720;
+// Taller than the rest: a sequence diagram, and a flow the AI draws, need the room.
+const TALL: Record<number, number> = { 2: 720, 6: 720 };
 const STEP = 1000;
 const MUTED = '#868e96';
 
@@ -21,7 +22,7 @@ const frameId = (i: number): string => `tutorial-frame-${i + 1}`;
 export async function tutorialScene(now: string): Promise<{ elements: Spec[]; comments: CanvasComment[] }> {
   const elements: Spec[] = [];
   const frames = frameNames.map((name, i) => ({ id: frameId(i), name, x: i * STEP, y: 0 }));
-  for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: f.id === frameId(INSIDE) ? INSIDE_H : FRAME_H });
+  for (const f of frames) elements.push({ id: f.id, type: 'frame', name: f.name, x: f.x, y: f.y, width: FRAME_W, height: TALL[frames.indexOf(f)] ?? FRAME_H });
   const targets = new Map(frames.map(f => [f.name, f.id]));
 
   const at = (i: number) => frames[i]!;
@@ -49,7 +50,7 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
     if (hint) text(i, `tutorial-hint-${i + 1}`, 40, 86, hint, 20, { strokeColor: MUTED });
   };
   const go = (i: number, to: number, label: string, side: 'left' | 'right'): void =>
-    shape(i, 'rectangle', `tutorial-go-${i + 1}-${to + 1}`, side === 'left' ? 40 : 640, 490, 220, 46, label,
+    shape(i, 'rectangle', `tutorial-go-${i + 1}-${to + 1}`, side === 'left' ? 40 : 640, (TALL[i] ?? FRAME_H) - 70, 220, 46, label,
       { link: linkTo(frameId(to)), backgroundColor: side === 'left' ? '#e9ecef' : '#b2f2bb' });
   // A note that points up and to the right, at a button of the editor's top bar.
   const pointer = (i: number, id: string, body: string, y = 140): void => {
