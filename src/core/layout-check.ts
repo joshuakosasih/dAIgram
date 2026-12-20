@@ -82,6 +82,12 @@ function textNeeds(text: string, fontSize: number, width: number): { w: number; 
   return { w: widest, h: lines * fontSize * LINE_EM };
 }
 
+/** The size of a text that has just been changed, before the browser measures it again. */
+export const estimatedTextSize = (text: string, fontSize: number): { width: number; height: number } => {
+  const { w, h } = textNeeds(text, fontSize, Infinity);
+  return { width: Math.ceil(w), height: Math.ceil(h) };
+};
+
 // An arrow that runs left or up has a positive width but starts at x, so the box it fills comes from its points.
 export function extentOf(e: ServerElement): Box {
   if (!((e as { points?: unknown[] }).points?.length)) return boxOf(e);
