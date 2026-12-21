@@ -54,6 +54,20 @@ const CUSTOM_DATA = {
   description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object.'
 };
 
+const EVIDENCE = {
+  type: 'object',
+  description: 'Where this came from and how sure that is. grade parsed: a parser or extractor found it. cited: you point at a file and lines and quote them (file, lines [first, last], quote), and `daigram evidence check` verifies the quote. inferred: nothing to check. Put it only on what a file shows; leave it off what you only assume.',
+  properties: {
+    grade: { type: 'string', enum: ['parsed', 'cited', 'inferred'] },
+    file: { type: 'string', description: 'Path inside the repository' },
+    lines: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 2, maxItems: 2, description: '[first, last], 1-based, inclusive' },
+    symbol: { type: 'string' },
+    commit: { type: 'string', description: 'Hex commit id the file was read at' },
+    quote: { type: 'string', maxLength: 400, description: 'The text at those lines that shows it' }
+  },
+  required: ['grade']
+};
+
 // Tool definitions
 export const tools: Tool[] = [
   {
@@ -172,12 +186,13 @@ export const tools: Tool[] = [
               json: { description: 'For kind json: the value to show' },
               color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] },
               number: { description: 'For kind step: its number' },
-              link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id.' }
+              link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id.' },
+              evidence: EVIDENCE
             },
             required: ['id']
           }
         },
-        edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } },
+        edges: { type: 'array', maxItems: 200, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS, evidence: EVIDENCE }, required: ['from', 'to'] } },
         groups: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: { type: 'string', description: 'Give it an id to join an edge to the whole group (not to one of its own members)' }, label: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] } }, required: ['label', 'nodes'] } },
         direction: { type: 'string', enum: ['right', 'down'], description: 'Default down' },
         spacing: { type: 'number', minimum: 20, maximum: 200, description: 'Space between shapes, 20 to 200 (default 60)' },

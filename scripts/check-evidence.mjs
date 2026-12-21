@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+// Evidence on nodes and arrows: the schema, the check against files, drawing it through layout_diagram, and the CLI.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { EvidenceSchema, checkEvidence, verifyEvidence } from '../dist/core/evidence.js';
+import { freePort } from './lib/free-port.mjs';
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+
+const source = ['function a() {', '  return 1;', '}', '', 'export function pay(order) {', '  return charge(order.total);', '}'].join('\n');
+const files = { 'src/pay.ts': source };
+const read = file => files[file];
+const cited = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7], quote: 'export function pay(order) { return charge(order.total); }' };
+
+await check('the schema asks of each grade what it needs and refuses paths outside the repository', () => {
+  assert.ok(EvidenceSchema.safeParse({ grade: 'inferred' }).success);
+  assert.ok(EvidenceSchema.safeParse(cited).success);
+  assert.ok(EvidenceSchema.safeParse({ grade: 'parsed', file: 'db/001.sql', lines: [3, 9], symbol: 'users', commit: 'a1b2c3d' }).success);
+  for (const bad of [{ grade: 'parsed' }, { grade: 'cited', file: 'a.ts', lines: [1, 2] }, { grade: 'cited', file: 'a.ts', quote: 'x' }, { grade: 'cited', file: '/etc/passwd', lines: [1, 1], quote: 'x' },
+    { grade: 'cited', file: '../x', lines: [1, 1], quote: 'x' }, { grade: 'cited', file: 'a.ts', lines: [5, 2], quote: 'x' }, { grade: 'guess' }, { grade: 'parsed', file: 'a.ts', commit: 'not-hex' }]) {
+    assert.equal(EvidenceSchema.safeParse(bad).success, false, JSON.stringify(bad));
+  }
+});
+
+await check('a cited quote is looked for in the cited lines, whatever the spacing, and nowhere else', () => {
+  assert.equal(verifyEvidence(cited, read), 'ok');
+  assert.equal(verifyEvidence({ ...cited, lines: [1, 3] }, read), 'quote-not-found', 'the text is in the file, but not at those lines');
+  assert.equal(verifyEvidence({ ...cited, quote: 'return charge(order.amount)' }, read), 'quote-not-found');
+  assert.equal(verifyEvidence({ ...cited, lines: [5, 99] }, read), 'lines-out-of-range');
+  assert.equal(verifyEvidence({ ...cited, file: 'src/gone.ts' }, read), 'file-missing');
+  assert.equal(verifyEvidence({ grade: 'parsed', file: 'src/pay.ts', lines: [5, 6] }, read), 'ok');
+  assert.equal(verifyEvidence({ grade: 'parsed', file: 'src/pay.ts', lines: [50, 60] }, read), 'lines-out-of-range');
+  assert.equal(verifyEvidence({ grade: 'inferred' }, read), 'unchecked');
+});
+
+await check('every element that carries evidence is reported, and a stored one that is not valid is named', () => {
+  const { reports, invalid } = checkEvidence([
+    { id: 'pay', type: 'rectangle', x: 0, y: 0, label: { text: 'Pay' }, customData: { evidence: cited } },
+    { id: 'plain', type: 'rectangle', x: 0, y: 0 },
+    { id: 'gone', type: 'rectangle', x: 0, y: 0, isDeleted: true, customData: { evidence: cited } },
+    { id: 'broken', type: 'rectangle', x: 0, y: 0, customData: { evidence: { grade: 'cited' } } }
+  ], read);
+  assert.deepEqual(reports.map(r => [r.id, r.label, r.status]), [['pay', 'Pay', 'ok']]);
+  assert.deepEqual(invalid, ['broken']);
+});
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const port = await freePort();
+const base = `http://127.0.0.1:${port}`;
+const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' };
+const child = spawn('node', [join(root, 'dist', 'server.js')], { env, stdio: 'ignore' });
+const tool = async (name, args) => {
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+  if (result.isError) throw new Error(result.content[0].text);
+  const text = result.content[0].text;
+  return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+};
+const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements;
+const cli = (args, cwd) => spawnSync('node', [join(root, 'dist', 'bin.js'), ...args], { env: { ...env, DAIGRAM_NO_AUTOSTART: '1' }, cwd, encoding: 'utf8' });
+try {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  await check('layout_diagram keeps evidence on the shape of a node and on an arrow, and refuses it on a sequence diagram', async () => {
+    await tool('layout_diagram', {
+      idPrefix: 'e-',
+      nodes: [{ id: 'web', label: 'Web', evidence: cited }, { id: 'db', kind: 'database', label: 'Postgres', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [1, 4] } }, { id: 'guess', label: 'Cache', evidence: { grade: 'inferred' } }],
+      edges: [{ from: 'web', to: 'db', label: 'orders', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [2, 2] } }, { from: 'web', to: 'guess' }]
+    });
+    const all = await scene();
+    assert.deepEqual(all.find(e => e.id === 'e-web').customData.evidence, cited);
+    assert.equal(all.find(e => e.id === 'e-web').customData.intent.id, 'web', 'the intent record is still there');
+    assert.equal(all.find(e => e.id === 'e-guess').customData.evidence.grade, 'inferred');
+    assert.equal(all.filter(e => e.type === 'arrow' && e.customData?.evidence).length, 1);
+    await assert.rejects(tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a', evidence: cited }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] }), /sequence/);
+    await assert.rejects(tool('layout_diagram', { nodes: [{ id: 'x', evidence: { grade: 'cited', file: 'a.ts' } }] }), /quote|lines/);
+  });
+
+  await check('daigram evidence check reads the files from here: ok, a quote that is not there, a file that is not there, and a path that leaves the root', async () => {
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+    const repo = mkdtempSync(join(tmpdir(), 'evidence-'));
+    mkdirSync(join(repo, 'src'));
+    mkdirSync(join(repo, 'db'));
+    writeFileSync(join(repo, 'src', 'pay.ts'), source);
+    writeFileSync(join(repo, 'db', '001.sql'), 'create table users (id int);\ncreate table orders (id int, user_id int);\n');
+    const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+    writeFileSync(join(outside, 'secret.txt'), 'export function pay(order) { return charge(order.total); }');
+    symlinkSync(join(outside, 'secret.txt'), join(repo, 'src', 'link.ts'));
+    await tool('layout_diagram', {
+      idPrefix: 'k-',
+      nodes: [
+        { id: 'pay', label: 'Pay', evidence: cited },
+        { id: 'moved', label: 'Moved', evidence: { ...cited, quote: 'return charge(order.amount)' } },
+        { id: 'lost', label: 'Lost', evidence: { ...cited, file: 'src/gone.ts' } },
+        { id: 'link', label: 'Link', evidence: { ...cited, file: 'src/link.ts' } },
+        { id: 'tbl', label: 'Users', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [1, 1] } },
+        { id: 'guess', label: 'Guess', evidence: { grade: 'inferred' } }
+      ],
+      edges: []
+    });
+    const run = cli(['evidence', 'check', '--root', repo]);
+    assert.equal(run.status, 1, run.stderr);
+    const report = JSON.parse(run.stdout);
+    assert.equal(report.ok, 2);
+    assert.equal(report.unchecked, 1);
+    assert.deepEqual(report.problems.map(p => [p.label, p.status]).sort(), [['Link', 'file-missing'], ['Lost', 'file-missing'], ['Moved', 'quote-not-found']]);
+    const clean = cli(['evidence', 'check', '--root', repo, '--frame', 'nothing']);
+    assert.notEqual(clean.status, 0);
+    assert.equal(cli(['evidence']).status, 2, 'it needs the word check');
+  });
+} finally {
+  child.kill('SIGTERM');
+}
+process.exit(failed ? 1 : 0);

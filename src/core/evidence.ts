@@ -1,0 +1,60 @@
+import { z } from 'zod';
+import type { ServerElement } from '../types.js';
+
+export const GRADES = ['parsed', 'cited', 'inferred'] as const;
+export type Grade = typeof GRADES[number];
+
+const FILE = z.string().min(1).max(300).refine(f => !f.startsWith('/') && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !/^[A-Za-z]:/.test(f), 'a path inside the repository, without ..');
+
+/**
+ * Where a node or an arrow came from, and how sure that is. `parsed`: a parser or extractor found it (exact, repeatable).
+ * `cited`: a writer pointed at a place and quoted it; `verifyEvidence` checks the quote. `inferred`: nothing to check.
+ */
+export const EvidenceSchema = z.object({
+  grade: z.enum(GRADES),
+  file: FILE.optional(),
+  /** 1-based, inclusive. */
+  lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]).refine(([a, b]) => a <= b, 'the first line is after the last').optional(),
+  symbol: z.string().max(200).optional(),
+  commit: z.string().regex(/^[0-9a-f]{7,64}$/).optional(),
+  quote: z.string().min(1).max(400).optional()
+}).superRefine((e, ctx) => {
+  if (e.grade !== 'inferred' && !e.file) ctx.addIssue({ code: 'custom', message: `${e.grade} evidence names a file`, path: ['file'] });
+  if (e.grade === 'cited' && !e.quote) ctx.addIssue({ code: 'custom', message: 'cited evidence quotes the text it points at', path: ['quote'] });
+  if (e.grade === 'cited' && !e.lines) ctx.addIssue({ code: 'custom', message: 'cited evidence gives the lines it points at', path: ['lines'] });
+});
+export type Evidence = z.infer<typeof EvidenceSchema>;
+
+export type EvidenceStatus = 'ok' | 'unchecked' | 'file-missing' | 'lines-out-of-range' | 'quote-not-found';
+
+const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** Whether the evidence holds against the file: for cited evidence, the quote is within the cited lines; for parsed, the place exists. */
+export function verifyEvidence(evidence: Evidence, read: (file: string) => string | undefined): EvidenceStatus {
+  if (evidence.grade === 'inferred' || !evidence.file) return 'unchecked';
+  const text = read(evidence.file);
+  if (text === undefined) return 'file-missing';
+  const lines = text.split(/\r?\n/);
+  if (!evidence.lines) return 'ok';
+  const [first, last] = evidence.lines;
+  if (last > lines.length) return 'lines-out-of-range';
+  if (evidence.grade === 'parsed' || !evidence.quote) return 'ok';
+  return squash(lines.slice(first - 1, last).join(' ')).includes(squash(evidence.quote)) ? 'ok' : 'quote-not-found';
+}
+
+export interface EvidenceReport { id: string; label?: string; evidence: Evidence; status: EvidenceStatus }
+
+/** Every element that carries evidence, with whether it holds. An element whose stored evidence is not valid is reported as a problem, not skipped. */
+export function checkEvidence(elements: readonly ServerElement[], read: (file: string) => string | undefined): { reports: EvidenceReport[]; invalid: string[] } {
+  const labels = new Map(elements.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, String(e.text ?? '')]));
+  const reports: EvidenceReport[] = [];
+  const invalid: string[] = [];
+  for (const element of elements) {
+    if (element.isDeleted || element.customData?.evidence === undefined) continue;
+    const parsed = EvidenceSchema.safeParse(element.customData.evidence);
+    if (!parsed.success) { invalid.push(element.id); continue; }
+    const label = (element as { label?: { text?: string } }).label?.text ?? (element.text as string | undefined) ?? labels.get(element.id);
+    reports.push({ id: element.id, ...(label ? { label } : {}), evidence: parsed.data, status: verifyEvidence(parsed.data, read) });
+  }
+  return { reports, invalid };
+}

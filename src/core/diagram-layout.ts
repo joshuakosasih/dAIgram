@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
+import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
@@ -19,6 +20,8 @@ export interface DiagramNode {
   number?: number | string;
   /** Where Ctrl or Cmd and a click on the node goes: another node of the diagram, or a frame (by name) or an element already on the canvas. */
   link?: string;
+  /** Where this node came from, and how sure that is. */
+  evidence?: Evidence;
 }
 export const CARDINALITIES = ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] as const;
 export type Cardinality = typeof CARDINALITIES[number];
@@ -29,6 +32,7 @@ export interface DiagramEdge {
   cardinality?: EdgeCardinality;
   /** A column of a table node: the arrow joins that row of the table, not the table. */
   fromColumn?: string; toColumn?: string;
+  evidence?: Evidence;
 }
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
@@ -418,7 +422,10 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       return;
     }
     const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
-    if (linkOf.has(node.id)) parts.find(e => e.id === node.id)!.link = linkOf.get(node.id);
+    const shape = parts.find(e => e.id === node.id)!;
+    if (linkOf.has(node.id)) shape.link = linkOf.get(node.id);
+    const evidence = drawn.nodes.find(n => `${prefix}${n.id}` === node.id)?.evidence;
+    if (evidence) shape.customData = { ...(shape.customData as object), evidence };
     elements.push(...parts);
     shapes[node.id.slice(prefix.length)] = node.id;
   };
@@ -432,6 +439,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
+  arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
 
   return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
 }
