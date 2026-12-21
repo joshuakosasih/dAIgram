@@ -228,11 +228,22 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   const text = els.find(e => e.id === 't');
   expect(box.backgroundColor).not.toBe('transparent');
   expect(box.strokeColor).toBe('transparent');
-  expect(text.containerId).toBe(box.id);
+  expect(text.containerId ?? null, 'the box is behind the text, not its container').toBeNull();
+  expect(box.locked).toBe(true);
   expect([box.x < text.x, box.y < text.y, box.x + box.width > text.x + text.width, box.y + box.height > text.y + text.height], 'the box surrounds the text').toEqual([true, true, true, true]);
-  expect(box.width - text.width > 0 && box.width - text.width <= 13 && box.height - text.height > 0 && box.height - text.height <= 11, `the box hugs the text (${box.width - text.width} x ${box.height - text.height} more)`).toBe(true);
+  expect(box.width - text.width > 0 && box.width - text.width <= 8 && box.height - text.height > 0 && box.height - text.height <= 4, `the box hugs the text (${box.width - text.width} x ${box.height - text.height} more)`).toBe(true);
   expect(text.height, 'and the text did not wrap').toBeLessThan(40);
   expect(els.findIndex(e => e.id === box.id), 'and is drawn first').toBeLessThan(els.findIndex(e => e.id === 't'));
+
+  await page.mouse.click(340, 364);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  await sync(page);
+  els = await live(request);
+  const moved = els.find(e => e.id === 't');
+  const followed = els.find(e => e.customData?.textBackgroundOf === 't');
+  expect([followed.x < moved.x, followed.y < moved.y, followed.x + followed.width > moved.x + moved.width], 'the box goes where the text goes').toEqual([true, true, true]);
+  expect(Math.abs(followed.x - (moved.x - 3)), 'and stays as close').toBeLessThan(1);
 
   await expect(actions.getByRole('checkbox', { name: 'Text background' })).toBeChecked();
   await actions.getByRole('checkbox', { name: 'Text background' }).uncheck();
