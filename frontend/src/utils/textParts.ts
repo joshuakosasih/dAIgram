@@ -10,7 +10,7 @@ const GAP = 4
 const SHAPE_PAD = 8
 // The box only has to clear the text. It is not the text's container, which would keep 5 px clear round it.
 const PAD_X = 3
-const PAD_Y = 1
+const PAD_Y = 0
 
 const newId = (): string => Math.random().toString(36).slice(2, 12)
 const data = (e: ExcalidrawElement): Record<string, unknown> => (e.customData ?? {}) as Record<string, unknown>
@@ -19,7 +19,7 @@ export const subtextOf = (elements: readonly ExcalidrawElement[], shapeId: strin
   elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && data(e).subtextOf === shapeId)
 
 /** The box behind this text. */
-export const backgroundOf = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): ExcalidrawElement | undefined =>
+const backgroundOf = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): ExcalidrawElement | undefined =>
   elements.find((e) => e.type === 'rectangle' && !e.isDeleted && data(e).textBackgroundOf === text.id)
 
 const subtextElement = (id: string | undefined, text: string, shape: ExcalidrawElement): ExcalidrawTextElement => {
@@ -151,52 +151,76 @@ export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): E
   return changed ? next : null
 }
 
-/** The scene with a filled box behind the text (in `fill`, the colour of the canvas), or with that box taken away. */
-export function withTextBackground(elements: readonly ExcalidrawElement[], text: ExcalidrawTextElement, on: boolean, fill: string): ExcalidrawElement[] {
-  const box = backgroundOf(elements, text)
-  if (!on) return box ? elements.map((e) => (e.id === box.id ? touch(e, { isDeleted: true }) : e)) : [...elements]
-  if (box) return [...elements]
+export const hasTextBackground = (text: ExcalidrawElement): boolean => typeof data(text).textBackground === 'string'
+
+const boxFor = (text: ExcalidrawTextElement, fill: string): ExcalidrawElement => {
   const [made] = convertToExcalidrawElements([{
     type: 'rectangle', x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y,
     backgroundColor: fill, fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, groupIds: text.groupIds,
     frameId: text.frameId, locked: true, customData: { textBackgroundOf: text.id }
   }] as Parameters<typeof convertToExcalidrawElements>[0])
-  // Locked, so a click is on the text and not on the box; it is drawn first, so the text is on top of it.
-  const at = elements.findIndex((e) => e.id === text.id)
-  return [...elements.slice(0, at), made!, ...elements.slice(at)]
+  return made!
 }
 
 /**
- * The scene with each text background fitted to its text (which grows, moves and is edited), gone with a text that is gone and back
- * with it on an undo, and behind it; null when none needed it. A box that is a text's container (made before they were free) is left alone.
+ * The scene with a filled box behind the text (in `fill`, the colour of the canvas), or with that box taken away. The text
+ * names its box in `customData.textBackground`, so a copy of the text gets a box of its own.
+ */
+export function withTextBackground(elements: readonly ExcalidrawElement[], text: ExcalidrawTextElement, on: boolean, fill: string): ExcalidrawElement[] {
+  const box = backgroundOf(elements, text)
+  if (!on) {
+    const { textBackground: _off, ...rest } = data(text)
+    return elements.map((e) => (e.id === box?.id ? touch(e, { isDeleted: true }) : e.id === text.id ? touch(e, { customData: rest }) : e))
+  }
+  return elements.map((e) => (e.id === text.id ? touch(e, { customData: { ...data(text), textBackground: fill } }) : e))
+}
+
+/**
+ * The scene with each text background fitted to its text (which grows, moves and is edited), made for a text that names one and
+ * has none (a copy), gone with a text that is gone and back with it on an undo, and behind it; null when none needed it. A box
+ * that is a text's container (made before they were free) is left alone.
  */
 export function withTextBackgroundsFollowing(elements: readonly ExcalidrawElement[]): ExcalidrawElement[] | null {
   const byId = new Map(elements.map((e) => [e.id, e]))
-  const textOf = (e: ExcalidrawElement): ExcalidrawElement | undefined => (e.type === 'rectangle' && typeof data(e).textBackgroundOf === 'string' ? byId.get(data(e).textBackgroundOf as string) : undefined)
+  const claimed = (e: ExcalidrawElement) => (e.type === 'rectangle' && typeof data(e).textBackgroundOf === 'string' ? (data(e).textBackgroundOf as string) : undefined)
+  const textOf = (e: ExcalidrawElement) => { const id = claimed(e); return id ? (byId.get(id) as ExcalidrawTextElement | undefined) : undefined }
+  const live = new Set<string>()
   let changed = false
   const fitted = elements.map((e) => {
-    if (e.type !== 'rectangle' || typeof data(e).textBackgroundOf !== 'string') return e
     const text = textOf(e)
-    if (text && (text as ExcalidrawTextElement).containerId === e.id) return e
+    if (!text || text.containerId === e.id) return e
     if (e.isDeleted) {
-      if (data(e).gone !== true || !text || text.isDeleted) return e
+      if (data(e).gone !== true || text.isDeleted) return e
       changed = true
       const { gone: _gone, ...kept } = data(e)
+      live.add(text.id)
       return touch(e, { isDeleted: false, customData: kept })
     }
-    if (!text || text.isDeleted) { changed = true; return touch(e, { isDeleted: true, customData: { ...data(e), gone: true } }) }
+    if (text.isDeleted) { changed = true; return touch(e, { isDeleted: true, customData: { ...data(e), gone: true } }) }
+    // A box copied along with its text still names the original, which then has two.
+    if (live.has(text.id)) { changed = true; return touch(e, { isDeleted: true }) }
+    live.add(text.id)
     const box = { x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y, frameId: text.frameId }
     if ([box.x - e.x, box.y - e.y, box.width - e.width, box.height - e.height].every((d) => Math.abs(d) < 0.5) && box.frameId === e.frameId) return e
     changed = true
     return touch(e, box)
   })
+  const scene: ExcalidrawElement[] = []
+  const lacking = new Set(fitted.filter((e) => e.type === 'text' && !e.isDeleted && typeof data(e).textBackground === 'string' && !(e as ExcalidrawTextElement).containerId && !live.has(e.id)).map((e) => e.id))
+  const belowText = new Set<string>()
+  for (const e of fitted) {
+    const text = textOf(e)
+    if (!e.isDeleted && text && text.containerId !== e.id && fitted.indexOf(e) > fitted.indexOf(text)) belowText.add(e.id)
+  }
+  if (!lacking.size && !belowText.size) return changed ? fitted : null
   // Behind its text, wherever the text has been sent in the stack.
-  const order = fitted.map((e) => e.id)
-  const behind = fitted.filter((e) => !e.isDeleted && textOf(e) && order.indexOf(e.id) > order.indexOf(textOf(e)!.id) && (textOf(e) as ExcalidrawTextElement).containerId !== e.id)
-  if (!behind.length) return changed ? fitted : null
-  const moved = new Set(behind.map((e) => e.id))
-  const scene = fitted.filter((e) => !moved.has(e.id))
-  for (const e of behind) scene.splice(scene.findIndex((t) => t.id === textOf(e)!.id), 0, e)
+  const boxes = new Map(fitted.filter((e) => belowText.has(e.id)).map((e) => [claimed(e)!, e]))
+  for (const e of fitted) {
+    if (belowText.has(e.id)) continue
+    if (lacking.has(e.id)) scene.push(boxFor(e as ExcalidrawTextElement, data(e).textBackground as string))
+    else if (boxes.has(e.id)) scene.push(boxes.get(e.id)!)
+    scene.push(e)
+  }
   return scene
 }
 

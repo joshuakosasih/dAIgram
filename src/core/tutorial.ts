@@ -137,8 +137,8 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
   arrow(COMPONENTS, 'tutorial-cross-1', 500, 361, 306, 30, { strokeColor: '#1e1e1e', strokeWidth: 2 });
   arrow(COMPONENTS, 'tutorial-cross-2', 810, 362, -319, 37, { strokeColor: '#1e1e1e', strokeWidth: 2 });
   const readable = estimatedTextSize('Readable on any colour', 20);
-  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(COMPONENTS).x + 535, y: at(COMPONENTS).y + 367, width: readable.width + 6, height: readable.height + 2, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, locked: true, customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(COMPONENTS).id });
-  elements.push({ id: 'tutorial-readable', type: 'text', x: at(COMPONENTS).x + 538, y: at(COMPONENTS).y + 368, text: 'Readable on any colour', fontSize: 20, frameId: at(COMPONENTS).id });
+  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(COMPONENTS).x + 535, y: at(COMPONENTS).y + 368, width: readable.width + 6, height: readable.height, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, locked: true, customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(COMPONENTS).id });
+  elements.push({ id: 'tutorial-readable', type: 'text', x: at(COMPONENTS).x + 538, y: at(COMPONENTS).y + 368, text: 'Readable on any colour', fontSize: 20, customData: { textBackground: '#ffffff' }, frameId: at(COMPONENTS).id });
   text(COMPONENTS, 'tutorial-background', 500, 420, 'Select a text: Text background', 18, { strokeColor: MUTED });
   go(COMPONENTS, COMMENTS, '← Comments', 'left');
   go(COMPONENTS, AI, 'The AI →', 'right');

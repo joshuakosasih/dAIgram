@@ -29,7 +29,7 @@ import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
-import { actionTarget, backgroundOf, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
+import { actionTarget, hasTextBackground, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -1772,7 +1772,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               locked={locked}
               inPanel={!!panelSlot}
               subtext={isText ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
-              background={isText ? !!backgroundOf(sceneElements, actionable) : undefined}
+              background={isText ? hasTextBackground(actionable) : undefined}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
