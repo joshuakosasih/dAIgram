@@ -309,6 +309,26 @@ test('the text background grows with the text typed and shrinks with the text de
   expect(shrunk.gap).toBeLessThanOrEqual(8);
 });
 
+test('undoing the text background takes the box away, and redoing brings it back', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(340, 364);
+  const toggle = page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' });
+  await toggle.check();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(500);
+  await sync(page);
+  expect((await live(request)).filter(e => e.customData?.textBackgroundOf === 't' && !e.isDeleted).length, 'undone: no box').toBe(0);
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await page.waitForTimeout(500);
+  await sync(page);
+  expect((await live(request)).filter(e => e.customData?.textBackgroundOf === 't' && !e.isDeleted).length, 'redone: one box').toBe(1);
+});
+
 test('the text background hugs the text in any font', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   const families = [1, 2, 3, 5, 6];

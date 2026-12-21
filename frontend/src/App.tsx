@@ -1772,7 +1772,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               locked={locked}
               inPanel={!!panelSlot}
               subtext={isText ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
-              background={isText ? hasTextBackground(actionable) : undefined}
+              background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}

@@ -151,7 +151,7 @@ export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): E
   return changed ? next : null
 }
 
-export const hasTextBackground = (text: ExcalidrawElement): boolean => typeof data(text).textBackground === 'string'
+export const hasTextBackground = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): boolean => typeof data(text).textBackground === 'string' || !!backgroundOf(elements, text)
 
 const boxFor = (text: ExcalidrawTextElement, fill: string): ExcalidrawElement => {
   const [made] = convertToExcalidrawElements([{
@@ -170,9 +170,12 @@ export function withTextBackground(elements: readonly ExcalidrawElement[], text:
   const box = backgroundOf(elements, text)
   if (!on) {
     const { textBackground: _off, ...rest } = data(text)
-    return elements.map((e) => (e.id === box?.id ? touch(e, { isDeleted: true }) : e.id === text.id ? touch(e, { customData: rest }) : e))
+    return elements.map((e) => (e.id === box?.id ? touch(e, { isDeleted: true }) : e.id === text.id ? touch(e, { customData: rest, containerId: text.containerId === box?.id ? null : text.containerId }) : e))
   }
-  return elements.map((e) => (e.id === text.id ? touch(e, { customData: { ...data(text), textBackground: fill } }) : e))
+  if (box) return [...elements]
+  const at = elements.findIndex((e) => e.id === text.id)
+  const named = touch(text, { customData: { ...data(text), textBackground: fill } })
+  return [...elements.slice(0, at), boxFor(named, fill), named, ...elements.slice(at + 1)]
 }
 
 /**
@@ -190,7 +193,7 @@ export function withTextBackgroundsFollowing(elements: readonly ExcalidrawElemen
     const text = textOf(e)
     if (!text || text.containerId === e.id) return e
     if (e.isDeleted) {
-      if (data(e).gone !== true || text.isDeleted) return e
+      if (data(e).gone !== true || text.isDeleted || live.has(text.id) || elements.some((o) => !o.isDeleted && claimed(o) === text.id)) return e
       changed = true
       const { gone: _gone, ...kept } = data(e)
       live.add(text.id)
@@ -199,6 +202,8 @@ export function withTextBackgroundsFollowing(elements: readonly ExcalidrawElemen
     if (text.isDeleted) { changed = true; return touch(e, { isDeleted: true, customData: { ...data(e), gone: true } }) }
     // A box copied along with its text still names the original, which then has two.
     if (live.has(text.id)) { changed = true; return touch(e, { isDeleted: true }) }
+    // The text no longer names a background (undone), so the box has nothing to back.
+    if (!hasTextBackground([], text)) { changed = true; return touch(e, { isDeleted: true }) }
     live.add(text.id)
     const box = { x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y, frameId: text.frameId }
     if ([box.x - e.x, box.y - e.y, box.width - e.width, box.height - e.height].every((d) => Math.abs(d) < 0.5) && box.frameId === e.frameId) return e
