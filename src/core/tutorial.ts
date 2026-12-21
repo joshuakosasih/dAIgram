@@ -4,6 +4,7 @@ import { layoutSequence } from './sequence-layout.js';
 import type { DiagramSpec } from './diagram-layout.js';
 import { linkTo } from './links.js';
 import { prepareElement } from './normalize.js';
+import { estimatedTextSize } from './layout-check.js';
 
 type Spec = Record<string, unknown> & { type: string; x: number; y: number };
 
@@ -135,8 +136,9 @@ export async function tutorialScene(now: string): Promise<{ elements: Spec[]; co
   text(COMPONENTS, 'tutorial-subtext', 60, 445, 'Select a shape: type a Subtext', 18, { strokeColor: MUTED });
   arrow(COMPONENTS, 'tutorial-cross-1', 500, 361, 306, 30, { strokeColor: '#1e1e1e', strokeWidth: 2 });
   arrow(COMPONENTS, 'tutorial-cross-2', 810, 362, -319, 37, { strokeColor: '#1e1e1e', strokeWidth: 2 });
-  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(COMPONENTS).x + 532, y: at(COMPONENTS).y + 364, width: 236, height: 33, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, boundElements: [{ type: 'text', id: 'tutorial-readable' }], customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(COMPONENTS).id });
-  elements.push({ id: 'tutorial-readable', type: 'text', x: at(COMPONENTS).x + 538, y: at(COMPONENTS).y + 368, text: 'Readable on any colour', fontSize: 20, containerId: 'tutorial-readable-bg', textAlign: 'center', verticalAlign: 'middle', frameId: at(COMPONENTS).id });
+  const readable = estimatedTextSize('Readable on any colour', 20);
+  elements.push({ id: 'tutorial-readable-bg', type: 'rectangle', x: at(COMPONENTS).x + 535, y: at(COMPONENTS).y + 368, width: readable.width + 6, height: readable.height, backgroundColor: '#ffffff', fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, locked: true, customData: { textBackgroundOf: 'tutorial-readable' }, frameId: at(COMPONENTS).id });
+  elements.push({ id: 'tutorial-readable', type: 'text', x: at(COMPONENTS).x + 538, y: at(COMPONENTS).y + 368, text: 'Readable on any colour', fontSize: 20, customData: { textBackground: '#ffffff' }, frameId: at(COMPONENTS).id });
   text(COMPONENTS, 'tutorial-background', 500, 420, 'Select a text: Text background', 18, { strokeColor: MUTED });
   go(COMPONENTS, COMMENTS, '← Comments', 'left');
   go(COMPONENTS, AI, 'The AI →', 'right');

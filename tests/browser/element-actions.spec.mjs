@@ -228,18 +228,128 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   const text = els.find(e => e.id === 't');
   expect(box.backgroundColor).not.toBe('transparent');
   expect(box.strokeColor).toBe('transparent');
-  expect(text.containerId).toBe(box.id);
-  expect([box.x < text.x, box.y < text.y, box.x + box.width > text.x + text.width, box.y + box.height > text.y + text.height], 'the box surrounds the text').toEqual([true, true, true, true]);
-  expect(box.width - text.width > 0 && box.width - text.width <= 13 && box.height - text.height > 0 && box.height - text.height <= 11, `the box hugs the text (${box.width - text.width} x ${box.height - text.height} more)`).toBe(true);
+  expect(text.containerId ?? null, 'the box is behind the text, not its container').toBeNull();
+  expect(box.locked).toBe(true);
+  expect([box.x < text.x, box.y <= text.y, box.x + box.width > text.x + text.width, box.y + box.height >= text.y + text.height], 'the box surrounds the text').toEqual([true, true, true, true]);
+  expect(box.width - text.width > 0 && box.width - text.width <= 8 && box.height - text.height >= 0 && box.height - text.height <= 4, `the box hugs the text (${box.width - text.width} x ${box.height - text.height} more)`).toBe(true);
   expect(text.height, 'and the text did not wrap').toBeLessThan(40);
   expect(els.findIndex(e => e.id === box.id), 'and is drawn first').toBeLessThan(els.findIndex(e => e.id === 't'));
+
+  await page.mouse.click(340, 364);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  await sync(page);
+  els = await live(request);
+  const moved = els.find(e => e.id === 't');
+  const followed = els.find(e => e.customData?.textBackgroundOf === 't');
+  expect([followed.x < moved.x, followed.y <= moved.y, followed.x + followed.width > moved.x + moved.width], 'the box goes where the text goes').toEqual([true, true, true]);
+  expect(Math.abs(followed.x - (moved.x - 3)), 'and stays as close').toBeLessThan(1);
 
   await expect(actions.getByRole('checkbox', { name: 'Text background' })).toBeChecked();
   await actions.getByRole('checkbox', { name: 'Text background' }).uncheck();
   await sync(page);
   els = await live(request);
   expect(els.some(e => e.customData?.textBackgroundOf === 't')).toBe(false);
+  expect(els.find(e => e.id === 't').customData?.textBackground).toBeUndefined();
   expect(els.find(e => e.id === 't').containerId ?? null).toBeNull();
+});
+
+test('a copy of a text with a background has a background of its own, and the original keeps one', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(340, 364);
+  await page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' }).check();
+  await page.mouse.click(340, 364);
+  await page.keyboard.press('Control+d');
+  await sync(page);
+  const els = await live(request);
+  const texts = els.filter(e => e.type === 'text');
+  expect(texts.length).toBe(2);
+  for (const t of texts) expect(els.filter(e => e.customData?.textBackgroundOf === t.id).length, `one box behind ${t.id}`).toBe(1);
+});
+
+test('the text background grows with the text typed and shrinks with the text deleted, once the edit is done', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(340, 364);
+  await page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' }).check();
+  const widths = async () => {
+    await page.waitForTimeout(300);
+    await sync(page);
+    const els = await live(request);
+    const text = els.find(e => e.id === 't');
+    const box = els.find(e => e.customData?.textBackgroundOf === 't' && !e.isDeleted);
+    return { gap: box.width - text.width, box: box.width };
+  };
+  const before = await widths();
+  await page.mouse.click(340, 364);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+End');
+  await expect(page.locator('textarea.excalidraw-wysiwyg')).toBeVisible();
+  await page.locator('textarea.excalidraw-wysiwyg').pressSequentially(' text typed in');
+  await page.keyboard.press('Escape');
+  const grown = await widths();
+  expect(grown.box, 'the box grew with the typing').toBeGreaterThan(before.box + 50);
+  expect(grown.gap, 'and still hugs').toBeLessThanOrEqual(8);
+  await page.mouse.click(340, 364);
+  await page.keyboard.press('Enter');
+  const editor = page.locator('textarea.excalidraw-wysiwyg');
+  await expect(editor).toBeVisible();
+  await editor.press('Control+End');
+  for (let i = 0; i < 14; i++) await editor.press('Backspace');
+  await page.keyboard.press('Escape');
+  const shrunk = await widths();
+  expect(shrunk.box, 'and shrank with the deleting').toBeLessThan(grown.box - 50);
+  expect(shrunk.gap).toBeLessThanOrEqual(8);
+});
+
+test('undoing the text background takes the box away, and redoing brings it back', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(340, 364);
+  const toggle = page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' });
+  await toggle.check();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(500);
+  await sync(page);
+  expect((await live(request)).filter(e => e.customData?.textBackgroundOf === 't' && !e.isDeleted).length, 'undone: no box').toBe(0);
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await page.waitForTimeout(500);
+  await sync(page);
+  expect((await live(request)).filter(e => e.customData?.textBackgroundOf === 't' && !e.isDeleted).length, 'redone: one box').toBe(1);
+});
+
+test('the text background hugs the text in any font', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  const families = [1, 2, 3, 5, 6];
+  await request.post('/api/elements/batch', { data: { elements: families.map((f, i) => ({ id: `t${f}`, type: 'text', x: 300, y: 200 + i * 80, text: 'Readable Qgy', fontSize: 24, fontFamily: f })) } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < families.length; i++) {
+    await page.mouse.click(345, 200 + i * 80 + 62);
+    const toggle = page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' });
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await page.waitForTimeout(400);
+  }
+  await sync(page);
+  const els = await live(request);
+  for (const f of families) {
+    const text = els.find(e => e.id === `t${f}`);
+    const box = els.find(e => e.customData?.textBackgroundOf === text.id);
+    expect([box.width - text.width, box.height - text.height], `font ${f}`).toEqual([6, 0]);
+  }
 });
 
 test('a subtext of a shape in a frame is in that frame', async ({ page, request }) => {

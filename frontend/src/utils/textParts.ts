@@ -8,9 +8,9 @@ const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
 const GAP = 4
 const SHAPE_PAD = 8
-// Close to the text: the editor keeps 5 px clear round a label inside its box, so a box of less would wrap or grow.
-const PAD_X = 6
-const PAD_Y = 5
+// The box only has to clear the text. It is not the text's container, which would keep 5 px clear round it.
+const PAD_X = 3
+const PAD_Y = 0
 
 const newId = (): string => Math.random().toString(36).slice(2, 12)
 const data = (e: ExcalidrawElement): Record<string, unknown> => (e.customData ?? {}) as Record<string, unknown>
@@ -18,11 +18,9 @@ const data = (e: ExcalidrawElement): Record<string, unknown> => (e.customData ??
 export const subtextOf = (elements: readonly ExcalidrawElement[], shapeId: string): ExcalidrawTextElement | undefined =>
   elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && data(e).subtextOf === shapeId)
 
-/** The box this text is the label of, when that box is only its background. */
-export const backgroundOf = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): ExcalidrawElement | undefined =>
-  text.type === 'text' && (text as ExcalidrawTextElement).containerId
-    ? elements.find((e) => e.id === (text as ExcalidrawTextElement).containerId && !e.isDeleted && data(e).textBackgroundOf === text.id)
-    : undefined
+/** The box behind this text. */
+const backgroundOf = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): ExcalidrawElement | undefined =>
+  elements.find((e) => e.type === 'rectangle' && !e.isDeleted && data(e).textBackgroundOf === text.id)
 
 const subtextElement = (id: string | undefined, text: string, shape: ExcalidrawElement): ExcalidrawTextElement => {
   const [made] = convertToExcalidrawElements([{
@@ -153,24 +151,87 @@ export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): E
   return changed ? next : null
 }
 
-/** The scene with a filled box behind the text (in `fill`, the colour of the canvas), or with that box taken away. */
+const namesBackground = (text: ExcalidrawElement): boolean => typeof data(text).textBackground === 'string'
+
+export const hasTextBackground = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): boolean => namesBackground(text) || !!backgroundOf(elements, text)
+
+const boxRect = (text: ExcalidrawElement) => ({ x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y })
+
+const boxFor = (text: ExcalidrawTextElement, fill: string): ExcalidrawElement => {
+  const [made] = convertToExcalidrawElements([{
+    type: 'rectangle', ...boxRect(text),
+    backgroundColor: fill, fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, groupIds: text.groupIds,
+    frameId: text.frameId, locked: true, customData: { textBackgroundOf: text.id }
+  }] as Parameters<typeof convertToExcalidrawElements>[0])
+  return made!
+}
+
+/**
+ * The scene with a filled box behind the text (in `fill`, the colour of the canvas), or with that box taken away. The text
+ * names its box in `customData.textBackground`, so a copy of the text gets a box of its own.
+ */
 export function withTextBackground(elements: readonly ExcalidrawElement[], text: ExcalidrawTextElement, on: boolean, fill: string): ExcalidrawElement[] {
   const box = backgroundOf(elements, text)
   if (!on) {
-    if (!box) return [...elements]
-    return elements.map((e) => (e.id === box.id ? touch(e, { isDeleted: true }) : e.id === text.id ? touch(e, { containerId: null }) : e))
+    const { textBackground: _off, ...rest } = data(text)
+    return elements.map((e) => (e.id === box?.id ? touch(e, { isDeleted: true }) : e.id === text.id ? touch(e, { customData: rest, containerId: text.containerId === box?.id ? null : text.containerId }) : e))
   }
-  if (box || text.containerId) return [...elements]
-  const [made] = convertToExcalidrawElements([{
-    type: 'rectangle', x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y,
-    backgroundColor: fill, fillStyle: 'solid', strokeColor: 'transparent', roughness: 0, roundness: { type: 3 }, groupIds: text.groupIds,
-    frameId: text.frameId, customData: { textBackgroundOf: text.id }
-  }] as Parameters<typeof convertToExcalidrawElements>[0])
-  const container = touch(made!, { boundElements: [{ type: 'text', id: text.id }] })
+  if (box) return [...elements]
   const at = elements.findIndex((e) => e.id === text.id)
-  // The box is drawn first, so the text is on top of it.
-  const scene = elements.map((e) => (e.id === text.id ? touch(e as ExcalidrawTextElement, { containerId: made!.id, textAlign: 'center', verticalAlign: 'middle' }) : e))
-  return [...scene.slice(0, at), container, ...scene.slice(at)]
+  const named = touch(text, { customData: { ...data(text), textBackground: fill } })
+  return [...elements.slice(0, at), boxFor(named, fill), named, ...elements.slice(at + 1)]
+}
+
+/**
+ * The scene with each text background fitted to its text (which grows, moves and is edited), made for a text that names one and
+ * has none (a copy), gone with a text that is gone and back with it on an undo, and behind it; null when none needed it. A box
+ * that is a text's container (made before they were free) is left alone.
+ */
+export function withTextBackgroundsFollowing(elements: readonly ExcalidrawElement[]): ExcalidrawElement[] | null {
+  const byId = new Map(elements.map((e) => [e.id, e]))
+  const claimed = (e: ExcalidrawElement) => (e.type === 'rectangle' && typeof data(e).textBackgroundOf === 'string' ? (data(e).textBackgroundOf as string) : undefined)
+  const textOf = (e: ExcalidrawElement) => { const id = claimed(e); return id ? (byId.get(id) as ExcalidrawTextElement | undefined) : undefined }
+  const live = new Set<string>()
+  let changed = false
+  const fitted = elements.map((e) => {
+    const text = textOf(e)
+    if (!text || text.containerId === e.id) return e
+    if (e.isDeleted) {
+      if (data(e).gone !== true || text.isDeleted || live.has(text.id) || elements.some((o) => !o.isDeleted && claimed(o) === text.id)) return e
+      changed = true
+      const { gone: _gone, ...kept } = data(e)
+      live.add(text.id)
+      return touch(e, { isDeleted: false, customData: kept })
+    }
+    if (text.isDeleted) { changed = true; return touch(e, { isDeleted: true, customData: { ...data(e), gone: true } }) }
+    // A box copied along with its text still names the original, which then has two.
+    if (live.has(text.id)) { changed = true; return touch(e, { isDeleted: true }) }
+    // The text no longer names a background (undone), so the box has nothing to back.
+    if (!namesBackground(text)) { changed = true; return touch(e, { isDeleted: true }) }
+    live.add(text.id)
+    const box = { ...boxRect(text), frameId: text.frameId }
+    if ([box.x - e.x, box.y - e.y, box.width - e.width, box.height - e.height].every((d) => Math.abs(d) < 0.5) && box.frameId === e.frameId) return e
+    changed = true
+    return touch(e, box)
+  })
+  const lacking = new Set(fitted.filter((e) => e.type === 'text' && !e.isDeleted && namesBackground(e) && !(e as ExcalidrawTextElement).containerId && !live.has(e.id)).map((e) => e.id))
+  const position = new Map(fitted.map((e, i) => [e.id, i]))
+  const belowText = new Set<string>()
+  for (const e of fitted) {
+    const text = textOf(e)
+    if (!e.isDeleted && text && text.containerId !== e.id && position.get(e.id)! > position.get(text.id)!) belowText.add(e.id)
+  }
+  if (!lacking.size && !belowText.size) return changed ? fitted : null
+  // Behind its text, wherever the text has been sent in the stack.
+  const boxes = new Map(fitted.filter((e) => belowText.has(e.id)).map((e) => [claimed(e)!, e]))
+  const scene: ExcalidrawElement[] = []
+  for (const e of fitted) {
+    if (belowText.has(e.id)) continue
+    if (lacking.has(e.id)) scene.push(boxFor(e as ExcalidrawTextElement, data(e).textBackground as string))
+    else if (boxes.has(e.id)) scene.push(boxes.get(e.id)!)
+    scene.push(e)
+  }
+  return scene
 }
 
 /** The one element the actions are for: a label counts for its box, a background for its text, a subtext for its shape when that is selected too. */
