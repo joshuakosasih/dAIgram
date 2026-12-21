@@ -106,6 +106,11 @@ const ElementSchema = z.object({
   customData: z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 4096, 'customData is limited to 4096 characters').optional(),
 });
 
+// zod drops fields it does not know, so a `label` would otherwise be a silent no-op that reports success.
+const refuseLabel = (args: Record<string, unknown> = {}): void => {
+  if ('label' in args) throw new Error('"label" is not a field of an element: the label of a shape or an arrow is set with "text".');
+};
+
 const ElementIdSchema = z.object({
   id: z.string()
 });
@@ -165,6 +170,7 @@ export async function callExcalidrawTool(
     
     switch (name) {
       case 'create_element': {
+        refuseLabel(args);
         const params = ElementSchema.parse(args);
         logger.info('Creating element via MCP', { type: params.type });
 
@@ -191,6 +197,7 @@ export async function callExcalidrawTool(
         };
       }
       case 'update_element': {
+        refuseLabel(args);
         const params = ElementIdSchema.merge(ElementSchema.partial()).extend({ frame: z.string().optional() }).parse(args);
         const { id, frame: frameRef, ...updates } = params;
 

@@ -266,6 +266,13 @@ try {
     await assert.rejects(tool('create_element', { type: 'rectangle', x: 0, y: 0, customData: { note: 'x'.repeat(5000) } }), /4096/);
   });
 
+  await check('a `label` field is refused, not silently ignored, and `text` sets the label', async () => {
+    await assert.rejects(tool('update_element', { id: 'cd-one', label: { text: 'x' } }), /"text"/);
+    await assert.rejects(tool('create_element', { type: 'rectangle', x: 0, y: 0, label: { text: 'x' } }), /"text"/);
+    await tool('update_element', { id: 'cd-one', text: 'named' });
+    assert.equal((await find('cd-one')).label?.text, 'named');
+  });
+
   await check('the CLI has the same operations', async () => {
     const wrapped = cli('frame', 'add', 'CliWrap', '--around', 'far', '--padding', '10');
     assert.equal(wrapped.adopted, 1);
