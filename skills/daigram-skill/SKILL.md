@@ -345,7 +345,7 @@ Then run `daigram evidence check --root <repository>` and fix every quote it can
 
 ## Workflow: Read the structure back
 
-`extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge.
+`extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge. To show a reader what changed, `snapshot save` before, change the diagram, then `compare <snapshot> --out <name>` writes a before and an after picture with the differences coloured.
 
 ## Workflow: Check your work
 
