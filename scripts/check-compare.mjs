@@ -78,6 +78,15 @@ try {
     const { comparison, scenes } = compareDiagrams(was, is);
     assert.deepEqual(comparison.changed.map(c => [c.name, c.what]), [['a → b', 'label'], ['b → c', 'heads'], ['Backend', 'label'], ['Backend', 'members']]);
     for (const id of ['r', 'k']) assert.equal(scenes.after.find(e => e.id === id).opacity, 35, id);
+    assert.equal(scenes.after.find(e => e.id === 'zone-label').strokeColor, '#e8590c', 'the title of a changed group');
+  });
+
+  await check('a label that only wraps, and two groups with one id, are not changes', () => {
+    const ends = [box('a', 0), box('b', 200)];
+    const copy = zone('Copy', 340).map(e => ({ ...e, id: `${e.id}-2`, y: e.y + 300 }));
+    const was = [...ends, arrow('r', 'a', 'b', 'sends the order'), ...zone('Backend', 340), ...copy];
+    assert.equal(compareDiagrams(was, was).comparison.same, true);
+    assert.equal(compareDiagrams(was, [...ends, arrow('r', 'a', 'b', 'sends the\norder'), ...zone('Backend', 340), ...copy]).comparison.same, true);
   });
 
   await check('removing one of two nodes with one name reports only that', () => {

@@ -58,7 +58,8 @@ function pair<T extends { id: string }>(before: readonly T[], after: readonly T[
   const pairs = new Map<T, T>();
   const taken = new Set<T>();
   const join = (a: T, b: T | undefined): void => { if (b) { pairs.set(a, b); taken.add(b); } };
-  for (const a of before) join(a, after.find(b => b.id === a.id));
+  // Ids can repeat (a copied group keeps its own), so each is taken once.
+  for (const a of before) join(a, after.find(b => !taken.has(b) && b.id === a.id));
   for (const a of before) {
     if (pairs.has(a)) continue;
     const named = after.filter(b => !taken.has(b) && norm(name(b)) === norm(name(a)));
@@ -77,7 +78,18 @@ function said(edge: ExtractedEdge): Record<string, string> {
     column: edge.fromColumn || edge.toColumn ? `${edge.fromColumn ?? 'the table'} to ${edge.toColumn ?? 'the table'}` : ''
   };
 }
-const alike = (a: ExtractedEdge, b: ExtractedEdge): boolean => Object.entries(said(a)).every(([what, value]) => said(b)[what] === value);
+/** The editor keeps a label's line wraps in its text, which are not a change. */
+const reads = (a: string, b: string): boolean => norm(a) === norm(b);
+const alike = (a: ExtractedEdge, b: ExtractedEdge): boolean => Object.entries(said(a)).every(([what, value]) => reads(said(b)[what]!, value));
+
+/** A group's outline and its title. */
+function framed(elements: readonly ServerElement[], group: ExtractedDiagram['groups'][number]): string[] {
+  const title = elements.filter(e => {
+    const intent = (e.customData as { intent?: { part?: string; group?: string } } | undefined)?.intent;
+    return intent?.part === 'label' && intent.group === group.id;
+  });
+  return [group.element, ...title.map(e => e.id)];
+}
 
 /** What changed from one scene's diagram to another's. */
 export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[]): { comparison: Comparison; scenes: MarkedScenes } {
@@ -97,7 +109,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const rules: Array<(a: ExtractedEdge, b: ExtractedEdge) => boolean> = [
     (a, b) => sameWay(a, b) && alike(a, b),
     (a, b) => sameWay(a, b) && a.element === b.element,
-    (a, b) => sameWay(a, b) && (a.label ?? '') === (b.label ?? ''),
+    (a, b) => sameWay(a, b) && reads(a.label ?? '', b.label ?? ''),
     sameWay,
     otherWay
   ];
@@ -131,7 +143,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
 
   for (const [old, edge] of edges) {
     const differs: Comparison['changed'] = Object.entries(said(old))
-      .filter(([what, value]) => said(edge)[what] !== value)
+      .filter(([what, value]) => !reads(said(edge)[what]!, value))
       .map(([what, value]) => ({ name: edgeName(before, old), what, before: value, after: said(edge)[what]! }));
     if (!sameWay(old, edge)) differs.push({ name: edgeName(before, old), what: 'direction', before: edgeName(before, old), after: edgeName(after, edge) });
     if (!differs.length) continue;
@@ -150,8 +162,8 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     }
     if (!differs.length) continue;
     changed.push(...differs);
-    mark(marksBefore, [old.element], 'changed');
-    mark(marksAfter, [group.element], 'changed');
+    mark(marksBefore, framed(beforeElements, old), 'changed');
+    mark(marksAfter, framed(afterElements, group), 'changed');
   }
 
   const gone = {
@@ -165,8 +177,8 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     edges: [...free],
     groups: after.groups.filter(g => !keptGroups.has(g))
   };
-  mark(marksBefore, [...gone.nodes.flatMap(drawnWith), ...gone.edges.map(e => e.element), ...gone.groups.map(g => g.element)], 'removed');
-  mark(marksAfter, [...came.nodes.flatMap(drawnWith), ...came.edges.map(e => e.element), ...came.groups.map(g => g.element)], 'added');
+  mark(marksBefore, [...gone.nodes.flatMap(drawnWith), ...gone.edges.map(e => e.element), ...gone.groups.flatMap(g => framed(beforeElements, g))], 'removed');
+  mark(marksAfter, [...came.nodes.flatMap(drawnWith), ...came.edges.map(e => e.element), ...came.groups.flatMap(g => framed(afterElements, g))], 'added');
 
   const listed = (diagram: ExtractedDiagram, of: typeof gone) => ({
     nodes: of.nodes.map(n => n.label || n.id),

@@ -158,6 +158,14 @@ test('clearing a person\'s subtext and writing one again does not grow the box f
   };
   const first = await set('one');
   expect((await set('')).parts[0].height).toBe(box.height);
+  // The subtext moves where it is dragged, and stays there.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(900, 600);
+  const moved = (await set('one more')).sub;
+  await request.put(`/api/elements/${moved.id}`, { data: { x: moved.x + 80 } });
+  await page.waitForTimeout(1000);
+  expect(Math.round((await synced(page, request)).find(e => e.id === moved.id).x)).toBe(Math.round(moved.x + 80));
+  expect((await set('')).parts[0].height).toBe(box.height);
   const again = await set('two');
   expect(again.parts[0].height).toBe(first.parts[0].height);
   expect(again.sub.y).toBeGreaterThanOrEqual(again.parts[1].y + again.parts[1].height);
