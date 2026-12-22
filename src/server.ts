@@ -567,7 +567,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
 
     // Replaced whole, but an edit for something else must not erase where the element came from: only naming `evidence` changes it, null removes it.
     if (updates.customData) {
-      const { evidence = existingElement.customData?.evidence, ...rest } = updates.customData;
+      const { evidence = existingElement.customData?.evidence, ...rest } = updates.customData as Record<string, unknown>;
       updatedElement.customData = evidence == null ? rest : { ...rest, evidence };
     }
 
