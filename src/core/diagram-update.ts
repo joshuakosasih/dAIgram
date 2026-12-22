@@ -19,7 +19,7 @@ const CLEARANCE = 30;
 const TRIES = 30;
 const SIDEWAYS = 8;
 
-const clear = (box: Box, obstacles: readonly Box[]): boolean =>
+export const clear = (box: Box, obstacles: readonly Box[]): boolean =>
   obstacles.every(o => box.x + box.width + CLEARANCE <= o.x || o.x + o.width + CLEARANCE <= box.x || box.y + box.height + CLEARANCE <= o.y || o.y + o.height + CLEARANCE <= box.y);
 
 /** Whether a zone holds a shape: its centre is in it. */

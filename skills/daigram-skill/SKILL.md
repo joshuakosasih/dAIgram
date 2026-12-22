@@ -324,7 +324,7 @@ To drill down, give a node a `link`: another node of the diagram, a frame by its
 
 ## Workflow: Change a drawn diagram
 
-To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do.
+To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do. `change.nodes[].rows` sets a table's columns: give all of them, in order; a column of the same name keeps its arrows, one left out goes with its arrows, and the table stays where it is.
 
 ## Workflow: Evidence (diagrams of code)
 

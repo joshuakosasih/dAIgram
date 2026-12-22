@@ -470,6 +470,41 @@ try {
     const got = await members();
     assert.ok(got.z.includes('new') && !got.z.includes('edge'), JSON.stringify(got.z));
   });
+
+  const er = { direction: 'right', nodes: [
+    { id: 'users', kind: 'table', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }] },
+    { id: 'orders', kind: 'table', rows: [{ name: 'id', value: 'uuid' }, { name: 'user_id', value: 'uuid' }, { name: 'note', value: 'text' }] }
+  ], edges: [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id' }, { from: 'orders', to: 'users', fromColumn: 'note', label: 'mentions' }] };
+  const rows = [{ name: 'id', value: 'uuid' }, { name: 'user_id', value: 'uuid' }, { name: 'created_at', value: 'timestamp with time zone' }];
+  const textOf = (all, id) => (all.find(e => e.type === 'text' && e.containerId === id)?.text ?? all.find(e => e.id === id).label.text).replace(/\s+/g, ' ').trim();
+
+  await check('setting a table\'s columns keeps the arrows of those that stay and takes those of the ones that go', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    const before = await scene();
+    const out = await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows }] }, add: { edges: [{ from: 'orders', to: 'users', fromColumn: 'created_at', label: 'at' }] } });
+    assert.match(out.summary[0], /added created_at; removed note and 1 arrow$/);
+    const after = await scene();
+    const card = after.find(e => e.id === 'orders');
+    const table = after.filter(e => e.groupIds?.[0] === 'orders:card' && e.customData?.intent?.part);
+    assert.deepEqual(table.filter(e => e.customData.intent.part === 'row').sort((a, b) => a.y - b.y).map(e => textOf(after, e.id)), ['id uuid', 'user_id uuid', 'created_at timestamp with time zone']);
+    assert.ok(table.every(e => e.x === card.x && e.width === card.width), 'one width');
+    assert.equal(card.y, before.find(e => e.id === 'orders').y);
+    const users = after.find(e => e.id === 'users');
+    assert.deepEqual([users.x, users.y], [before.find(e => e.id === 'users').x, before.find(e => e.id === 'users').y]);
+    assert.ok(users.x - (card.x + card.width) >= 30, 'the wider table leaves room for its arrows');
+    const from = e => e.startBinding?.elementId ?? e.start?.id;
+    const kept = before.find(e => e.type === 'arrow' && from(e) === 'orders:row-2');
+    assert.ok(after.some(e => e.id === kept.id && from(e) === 'orders:row-2'));
+    assert.equal(after.filter(e => e.type === 'arrow').length, 2);
+    assert.deepEqual((await tool('check_layout', {})).issues, []);
+  });
+
+  await check('rows can be set only on a table', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 'a' }] });
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'a', rows }] } }), /not a table/);
+  });
 } finally {
   child.kill('SIGTERM');
 }
