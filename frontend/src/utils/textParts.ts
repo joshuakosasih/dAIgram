@@ -1,7 +1,7 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import { shapeShift } from './shapeLabels'
 import { touch } from './touch'
-import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
+import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
 // A subtext is a text that follows its shape; a text background is a canvas-coloured box the text is the label of.
 
@@ -46,6 +46,18 @@ const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): Excalidraw
   return { ...sub, customData: { ...(sub.customData ?? {}), subtextOf: shape.id, at: [cx, cy], off: [sx - cx, sy - cy] } }
 }
 
+// A drawn piece of a shape (src/core/shapes.ts) keeps its place in a box that grew: outlines stretch, and so does the end of a
+// queue; a lid or a head keeps its size.
+function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement {
+  const k = to.height / from.height
+  const y = to.y + (piece.y - from.y) * k
+  if (piece.type === 'line') {
+    const points = (piece as ExcalidrawLinearElement).points.map(([px, py]) => [px, py * k])
+    return touch(piece, { y, height: piece.height * k, points } as unknown as Partial<ExcalidrawElement>)
+  }
+  return touch(piece, piece.height >= from.height - 1 ? { y, height: piece.height * k } : { y })
+}
+
 /** The scene with a subtext under the label of the shape: the shape grows if it has no room for it. */
 export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added: string } {
   const label = elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && e.containerId === shape.id)
@@ -63,6 +75,7 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
   const grown = withClaim(touch(shape, { y: shapeY, height }), sub.id)
   const scene = elements.map((e) => {
     if (e.id === shape.id) return grown
+    if (grow && e.groupIds.includes(`${shape.id}:shape`) && e.id !== label?.id) return stretched(e, shape, grown)
     if (label && e.id === label.id) return touch(e, { y: labelY })
     return e
   })

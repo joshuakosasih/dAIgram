@@ -52,6 +52,7 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   await expect(page.locator('.link-back')).toHaveCount(0);
   await ctrlClick(page, box, 'Control');
   await on(page, 'Beta');
+  await settled(page, [255, 201, 201]);
   const home = await paintedBox(page, [255, 201, 201]);
   await ctrlClick(page, home, 'Control');
   await on(page, 'Alpha');

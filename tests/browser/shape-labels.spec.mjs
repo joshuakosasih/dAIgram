@@ -54,6 +54,12 @@ test('a subtext of a database goes under its label, not over it', async ({ page,
   const [, label] = parts(all, 'd');
   const sub = all.find(e => e.customData?.subtextOf === 'd');
   expect(sub.y).toBeGreaterThanOrEqual(label.y + label.height);
+  // The drawn cylinder grew with the box.
+  const [grown] = parts(all, 'd');
+  const body = all.find(e => e.id === 'd:body');
+  expect(sub.y + sub.height).toBeLessThanOrEqual(body.y + body.height);
+  expect(Math.abs(body.y + body.height - grown.y - grown.height)).toBeLessThan(1);
+  expect(Math.abs(all.find(e => e.id === 'd:lid').y - grown.y)).toBeLessThan(1);
 });
 
 test('a label aligned to the top stays there, and a turned database keeps its label off the lid', async ({ page, request }) => {

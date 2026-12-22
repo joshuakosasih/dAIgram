@@ -3,10 +3,10 @@ import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excal
 
 // The editor centres a label in its box, but a cylinder's lid takes the top of a database and the left of a queue, so their
 // centred labels sit in the middle of what is left. The sizes are those of src/core/shapes.ts, as is labelShift in expand-elements.ts.
-export function shapeShift(box: ExcalidrawElement): { x: number; y: number } {
+export function shapeShift(box: ExcalidrawElement, textAlign = 'center', verticalAlign = 'middle'): { x: number; y: number } {
   const kind = (box.customData?.intent as { kind?: string } | undefined)?.kind
-  const along = kind === 'queue' ? Math.min(28, box.width / 3) / 2 : 0
-  const down = kind === 'database' ? Math.min(26, box.height / 3) / 2 : 0
+  const along = kind === 'queue' && textAlign === 'center' ? Math.min(28, box.width / 3) / 2 : 0
+  const down = kind === 'database' && verticalAlign === 'middle' ? Math.min(26, box.height / 3) / 2 : 0
   const [sin, cos] = [Math.sin(box.angle), Math.cos(box.angle)]
   return { x: along * cos - down * sin, y: along * sin + down * cos }
 }
@@ -20,7 +20,7 @@ export function withShapeLabelsPlaced(elements: readonly ExcalidrawElement[], ed
     const text = e as ExcalidrawTextElement
     const box = text.containerId ? byId.get(text.containerId) : undefined
     if (!box) return e
-    const shift = shapeShift(box)
+    const shift = shapeShift(box, text.textAlign, text.verticalAlign)
     if (!shift.x && !shift.y) return e
     // A label aligned to a side stays where the editor put it on that axis.
     const x = text.textAlign === 'center' ? box.x + (box.width - e.width) / 2 + shift.x : e.x
