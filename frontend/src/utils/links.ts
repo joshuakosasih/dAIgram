@@ -27,7 +27,7 @@ export const linkedId = (link: string | null | undefined): string | undefined =>
   }
 }
 
-const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
+export const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
   const [cx, cy] = [e.x + e.width / 2, e.y + e.height / 2]
   const [sin, cos] = [Math.sin(-(e.angle ?? 0)), Math.cos(-(e.angle ?? 0))]
   const [dx, dy] = [point.x - cx, point.y - cy]
@@ -38,7 +38,13 @@ const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
   return Math.abs(px) <= rx && Math.abs(py) <= ry
 }
 
-const holds = (outer: Linkable, e: Linkable): boolean =>
+/** Whether a frame shows this point of what it holds: the part outside it is not drawn. */
+export function shownAt(element: Linkable, byId: ReadonlyMap<string, Linkable>, point: { x: number; y: number }): boolean {
+  const frame = element.frameId ? byId.get(element.frameId) : undefined
+  return !frame || inside(frame, point)
+}
+
+export const holds = (outer: Linkable, e: Linkable): boolean =>
   !outer.angle && e.x >= outer.x && e.y >= outer.y && e.x + e.width <= outer.x + outer.width && e.y + e.height <= outer.y + outer.height
 
 // The link of the topmost shape under a point. A label takes its container's, a grouped part its group's, and a shape wholly inside a
@@ -50,9 +56,7 @@ export function linkAt(elements: readonly Linkable[], point: { x: number; y: num
   for (let i = elements.length - 1; i >= 0; i--) {
     const e = elements[i]!
     if (e.isDeleted || e.type === 'frame' || e.type === 'arrow' || !inside(e, point)) continue
-    // A frame clips what it holds: the part outside it is not drawn.
-    const frame = e.frameId ? byId.get(e.frameId) : undefined
-    if (frame && !inside(frame, point)) continue
+    if (!shownAt(e, byId, point)) continue
     const holder = e.containerId ? byId.get(e.containerId) : undefined
     const linked = e.link ?? holder?.link ?? (e.groupIds ?? holder?.groupIds ?? []).map((group) => ofGroup.get(group)).find(Boolean)
     if (linked) return linked
