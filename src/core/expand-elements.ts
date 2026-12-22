@@ -90,6 +90,13 @@ export function anchorElbowArrows<T extends { id?: string; type: string }>(eleme
   });
 }
 
+// A cylinder's lid takes the top of a database and the left of a queue: their labels go in the middle of what is left, as in
+// frontend/src/utils/shapeLabels.ts.
+const labelShift = (box: Record<string, any>): { x: number; y: number } => ({
+  x: box.customData?.intent?.kind === 'queue' ? Math.min(28, (box.width ?? 0) / 3) / 2 : 0,
+  y: box.customData?.intent?.kind === 'database' ? Math.min(26, (box.height ?? 0) / 3) / 2 : 0
+});
+
 export function expandElementsForExport(
   sourceElements: ServerElement[],
   options: ExpandOptions = {}
@@ -252,6 +259,9 @@ export function expandElementsForExport(
         textY = base.y + (label?.verticalAlign === 'bottom' ? containerH / 2 : containerH / 4);
         textW = containerW - 20;
         textH = containerH / 2;
+        const shift = labelShift(base);
+        textX += shift.x;
+        textY += shift.y;
       }
 
       boundTextElements.push({

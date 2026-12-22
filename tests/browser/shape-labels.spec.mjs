@@ -1,0 +1,31 @@
+import { test, expect } from '@playwright/test';
+
+const elements = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
+// How far a label sits from the middle of its box.
+const offsets = async (request) => {
+  const all = await elements(request);
+  return ['d', 'q'].map(id => {
+    const box = all.find(e => e.id === id);
+    const label = all.find(e => e.type === 'text' && e.containerId === id);
+    return [Math.round(label.x + label.width / 2 - box.x - box.width / 2), Math.round(label.y + label.height / 2 - box.y - box.height / 2)];
+  });
+};
+
+test('the label of a database sits below its lid and of a queue beside its end, and stays there when moved', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  const res = await request.post('/mcp', { headers: { accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'layout_diagram', arguments: { nodes: [{ id: 'd', label: 'Data', kind: 'database' }, { id: 'q', label: 'Jobs', kind: 'queue' }], edges: [] } } } });
+  expect(res.ok()).toBe(true);
+  await page.goto('/');
+  await page.waitForTimeout(2000);
+  const sync = async () => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); };
+  await sync();
+  const before = await offsets(request);
+  expect(before[0][0]).toBe(0);
+  expect(before[0][1]).toBeGreaterThan(8);
+  expect(before[1][0]).toBeGreaterThan(8);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForTimeout(500);
+  await sync();
+  expect(await offsets(request)).toEqual(before);
+});

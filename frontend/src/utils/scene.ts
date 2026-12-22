@@ -1,4 +1,5 @@
 import { convertToExcalidrawElements, restoreElements } from '@excalidraw/excalidraw'
+import { withShapeLabelsPlaced } from './shapeLabels'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 
 export interface ServerElement {
@@ -454,5 +455,5 @@ export const prepareServerScene = (
     { repairBindings: true, refreshDimensions: opts.refreshDimensions ?? false }
   )
   assertScenePreserved(labelsFollowContainer(elements, convertedById), restored)
-  return restored
+  return (withShapeLabelsPlaced(restored) as ExcalidrawElement[] | null) ?? restored
 }

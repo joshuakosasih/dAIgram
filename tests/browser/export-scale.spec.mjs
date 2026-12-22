@@ -19,3 +19,25 @@ test('a browser PNG export honours the scale', async ({ page, request }) => {
   expect(two.width).toBe(one.width * 2);
   expect(two.height).toBe(one.height * 2);
 });
+
+test('every frame can be downloaded as one zip', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [
+    { id: 'f1', type: 'frame', name: 'First', x: 0, y: 0, width: 300, height: 200 },
+    { id: 'f2', type: 'frame', name: 'Second one', x: 400, y: 0, width: 300, height: 200 },
+    { id: 'r1', type: 'rectangle', x: 40, y: 40, width: 80, height: 60, frameId: 'f1' }
+  ] } });
+  await page.goto('/');
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'File' }).click();
+  await page.getByRole('menuitem', { name: /Export/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await dialog.getByRole('radio', { name: /Every frame/ }).check();
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
+  expect(download.suggestedFilename()).toBe('main-frames.zip');
+  const { readFileSync } = await import('node:fs');
+  const { unzipSync } = await import('fflate');
+  const files = unzipSync(readFileSync(await download.path()));
+  expect(Object.keys(files)).toEqual(['01-first.excalidraw.png', '02-second-one.excalidraw.png']);
+  expect([...files['01-first.excalidraw.png'].slice(1, 4)]).toEqual([80, 78, 71]);
+});
