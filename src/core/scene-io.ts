@@ -10,7 +10,7 @@ import {
 } from './canvas-client.js';
 import { sanitizeFilePath, IMPORT_FILE_EXTENSIONS } from './normalize.js';
 import { decodeSceneInput } from './scene-input.js';
-import { expandElementsForExport } from './expand-elements.js';
+import { anchorElbowArrows, expandElementsForExport } from './expand-elements.js';
 
 export interface ExportedScene {
   scene: Record<string, any>;
@@ -89,7 +89,8 @@ export async function importScene(options: {
   }
 
   // Batch create the imported elements
-  const elementsToCreate = importElements.map(el => ({
+  // A file written by 0.7 has right-angled arrows with no fixed point.
+  const elementsToCreate = anchorElbowArrows(importElements).map(el => ({
     ...el,
     id: el.id || generateId(),
     createdAt: new Date().toISOString(),

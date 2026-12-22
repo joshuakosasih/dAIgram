@@ -246,6 +246,21 @@ try {
     assert.equal((await scene()).filter(e => e.id.startsWith('g-') || e.frameId === frame.id).length, 0, 'deleting those ids takes the diagram back whole');
   });
 
+  await check('a sequence diagram whose messages pass other lifelines has nothing to fix', async () => {
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+    await tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], edges: [{ from: 'a', to: 'c', label: 'over b' }, { from: 'c', to: 'a' }] });
+    const report = await tool('check_layout', {});
+    assert.deepEqual(report.issues.filter(i => i.kind === 'arrow-crosses-shape'), []);
+  });
+
+  await check('a right-angled arrow with points written as objects, and no fixed point, is imported', async () => {
+    const rect = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60 });
+    const arrow = { id: 'obj', type: 'arrow', x: 100, y: 30, elbowed: true, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], startBinding: { elementId: 'l', focus: 0, gap: 4 }, endBinding: { elementId: 'r', focus: 0, gap: 4 } };
+    await tool('import_scene', { data: JSON.stringify({ elements: [rect('l', 0), rect('r', 200), arrow] }), mode: 'replace' }).catch(e => { if (!(e instanceof SyntaxError)) throw e; }); // it answers in words
+    const stored = (await scene()).find(e => e.id === 'obj');
+    assert.deepEqual(stored.startBinding.fixedPoint, [1, 0.5001]);
+  });
+
   await check('the CLI draws a diagram from a file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'diagram-'));
     const file = join(dir, 'd.json');

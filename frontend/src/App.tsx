@@ -26,6 +26,7 @@ import { AiDrawer } from './components/AiDrawer'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
 import { evidenceOf, evidenceUrl, openSource } from './utils/evidence'
+import { withShapeLabelsPlaced } from './utils/shapeLabels'
 import { evidenceAt } from './utils/evidenceHit'
 import { EvidenceBadges } from './components/EvidenceBadges'
 import { createPortal } from 'react-dom'
@@ -1746,7 +1747,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               // A subtext goes where its shape goes, and with it.
               const subtexted = withSubtextsFollowing(plain ?? changedElements) ?? plain
               // A text background is fitted to its text.
-              const followed = withTextBackgroundsFollowing(subtexted ?? changedElements) ?? subtexted
+              const backed = withTextBackgroundsFollowing(subtexted ?? changedElements) ?? subtexted
+              const followed = withShapeLabelsPlaced(backed ?? changedElements, appState.editingTextElement?.id) ?? backed
               if (followed) excalidrawAPIRef.current?.updateScene({ elements: followed, captureUpdate: CaptureUpdateAction.NEVER })
               if (deferredSceneMessagesRef.current.length > 0) void flushDeferredSceneMessages()
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on

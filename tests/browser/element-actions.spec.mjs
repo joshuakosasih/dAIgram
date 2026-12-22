@@ -39,6 +39,7 @@ test('a selected element offers a link to it and a link from it, and Ctrl+click 
   await expect(page.getByRole('button', { name: '← Back' })).toBeVisible();
 
   await page.getByRole('button', { name: '← Back' }).click();
+  await page.waitForTimeout(900); // the glide back settles before the click that follows
   await page.mouse.click(180, 252);
   await actions.getByRole('button', { name: 'Change link' }).click();
   await actions.getByRole('button', { name: 'Remove' }).click();

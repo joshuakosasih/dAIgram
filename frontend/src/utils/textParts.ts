@@ -1,6 +1,7 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
+import { shapeShift } from './shapeLabels'
 import { touch } from './touch'
-import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
+import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
 // A subtext is a text that follows its shape; a text background is a canvas-coloured box the text is the label of.
 
@@ -45,25 +46,46 @@ const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): Excalidraw
   return { ...sub, customData: { ...(sub.customData ?? {}), subtextOf: shape.id, at: [cx, cy], off: [sx - cx, sy - cy] } }
 }
 
+// A drawn piece of a shape (src/core/shapes.ts) keeps its place in a box that grew about its middle: outlines stretch, and so
+// does the end of a queue; a lid or a head keeps its size. The sums are in the box's own frame, as the shape may be turned.
+function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement {
+  const k = to.height / from.height
+  const line = piece.type === 'line' ? (piece as ExcalidrawLinearElement) : undefined
+  // A line's x and y are its first point, not its corner.
+  const [minX, minY] = line ? [0, 1].map((axis) => Math.min(...line.points.map((p) => p[axis]!))) : [0, 0]
+  const height = line || piece.height >= from.height - 1 ? piece.height * k : piece.height
+  const [bx, by] = [to.x + to.width / 2, to.y + to.height / 2]
+  const [ox, oy] = [piece.x + minX! + piece.width / 2 - bx, piece.y + minY! + piece.height / 2 - by]
+  const [sin, cos] = [Math.sin(from.angle), Math.cos(from.angle)]
+  const [dx, dy] = [ox * cos + oy * sin, oy * cos - ox * sin]
+  const down = (dy - piece.height / 2) * k + height / 2
+  const x = bx + dx * cos - down * sin - piece.width / 2 - minX!
+  const y = by + dx * sin + down * cos - height / 2 - minY! * (line ? k : 1)
+  const points = line && { points: line.points.map(([px, py]) => [px, py * k]) }
+  return touch(piece, { x, y, height, ...points } as unknown as Partial<ExcalidrawElement>)
+}
+
 /** The scene with a subtext under the label of the shape: the shape grows if it has no room for it. */
 export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added: string } {
   const label = elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && e.containerId === shape.id)
   const sub = subtextElement(undefined, text, shape)
-  const cx = shape.x + shape.width / 2
-  // The label stays where it is, in the middle; the subtext goes under it.
-  const labelBottom = label ? shape.y + shape.height / 2 + label.height / 2 : shape.y + shape.height / 2 - sub.height / 2 - GAP
+  const shift = shapeShift(shape)
+  const cx = shape.x + shape.width / 2 + shift.x
+  // The label stays where it is, in the middle (below a database's lid); the subtext goes under it.
+  const middleY = shape.y + shape.height / 2 + shift.y
+  const labelBottom = label ? middleY + label.height / 2 : middleY - sub.height / 2 - GAP
   const top = labelBottom + GAP
   const room = shape.y + shape.height - SHAPE_PAD - (top + sub.height)
   const grow = room < 0 ? -room * 2 : 0
   const height = shape.height + grow
-  const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 - label.height / 2 : 0]
-  const grown = withClaim(touch(shape, { y: shapeY, height }), sub.id)
+  const grown = withClaim(touch(shape, { y: shape.y - grow / 2, height }), sub.id)
   const scene = elements.map((e) => {
     if (e.id === shape.id) return grown
-    if (label && e.id === label.id) return touch(e, { y: labelY })
+    if (grow && e.groupIds.includes(`${shape.id}:shape`) && e.id !== label?.id) return stretched(e, shape, grown)
+    if (label && e.id === label.id) return touch(e, { y: middleY - label.height / 2 })
     return e
   })
-  const placed = stamp(touch(sub, { x: cx - sub.width / 2, y: (label ? labelY + label.height : labelBottom) + GAP }), grown)
+  const placed = stamp(touch(sub, { x: cx - sub.width / 2, y: top }), grown)
   // Right after its shape, so it is drawn on top of it.
   const at = scene.findIndex((e) => e.id === shape.id)
   return { scene: [...scene.slice(0, at + 1), placed, ...scene.slice(at + 1)], added: sub.id }

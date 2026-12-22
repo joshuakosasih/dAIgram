@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { zipSync } from 'fflate'
 import { download } from '../utils/fileActions'
 import type { NavLink } from '../utils/navLinks'
 
@@ -15,7 +16,7 @@ interface Props {
   onClose: () => void
 }
 
-type Scope = 'canvas' | 'frame' | 'selection'
+type Scope = 'canvas' | 'frame' | 'selection' | 'frames'
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -51,13 +52,24 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
     ...(embedded ? { embedScene: true } : {}),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
   })
-  const filename = `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
+  const filename = scope === 'frames' ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
+
+  // One picture for each frame, numbered in the order the frames are listed in.
+  const zipFrames = async (): Promise<Blob> => {
+    const files: Record<string, Uint8Array> = {}
+    for (const [i, f] of frames.entries()) {
+      const picture = await render(base, { ...request(), frameId: f.id })
+      files[`${String(i + 1).padStart(2, '0')}-${slug(f.name) || 'frame'}${embedded ? '.excalidraw' : ''}.${format}`] = new Uint8Array(await picture.arrayBuffer())
+    }
+    // Stored, not deflated: PNG is compressed already.
+    return new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' })
+  }
 
   const run = async (action: 'download' | 'copy'): Promise<void> => {
     setBusy(true)
     setMessage(null)
     try {
-      const blob = await render(base, request())
+      const blob = scope === 'frames' ? await zipFrames() : await render(base, request())
       if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
         setMessage({ text: 'Copied to the clipboard.', failed: false })
@@ -99,6 +111,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
                   {frames.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </label>
+              <label><input type="radio" name="scope" checked={scope === 'frames'} disabled={frames.length === 0} onChange={() => setScope('frames')} /> Every frame, as a zip ({frames.length})</label>
               <label><input type="radio" name="scope" checked={scope === 'selection'} disabled={selectedIds.length === 0} onChange={() => setScope('selection')} /> What is selected ({selectedIds.length})</label>
             </fieldset>
             <fieldset>
@@ -110,7 +123,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
             </fieldset>
             <div className="dialog-actions">
               <button className="btn-primary" disabled={busy} onClick={() => void run('download')}>Download</button>
-              <button className="btn-secondary" disabled={busy || format !== 'png'} onClick={() => void run('copy')}>Copy</button>
+              <button className="btn-secondary" disabled={busy || format !== 'png' || scope === 'frames'} onClick={() => void run('copy')}>Copy</button>
               {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status">{message.text}</span>}
             </div>
           </div>

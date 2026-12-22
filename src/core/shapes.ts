@@ -66,6 +66,10 @@ const CLOUD_OUTLINE: Point[] = (() => {
   return points.map(([px, py]): Point => [(px - x0) / (x1 - x0), (py - y0) / (y1 - y0)]);
 })();
 
+/** How far a database's lid reaches down, or a queue's end across. frontend/src/utils/shapeLabels.ts: keep in step. */
+export const lidSize = (kind: 'database' | 'queue', width: number, height: number): number =>
+  kind === 'database' ? Math.min(LID, height / 3) : Math.min(LID + 2, width / 3);
+
 export function shapeElements(s: ShapeSpec): ShapeElement[] {
   const { x, y, width: w, height: h } = s;
   const paint = { strokeColor: s.stroke, backgroundColor: s.fill, fillStyle: 'solid', roughness: 0 };
@@ -86,12 +90,12 @@ export function shapeElements(s: ShapeSpec): ShapeElement[] {
     ({ fontSize: s.fontSize, ...lane, ...intent({ id: s.nodeId, kind: s.kind }), id: s.id, type: 'rectangle', x, y, width: w, height: h, label: { text: s.label, strokeColor: s.stroke, verticalAlign }, strokeColor: 'transparent', backgroundColor: 'transparent' });
 
   if (s.kind === 'database') {
-    const e = Math.min(LID, h / 3);
+    const e = lidSize('database', w, h);
     const body: Point[] = [[0, e / 2], [0, h - e / 2], ...arc(w / 2, h - e / 2, w / 2, e / 2, Math.PI, 0), [w, e / 2]];
     return [line(`${s.id}:body`, body), ellipse(`${s.id}:lid`, 0, 0, w, e), box()];
   }
   if (s.kind === 'queue') {
-    const e = Math.min(LID + 2, w / 3);
+    const e = lidSize('queue', w, h);
     const body: Point[] = [[e / 2, 0], [w - e / 2, 0], ...arc(w - e / 2, h / 2, e / 2, h / 2, -Math.PI / 2, Math.PI / 2), [e / 2, h]];
     return [line(`${s.id}:body`, body), ellipse(`${s.id}:end`, 0, 0, e, h), box()];
   }

@@ -1,4 +1,5 @@
 import { ServerElement, normalizeFontFamily } from '../types.js';
+import { lidSize } from './shapes.js';
 
 // Expand the server's agent-friendly element format into real Excalidraw
 // elements: strip server metadata, add Excalidraw defaults, generate bound
@@ -66,6 +67,40 @@ export function fnv1a(str: string): number {
   }
   return h >>> 0;
 }
+
+/**
+ * A right-angled arrow is held to a shape by a fixed point on it, given as a share of its width and height: without one the
+ * editor lets the arrow go when the shape next moves. Works it out, where it is missing, from where the arrow ends now.
+ */
+export function anchorElbowArrows<T extends { id?: string; type: string }>(elements: readonly T[]): T[] {
+  const byId = new Map(elements.map((e) => [e.id, e as any]));
+  return elements.map((element) => {
+    const arrow = element as any;
+    if (arrow.type !== 'arrow' || !arrow.elbowed || !Array.isArray(arrow.points) || arrow.points.length < 2) return element;
+    const anchored = (binding: any, at: [number, number] | { x: number; y: number }) => {
+      const point = Array.isArray(at) ? at : [at.x, at.y];
+      const shape = binding && !binding.fixedPoint ? byId.get(binding.elementId) : undefined;
+      if (!shape?.width || !shape.height) return binding;
+      const [cx, cy] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
+      const [dx, dy] = [arrow.x + point[0] - cx, arrow.y + point[1] - cy];
+      const [sin, cos] = [Math.sin(-(shape.angle ?? 0)), Math.cos(-(shape.angle ?? 0))];
+      // Excalidraw moves a ratio of exactly a half off the middle, to know which side the arrow leaves by.
+      const ratio = (share: number) => (Math.abs(share - 0.5) < 0.0001 ? 0.5001 : share);
+      return { ...binding, fixedPoint: [ratio((dx * cos - dy * sin) / shape.width + 0.5), ratio((dx * sin + dy * cos) / shape.height + 0.5)] };
+    };
+    return { ...arrow, startBinding: anchored(arrow.startBinding, arrow.points[0]), endBinding: anchored(arrow.endBinding, arrow.points.at(-1)) } as T;
+  });
+}
+
+// A cylinder's lid takes the top of a database and the left of a queue: their centred labels go in the middle of what is
+// left, as in frontend/src/utils/shapeLabels.ts.
+const labelShift = (box: Record<string, any>, label: { textAlign?: string; verticalAlign?: string } | undefined): { x: number; y: number } => {
+  const kind = box.customData?.intent?.kind;
+  const along = kind === 'queue' && (label?.textAlign ?? 'center') === 'center' ? lidSize('queue', box.width ?? 0, box.height ?? 0) / 2 : 0;
+  const down = kind === 'database' && (label?.verticalAlign ?? 'middle') === 'middle' ? lidSize('database', box.width ?? 0, box.height ?? 0) / 2 : 0;
+  const [sin, cos] = [Math.sin(box.angle ?? 0), Math.cos(box.angle ?? 0)];
+  return { x: along * cos - down * sin, y: along * sin + down * cos };
+};
 
 export function expandElementsForExport(
   sourceElements: ServerElement[],
@@ -208,6 +243,7 @@ export function expandElementsForExport(
 
       // Compute text position: centered in shape, or at arrow midpoint
       let textX: number, textY: number, textW: number, textH: number;
+      let textAngle = 0;
       const isArrow = el.type === 'arrow' || el.type === 'line';
 
       if (isArrow) {
@@ -229,6 +265,10 @@ export function expandElementsForExport(
         textY = base.y + (label?.verticalAlign === 'bottom' ? containerH / 2 : containerH / 4);
         textW = containerW - 20;
         textH = containerH / 2;
+        const shift = labelShift(base, label);
+        textAngle = base.angle ?? 0;
+        textX += shift.x;
+        textY += shift.y;
       }
 
       boundTextElements.push({
@@ -238,7 +278,7 @@ export function expandElementsForExport(
         y: textY,
         width: textW,
         height: textH,
-        angle: 0,
+        angle: textAngle,
         strokeColor: label?.strokeColor ?? (isArrow ? '#1e1e1e' : base.strokeColor),
         backgroundColor: 'transparent',
         fillStyle: 'solid',
@@ -307,10 +347,12 @@ export function expandElementsForExport(
   // Append all bound text elements after their parents
   cleanedExportElements.push(...boundTextElements);
 
+  const anchored = anchorElbowArrows(cleanedExportElements as Array<{ id?: string; type: string }>) as Record<string, any>[];
+
   // Keys follow the final array order, so the file's z-order matches what the
   // canvas drew. Incoming keys are replaced: a mix of kept and new keys could
   // fall out of order.
-  cleanedExportElements.forEach((el, i) => { el.index = orderKey(i); });
+  anchored.forEach((el, i) => { el.index = orderKey(i); });
 
-  return deterministic ? canonicalizeKeys(cleanedExportElements) : cleanedExportElements;
+  return deterministic ? canonicalizeKeys(anchored) : anchored;
 }
