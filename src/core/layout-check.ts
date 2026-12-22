@@ -169,6 +169,8 @@ export function fittedSize(shape: ServerElement, bound?: ServerElement): { width
 }
 
 /** Looks for what makes a diagram hard to read, without drawing it: a pure function of the elements. */
+const partOf = (e: ServerElement | undefined): string => String((e?.customData?.intent as { part?: unknown } | undefined)?.part ?? '');
+
 export function checkLayout(all: readonly ServerElement[]): LayoutReport {
   const elements = all.filter(e => !e.isDeleted);
   const byId = new Map(elements.map(e => [e.id, e]));
@@ -217,11 +219,14 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const path = paths.get(arrow.id)!;
     const [start, end] = arrowEnds(arrow);
     const joined = new Set([start, end].filter((id): id is string => !!id));
+    const message = [...joined].every(id => ['lifeline', 'port'].includes(partOf(byId.get(id)))) && joined.size > 0;
     const backdrops = [...joined].map(id => byId.get(id)).filter((e): e is ServerElement => !!e).map(boxOf);
     // The title of a zone behind the arrow's ends is annotation, not something the arrow must avoid.
     const zones = shapes.filter(z => !joined.has(z.id) && backdrops.some(b => contains(boxOf(z), b))).map(boxOf);
     for (const s of [...shapes, ...texts.filter(t => !t.containerId && t.width && t.height && !zones.some(z => contains(z, boxOf(t))))]) {
       if (joined.has(s.id) || s.type === 'image') continue;
+      // A message between two participants is meant to cross the lifelines between them.
+      if (message && ['lifeline', 'port'].includes(partOf(s))) continue;
       const box = boxOf(s);
       if (backdrops.some(b => contains(box, b))) continue;
       if (contains(box, { x: path[0]![0], y: path[0]![1], w: 0, h: 0 })) continue;

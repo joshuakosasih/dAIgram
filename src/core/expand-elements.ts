@@ -67,6 +67,29 @@ export function fnv1a(str: string): number {
   return h >>> 0;
 }
 
+/**
+ * A right-angled arrow is held to a shape by a fixed point on it, given as a share of its width and height: without one the
+ * editor lets the arrow go when the shape next moves. Works it out, where it is missing, from where the arrow ends now.
+ */
+export function anchorElbowArrows<T extends { id?: string; type: string }>(elements: readonly T[]): T[] {
+  const byId = new Map(elements.map((e) => [e.id, e as any]));
+  return elements.map((element) => {
+    const arrow = element as any;
+    if (arrow.type !== 'arrow' || !arrow.elbowed || !Array.isArray(arrow.points) || arrow.points.length < 2) return element;
+    const anchored = (binding: any, point: [number, number]) => {
+      const shape = binding && !binding.fixedPoint ? byId.get(binding.elementId) : undefined;
+      if (!shape?.width || !shape.height) return binding;
+      const [cx, cy] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
+      const [dx, dy] = [arrow.x + point[0] - cx, arrow.y + point[1] - cy];
+      const [sin, cos] = [Math.sin(-(shape.angle ?? 0)), Math.cos(-(shape.angle ?? 0))];
+      // Excalidraw moves a ratio of exactly a half off the middle, to know which side the arrow leaves by.
+      const ratio = (share: number) => (Math.abs(share - 0.5) < 0.0001 ? 0.5001 : share);
+      return { ...binding, fixedPoint: [ratio((dx * cos - dy * sin) / shape.width + 0.5), ratio((dx * sin + dy * cos) / shape.height + 0.5)] };
+    };
+    return { ...arrow, startBinding: anchored(arrow.startBinding, arrow.points[0]), endBinding: anchored(arrow.endBinding, arrow.points.at(-1)) } as T;
+  });
+}
+
 export function expandElementsForExport(
   sourceElements: ServerElement[],
   options: ExpandOptions = {}
@@ -307,10 +330,12 @@ export function expandElementsForExport(
   // Append all bound text elements after their parents
   cleanedExportElements.push(...boundTextElements);
 
+  const anchored = anchorElbowArrows(cleanedExportElements as Array<{ id?: string; type: string }>) as Record<string, any>[];
+
   // Keys follow the final array order, so the file's z-order matches what the
   // canvas drew. Incoming keys are replaced: a mix of kept and new keys could
   // fall out of order.
-  cleanedExportElements.forEach((el, i) => { el.index = orderKey(i); });
+  anchored.forEach((el, i) => { el.index = orderKey(i); });
 
-  return deterministic ? canonicalizeKeys(cleanedExportElements) : cleanedExportElements;
+  return deterministic ? canonicalizeKeys(anchored) : anchored;
 }
