@@ -8,7 +8,7 @@
 #   Node.js (apk)        ~72 MB   Node from the alpine repo; npm/yarn/
 #                                  corepack are NOT included — npm is only
 #                                  used at build time, in the stages below
-#   dist/                ~14 MB   server, headless exporter bundle, web UI
+#   dist/                ~28 MB   server, headless exporter bundle, web UI and its fonts
 #   node_modules         ~60 MB   production dependencies only
 #   fonts + assets       ~ 1 MB
 #

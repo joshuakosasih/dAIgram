@@ -565,11 +565,9 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
 
     // Replaced whole, except what the diagram is read by: `intent` and `evidence` change only when named, and null removes one.
     if (updates.customData) {
-      const next: Record<string, unknown> = { ...(updates.customData as Record<string, unknown>) };
-      for (const key of ['intent', 'evidence']) {
-        if (!(key in next)) next[key] = existingElement.customData?.[key];
-        if (next[key] == null) delete next[key];
-      }
+      const { intent, evidence } = existingElement.customData ?? {};
+      const next: Record<string, unknown> = { intent, evidence, ...(updates.customData as Record<string, unknown>) };
+      for (const key of ['intent', 'evidence']) if (next[key] == null) delete next[key];
       updatedElement.customData = next;
     }
 

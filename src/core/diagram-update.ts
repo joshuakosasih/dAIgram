@@ -22,31 +22,37 @@ const SIDEWAYS = 8;
 const clear = (box: Box, obstacles: readonly Box[]): boolean =>
   obstacles.every(o => box.x + box.width + CLEARANCE <= o.x || o.x + o.width + CLEARANCE <= box.x || box.y + box.height + CLEARANCE <= o.y || o.y + o.height + CLEARANCE <= box.y);
 
+/** Whether a zone holds a shape: its centre is in it. */
+export const centreIn = (shape: Box, zone: Box): boolean => {
+  const [x, y] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
+  return x >= zone.x && x <= zone.x + zone.width && y >= zone.y && y <= zone.y + zone.height;
+};
+
 export const inside = (box: Box, within: Box): boolean =>
   box.x >= within.x && box.y >= within.y && box.x + box.width <= within.x + within.width && box.y + box.height <= within.y + within.height;
 
 // The first free spot inside a zone, row by row from its top left corner under the title.
-const insideZone = (size: { width: number; height: number }, obstacles: readonly Box[], within: Box, accept: (box: Box) => boolean): { x: number; y: number } | undefined => {
+const insideZone = (size: { width: number; height: number }, within: Box, free: (box: Box) => boolean): { x: number; y: number } | undefined => {
   const [stepX, stepY] = [size.width + GAP / 2, size.height + GAP / 2];
   for (let y = within.y + ZONE_TITLE; y + size.height <= within.y + within.height; y += stepY) {
     for (let x = within.x + GROUP_PAD; x + size.width <= within.x + within.width; x += stepX) {
-      if (clear({ x, y, ...size }, obstacles) && accept({ x, y, ...size })) return { x, y };
+      if (free({ x, y, ...size })) return { x, y };
     }
   }
   return undefined;
 };
 
 // A free spot just outside a zone, under it and then to its right: stretching the zone to there passes over the least.
-const besideZone = (size: { width: number; height: number }, obstacles: readonly Box[], within: Box, accept: (box: Box) => boolean): { x: number; y: number } | undefined => {
+const besideZone = (size: { width: number; height: number }, within: Box, free: (box: Box) => boolean): { x: number; y: number } | undefined => {
   const [stepX, stepY] = [size.width + GAP / 2, size.height + GAP / 2];
   for (let row = 0; row < SIDEWAYS; row++) {
     const under = within.y + within.height + CLEARANCE + row * stepY;
     for (let x = within.x + GROUP_PAD; x < within.x + within.width; x += stepX) {
-      if (clear({ x, y: under, ...size }, obstacles) && accept({ x, y: under, ...size })) return { x, y: under };
+      if (free({ x, y: under, ...size })) return { x, y: under };
     }
     const right = within.x + within.width + CLEARANCE + row * stepX;
     for (let y = within.y + ZONE_TITLE; y < within.y + within.height; y += stepY) {
-      if (clear({ x: right, y, ...size }, obstacles) && accept({ x: right, y, ...size })) return { x: right, y };
+      if (free({ x: right, y, ...size })) return { x: right, y };
     }
   }
   return undefined;
@@ -62,9 +68,10 @@ export function placeNode(
   options: { anchors: readonly Anchor[]; direction: 'down' | 'right'; obstacles: readonly Box[]; within?: Box; frame?: Box; accept?: (box: Box) => boolean }
 ): { x: number; y: number } {
   const { anchors, direction, obstacles, within, frame, accept = () => true } = options;
+  const free = (box: Box): boolean => clear(box, obstacles) && accept(box);
   // The source of an arrow into the new node leads: the node goes after it.
   const lead = anchors.find(a => a.after) ?? anchors[0];
-  if (!lead) return (within && (insideZone(size, obstacles, within, accept) || besideZone(size, obstacles, within, accept))) || rightOfAll(size, obstacles);
+  if (!lead) return (within && (insideZone(size, within, free) || besideZone(size, within, free))) || rightOfAll(size, obstacles);
 
   const down = direction === 'down';
   const [alongSize, acrossSize] = down ? [size.height, size.width] : [size.width, size.height];
@@ -91,12 +98,12 @@ export function placeNode(
       for (let row = 0; row < TRIES; row++) {
         for (const side of sidesInOrder) {
           const box = candidate(row, side, direction);
-          if (clear(box, obstacles) && (!limit || inside(box, limit)) && accept(box)) return { x: box.x, y: box.y };
+          if (free(box) && (!limit || inside(box, limit))) return { x: box.x, y: box.y };
         }
       }
     }
   }
-  return (within && besideZone(size, obstacles, within, accept)) || rightOfAll(size, obstacles);
+  return (within && besideZone(size, within, free)) || rightOfAll(size, obstacles);
 }
 
 export const SEQUENCE_UNSUPPORTED = 'update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools';

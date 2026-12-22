@@ -3,6 +3,7 @@ import { CARDINALITIES } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
+import { centreIn } from './diagram-update.js';
 import { linkedElement, norm } from './links.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
 
@@ -100,8 +101,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const partElements = elements.filter(e => intentOf(e).part);
   const holds = (holder: ServerElement, inner: ServerElement): boolean => {
     const { x0, y0, x1, y1 } = box(holder);
-    const [cx, cy] = [inner.x + (inner.width ?? 0) / 2, inner.y + (inner.height ?? 0) / 2];
-    return (holder.frameId ?? null) === (inner.frameId ?? null) && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+    return (holder.frameId ?? null) === (inner.frameId ?? null) && centreIn({ x: inner.x, y: inner.y, width: inner.width ?? 0, height: inner.height ?? 0 }, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
   };
   // Whole of `inner` lies within `holder`: for a line, whose middle can lie inside a shape that it only crosses.
   const encloses = (holder: ServerElement, inner: ServerElement): boolean => {

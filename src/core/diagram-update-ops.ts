@@ -13,7 +13,7 @@ import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
+import { centreIn, findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds, pathOf } from './layout-check.js';
@@ -233,11 +233,7 @@ export async function updateDiagram(args: unknown) {
     hold(zoneId, box);
     return grown;
   };
-  // A group holds the shapes whose centre is in it (as extract_diagram reads it), so stretching must bring in no new centre.
-  const centreIn = (shape: Box, zone: Box): boolean => {
-    const [x, y] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
-    return x >= zone.x && x <= zone.x + zone.width && y >= zone.y && y <= zone.y + zone.height;
-  };
+  // Stretching must bring in no shape the group does not already hold.
   const shapesOn = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'image'].includes(e.type) && !e.customData?.intent?.group);
   const takesNothingIn = (zoneId: string, box: Box): boolean => [...stretched(zoneId, box)].every(([id, next]) => {
     const frame = byElement.get(id)!.frameId ?? null;
