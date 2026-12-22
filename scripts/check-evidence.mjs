@@ -107,7 +107,7 @@ try {
     assert.deepEqual(node('Cache').customData.evidence, cited);
     assert.deepEqual(node('API').customData.evidence, cited);
     assert.equal(node('API').customData.intent.id, 'api', 'the rest of customData stays');
-    assert.equal(all.filter(e => e.type === 'arrow' && e.customData?.evidence?.grade === 'inferred').length >= 2, true);
+    assert.ok(all.filter(e => e.type === 'arrow' && e.customData?.evidence?.grade === 'inferred').length >= 2);
     assert.ok((await tool('check_layout', {})).unverified >= 2);
   });
 

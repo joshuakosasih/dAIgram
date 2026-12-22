@@ -56,7 +56,7 @@ const CUSTOM_DATA = {
 
 const EVIDENCE = {
   type: 'object',
-  description: 'Where this came from and how sure that is. grade parsed: a parser or extractor found it. cited: you point at a file and lines and quote them (file, lines [first, last], quote), and `daigram evidence check` verifies the quote. inferred: nothing to check. Put it only on what a file shows; leave it off what you only assume.',
+  description: 'Where this came from and how sure that is. grade parsed: a parser or extractor found it. cited: you point at a file and lines and quote them (file, lines [first, last], quote), and `daigram evidence check` verifies the quote. inferred: you believe it but no line shows it. Use inferred for what you believe but no line shows; leave evidence off what is not a claim about the code.',
   properties: {
     grade: { type: 'string', enum: ['parsed', 'cited', 'inferred'] },
     file: { type: 'string', description: 'Path inside the repository' },
@@ -206,7 +206,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'check_layout',
-    description: 'Look for what makes the diagram hard to read, without drawing it: labels that do not fit their shape, shapes or text on top of each other, arrows passing through shapes, another arrow running through the label of an arrow, boxes far larger than their text, shapes too close, elements clipped by their frame, arrows joined to nothing. `unverified` counts the elements whose evidence is only inferred; it is not a layout problem. Each issue names the elements and what to do. Run it after drawing and fix what it reports. Sizes of text the browser has not measured are estimates.',
+    description: 'Look for what makes the diagram hard to read, without drawing it: labels that do not fit their shape, shapes or text on top of each other, arrows passing through shapes, another arrow running through the label of an arrow, boxes far larger than their text, shapes too close, elements clipped by their frame, arrows joined to nothing. Each issue names the elements and what to do. Run it after drawing and fix what it reports. Sizes of text the browser has not measured are estimates. `unverified` counts the elements whose evidence is only inferred; it is not a layout problem.',
     inputSchema: {
       type: 'object',
       properties: { frame: { type: 'string', description: 'Check only this frame (name or id); default the whole canvas' } }

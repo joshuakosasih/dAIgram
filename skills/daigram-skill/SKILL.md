@@ -339,7 +339,7 @@ When the diagram describes code you can read, say where each box and arrow comes
 - `inferred`: you believe it but no line shows it. Use it rather than citing something that only looks related.
 - Leave evidence off what is not a claim about the code, such as a title or a note.
 
-Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. `check` reports how many are only inferred (`unverified`): tell the reader. Sequence diagrams do not keep evidence.
+Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader. Sequence diagrams do not keep evidence.
 
 ## Workflow: Read the structure back
 

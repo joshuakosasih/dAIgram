@@ -6,8 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
-import { EvidenceSchema } from './evidence.js';
-import type { Evidence } from './evidence.js';
+import { EvidenceSchema, type Evidence } from './evidence.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { isShapeKind } from './shapes.js';
@@ -306,13 +305,16 @@ export async function updateDiagram(args: unknown) {
       if (evidence) shape.customData = { ...(shape.customData as object), evidence };
       return shapes;
     }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
-    ...newEdges.map(edge => ({
-      type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...edgeHeads(edge),
-      ...(edge.evidence ? { customData: { ...(edgeHeads(edge).customData as object), evidence: edge.evidence } } : {}),
-      ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
-      ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
-      ...(scope && !edge.across ? { frameId: scope.frame.id } : {})
-    }))
+    ...newEdges.map(edge => {
+      const heads = edgeHeads(edge);
+      return {
+        type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...heads,
+        ...(edge.evidence ? { customData: { ...(heads.customData as object), evidence: edge.evidence } } : {}),
+        ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
+        ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
+        ...(scope && !edge.across ? { frameId: scope.frame.id } : {})
+      };
+    })
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
