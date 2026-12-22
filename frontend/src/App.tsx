@@ -25,6 +25,7 @@ import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
+import { evidenceOf } from './utils/evidence'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
@@ -1773,6 +1774,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               inPanel={!!panelSlot}
               subtext={isText ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
+              evidence={evidenceOf(actionable)}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}

@@ -80,12 +80,13 @@ try {
   await check('layout_diagram keeps evidence on the shape of a node and on an arrow, and refuses it on a sequence diagram', async () => {
     await tool('layout_diagram', {
       idPrefix: 'e-',
-      nodes: [{ id: 'web', label: 'Web', evidence: cited }, { id: 'db', kind: 'database', label: 'Postgres', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [1, 4] } }, { id: 'guess', label: 'Cache', evidence: { grade: 'inferred' } }],
+      nodes: [{ id: 'web', label: 'Web', link: 'db', evidence: cited }, { id: 'db', kind: 'database', label: 'Postgres', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [1, 4] } }, { id: 'guess', label: 'Cache', evidence: { grade: 'inferred' } }],
       edges: [{ from: 'web', to: 'db', label: 'orders', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [2, 2] } }, { from: 'web', to: 'guess' }]
     });
     const all = await scene();
     assert.deepEqual(all.find(e => e.id === 'e-web').customData.evidence, cited);
     assert.equal(all.find(e => e.id === 'e-web').customData.intent.id, 'web', 'the intent record is still there');
+    assert.equal(all.find(e => e.id === 'e-web').link, '?element=e-db', 'a node with evidence keeps its link: they are separate fields');
     assert.equal(all.find(e => e.id === 'e-guess').customData.evidence.grade, 'inferred');
     assert.equal(all.filter(e => e.type === 'arrow' && e.customData?.evidence).length, 1);
     await assert.rejects(tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a', evidence: cited }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] }), /sequence/);
