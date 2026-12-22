@@ -23,11 +23,18 @@ export const evidenceReference = (e: EvidenceInfo): string =>
  * escaped and kept relative; null when the template asks for something the evidence does not have.
  */
 export function evidenceUrl(template: string | null, e: EvidenceInfo): string | null {
-  if (!template || !e.file) return null
-  const parts = e.file.split(/[\\/]/)
-  if (parts.some((part) => part === '' || part === '.' || part === '..')) return null
+  if (!template || !e.file || /^[\\/]/.test(e.file)) return null
+  const parts = e.file.split(/[\\/]/).filter((part) => part !== '' && part !== '.')
+  if (!parts.length || parts.includes('..')) return null
+  let file: string
+  try {
+    file = parts.map(encodeURIComponent).join('/')
+  } catch {
+    // Half of a surrogate pair cannot be written in an address, and this runs while the page renders.
+    return null
+  }
   const values: Record<string, string | undefined> = {
-    file: parts.map(encodeURIComponent).join('/'),
+    file,
     start: e.lines && String(e.lines[0]),
     end: e.lines && String(e.lines[1]),
     commit: e.commit && /^[0-9a-f]{7,64}$/.test(e.commit) ? e.commit : undefined

@@ -38,7 +38,7 @@ export const inside = (e: Linkable, point: { x: number; y: number }): boolean =>
   return Math.abs(px) <= rx && Math.abs(py) <= ry
 }
 
-const holds = (outer: Linkable, e: Linkable): boolean =>
+export const holds = (outer: Linkable, e: Linkable): boolean =>
   !outer.angle && e.x >= outer.x && e.y >= outer.y && e.x + e.width <= outer.x + outer.width && e.y + e.height <= outer.y + outer.height
 
 // The link of the topmost shape under a point. A label takes its container's, a grouped part its group's, and a shape wholly inside a

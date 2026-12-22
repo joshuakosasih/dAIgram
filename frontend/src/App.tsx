@@ -1661,15 +1661,20 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                 return
               }
             }
-            // Alt (Option) and a click opens the source of what is under the pointer; with nothing to open it is an ordinary click.
-            if (api && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
+            // Alt (Option) and a click on the canvas opens the source of what is under the pointer. It opens when the button comes
+            // up where it went down, so that Alt+drag still duplicates.
+            const onCanvas = event.target instanceof Element && event.target.matches('canvas.interactive')
+            if (api && onCanvas && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
               const found = evidenceAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
               const url = found ? evidenceUrl(evidenceTemplate, found) : null
+              const { clientX, clientY } = event
               if (url) {
-                event.preventDefault()
-                event.stopPropagation()
-                openSource(url)
-                return
+                const press = new AbortController()
+                window.addEventListener('pointerup', (up) => {
+                  press.abort()
+                  if (Math.hypot(up.clientX - clientX, up.clientY - clientY) < 5) openSource(url)
+                }, { capture: true, signal: press.signal })
+                window.addEventListener('pointercancel', () => press.abort(), { capture: true, signal: press.signal })
               }
             }
             setOpenCommentId(null)
@@ -1744,9 +1749,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
               const anchored = anchoredIdsRef.current
+              const badged = new Set(changedElements.filter((e) => e.customData?.evidence).map((e) => e.id))
               const watched = changedElements
-                .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id) || e.customData?.evidence))
-                .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}`)
+                .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id) || badged.has(e.id) || ('containerId' in e && badged.has(e.containerId ?? ''))))
+                .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}${badged.has(e.id) || ('containerId' in e && e.containerId) ? `:${e.version}:${e.angle}:${JSON.stringify(e.customData?.evidence)}` : ''}`)
                 .join(',')
               const view = trackViewRef.current
                 ? [appState.scrollX, appState.scrollY, appState.zoom.value, appState.width, appState.height].join('|')
@@ -1827,6 +1833,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           <EvidenceBadges
             elements={sceneElements}
             template={evidenceTemplate}
+            selected={viewState?.selectedElementIds ?? {}}
             toScreen={sceneToLayer}
             onSelect={(id) => excalidrawAPI?.updateScene({ appState: { selectedElementIds: { [id]: true } }, captureUpdate: CaptureUpdateAction.NEVER })}
           />
