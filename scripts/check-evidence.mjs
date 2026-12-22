@@ -47,7 +47,8 @@ await check('a cited quote is looked for in the cited lines, whatever the spacin
 
 await check('every element that carries evidence is reported, and a stored one that is not valid is named', () => {
   const { reports, invalid } = checkEvidence([
-    { id: 'pay', type: 'rectangle', x: 0, y: 0, label: { text: 'Pay' }, customData: { evidence: cited } },
+    { id: 'pay', type: 'rectangle', x: 0, y: 0, customData: { evidence: cited } },
+    { id: 'pay-label', type: 'text', x: 0, y: 0, text: 'Pay', containerId: 'pay' },
     { id: 'plain', type: 'rectangle', x: 0, y: 0 },
     { id: 'gone', type: 'rectangle', x: 0, y: 0, isDeleted: true, customData: { evidence: cited } },
     { id: 'broken', type: 'rectangle', x: 0, y: 0, customData: { evidence: { grade: 'cited' } } }

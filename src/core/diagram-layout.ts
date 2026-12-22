@@ -399,6 +399,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   });
 
   const linkOf = new Map<string, string>();
+  const evidenceOf = new Map(drawn.nodes.flatMap(n => (n.evidence ? [[`${prefix}${n.id}`, n.evidence] as const] : [])));
   const named = drawn.nodes.map(n => ({ id: n.id, label: n.label, element: `${prefix}${n.id}` }));
   for (const node of drawn.nodes) {
     if (node.link === undefined) continue;
@@ -424,8 +425,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
     const shape = parts.find(e => e.id === node.id)!;
     if (linkOf.has(node.id)) shape.link = linkOf.get(node.id);
-    const evidence = drawn.nodes.find(n => `${prefix}${n.id}` === node.id)?.evidence;
-    if (evidence) shape.customData = { ...(shape.customData as object), evidence };
+    if (evidenceOf.has(node.id)) shape.customData = { ...(shape.customData as object), evidence: evidenceOf.get(node.id) };
     elements.push(...parts);
     shapes[node.id.slice(prefix.length)] = node.id;
   };
@@ -439,6 +439,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
+  // The arrows are in the order of the edges.
   arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
 
   return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };

@@ -632,8 +632,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
   const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
-  // An arrow, a line, a drawing or a frame has nothing the actions are for, unless it carries evidence to show.
-  const actionable = actionTargetElement && (!['arrow', 'line', 'freedraw', 'frame'].includes(actionTargetElement.type) || (actionTargetElement.type === 'arrow' && evidenceOf(actionTargetElement))) ? actionTargetElement : undefined
+  // An arrow, a line, a drawing or a frame has nothing the actions are for, unless it is an arrow with evidence to show.
+  const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type) || (e.type === 'arrow' && !!evidenceOf(e))
+  const actionable = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
   const panelSlot = usePanelSlot(!!actionable)
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })

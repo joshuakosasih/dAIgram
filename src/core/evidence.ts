@@ -1,9 +1,6 @@
 import { z } from 'zod';
 import type { ServerElement } from '../types.js';
 
-export const GRADES = ['parsed', 'cited', 'inferred'] as const;
-export type Grade = typeof GRADES[number];
-
 const FILE = z.string().min(1).max(300).refine(f => !/^[\\/]/.test(f) && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !/^[A-Za-z]:/.test(f) && !/[\u0000-\u001f]/.test(f), 'a path inside the repository, without .. or control characters');
 
 /**
@@ -11,7 +8,7 @@ const FILE = z.string().min(1).max(300).refine(f => !/^[\\/]/.test(f) && !/(^|[\
  * `cited`: a writer pointed at a place and quoted it; `verifyEvidence` checks the quote. `inferred`: nothing to check.
  */
 export const EvidenceSchema = z.object({
-  grade: z.enum(GRADES),
+  grade: z.enum(['parsed', 'cited', 'inferred']),
   file: FILE.optional(),
   /** 1-based, inclusive. */
   lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]).refine(([a, b]) => a <= b, 'the first line is after the last').optional(),
@@ -34,8 +31,8 @@ export function verifyEvidence(evidence: Evidence, read: (file: string) => strin
   if (evidence.grade === 'inferred' || !evidence.file) return 'unchecked';
   const text = read(evidence.file);
   if (text === undefined) return 'file-missing';
-  const lines = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   if (!evidence.lines) return 'ok';
+  const lines = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   const [first, last] = evidence.lines;
   if (last > lines.length) return 'lines-out-of-range';
   if (evidence.grade === 'parsed' || !evidence.quote) return 'ok';
