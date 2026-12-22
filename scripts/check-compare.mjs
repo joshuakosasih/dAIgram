@@ -87,6 +87,7 @@ try {
     const was = [...ends, arrow('r', 'a', 'b', 'sends the order'), ...zone('Backend', 340), ...copy];
     assert.equal(compareDiagrams(was, was).comparison.same, true);
     assert.equal(compareDiagrams(was, [...ends, arrow('r', 'a', 'b', 'sends the\norder'), ...zone('Backend', 340), ...copy]).comparison.same, true);
+    assert.equal(compareDiagrams(was, [...ends, arrow('r', 'a', 'b', 'Sends the order'), ...zone('Backend', 340), ...copy]).comparison.same, false, 'case is a change');
   });
 
   await check('removing one of two nodes with one name reports only that', () => {

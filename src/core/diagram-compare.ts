@@ -78,8 +78,8 @@ function said(edge: ExtractedEdge): Record<string, string> {
     column: edge.fromColumn || edge.toColumn ? `${edge.fromColumn ?? 'the table'} to ${edge.toColumn ?? 'the table'}` : ''
   };
 }
-/** The editor keeps a label's line wraps in its text, which are not a change. */
-const reads = (a: string, b: string): boolean => norm(a) === norm(b);
+/** The editor keeps a label's line wraps in its text, which are not a change; its letter case and numbering are. */
+const reads = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 const alike = (a: ExtractedEdge, b: ExtractedEdge): boolean => Object.entries(said(a)).every(([what, value]) => reads(said(b)[what]!, value));
 
 /** A group's outline and its title. */
@@ -127,7 +127,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
 
   for (const [old, node] of nodes) {
     const differs: Comparison['changed'] = [];
-    if (norm(old.label) !== norm(node.label)) differs.push({ name: old.label || old.id, what: 'label', before: old.label, after: node.label });
+    if (!reads(old.label, node.label)) differs.push({ name: old.label || old.id, what: 'label', before: old.label, after: node.label });
     if (old.kind !== node.kind) differs.push({ name: node.label || node.id, what: 'kind', before: old.kind, after: node.kind });
     const [was, is] = [old.body ?? [], node.body ?? []];
     const [gone, came] = [was.filter(line => !is.includes(line)), is.filter(line => !was.includes(line))];
@@ -155,7 +155,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   for (const [old, group] of groups) {
     const members = (diagram: ExtractedDiagram, ids: readonly string[]): string => ids.map(id => nameIn(diagram, id)).sort().join(', ');
     const differs: Comparison['changed'] = [];
-    if (norm(old.label) !== norm(group.label)) differs.push({ name: old.label, what: 'label', before: old.label, after: group.label });
+    if (!reads(old.label, group.label)) differs.push({ name: old.label, what: 'label', before: old.label, after: group.label });
     const kept = old.nodes.map(id => now.get(id));
     if (kept.length !== group.nodes.length || kept.some(id => !id || !group.nodes.includes(id))) {
       differs.push({ name: old.label, what: 'members', before: members(before, old.nodes), after: members(after, group.nodes) });

@@ -33,7 +33,7 @@ export function withShapeLabelsPlaced(elements: readonly ExcalidrawElement[], ed
     if (!shift.x && !shift.y && !raised) return e
     // A label aligned to a side stays where the editor put it on that axis.
     const x = text.textAlign === 'center' ? box.x + (box.width - e.width) / 2 + shift.x : e.x
-    const y = raised ? box.y + box.height - LABEL_PADDING - e.height - sub.height - SUBTEXT_GAP
+    const y = raised ? box.y + box.height - LABEL_PADDING - e.height - Number(box.customData?.subtextGrew ?? sub.height + SUBTEXT_GAP)
       : text.verticalAlign === 'middle' ? box.y + (box.height - e.height) / 2 + shift.y : e.y
     if (Math.abs(x - e.x) < 0.5 && Math.abs(y - e.y) < 0.5) return e
     changed = true
