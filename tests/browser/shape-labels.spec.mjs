@@ -76,3 +76,32 @@ test('a label aligned to the top stays there, and a turned database keeps its la
   [now, label] = parts(await synced(page, request), 'd');
   expect(Math.abs(label.y - (box.y + 5))).toBeLessThan(2);
 });
+
+test('a turned queue that grows for a subtext keeps its end on its body', async ({ page, request }) => {
+  await draw(request, [{ id: 'q', label: 'Jobs', kind: 'queue' }]);
+  const pieces = (await elements(request)).filter(e => e.id === 'q' || e.id.startsWith('q:'));
+  const box = pieces.find(e => e.id === 'q');
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const away = 200; // clear of the top and left edges once turned
+  // A quarter turn of the whole shape about its middle.
+  for (const e of pieces) {
+    const xs = (e.points ?? [[0, 0], [e.width, e.height]]).map(p => p[0]);
+    const ys = (e.points ?? [[0, 0], [e.width, e.height]]).map(p => p[1]);
+    const [ex, ey] = [e.x + (Math.min(...xs) + Math.max(...xs)) / 2, e.y + (Math.min(...ys) + Math.max(...ys)) / 2];
+    await request.put(`/api/elements/${e.id}`, { data: { angle: Math.PI / 2, x: e.x + away + (cx - (ey - cy)) - ex, y: e.y + away + (cy + (ex - cx)) - ey } });
+  }
+  await open(page);
+  const middleY = e => e.y + e.height / 2;
+  const before = (await synced(page, request)).find(e => e.id === 'q:end');
+  await page.keyboard.down('Control');
+  await page.mouse.click(away + cx - box.height / 2, away + cy + 52);
+  await page.keyboard.up('Control');
+  const field = page.getByRole('textbox', { name: 'Subtext' });
+  await field.fill('a subtext');
+  await field.press('Enter');
+  await page.waitForTimeout(500);
+  const all = await synced(page, request);
+  const end = all.find(e => e.id === 'q:end');
+  expect(all.find(e => e.id === 'q').height).toBeGreaterThan(box.height);
+  expect(Math.abs(middleY(end) - middleY(before))).toBeLessThan(2);
+});

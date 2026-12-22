@@ -46,16 +46,23 @@ const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): Excalidraw
   return { ...sub, customData: { ...(sub.customData ?? {}), subtextOf: shape.id, at: [cx, cy], off: [sx - cx, sy - cy] } }
 }
 
-// A drawn piece of a shape (src/core/shapes.ts) keeps its place in a box that grew: outlines stretch, and so does the end of a
-// queue; a lid or a head keeps its size.
+// A drawn piece of a shape (src/core/shapes.ts) keeps its place in a box that grew about its middle: outlines stretch, and so
+// does the end of a queue; a lid or a head keeps its size. The sums are in the box's own frame, as the shape may be turned.
 function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: ExcalidrawElement): ExcalidrawElement {
   const k = to.height / from.height
-  const y = to.y + (piece.y - from.y) * k
-  if (piece.type === 'line') {
-    const points = (piece as ExcalidrawLinearElement).points.map(([px, py]) => [px, py * k])
-    return touch(piece, { y, height: piece.height * k, points } as unknown as Partial<ExcalidrawElement>)
-  }
-  return touch(piece, piece.height >= from.height - 1 ? { y, height: piece.height * k } : { y })
+  const line = piece.type === 'line' ? (piece as ExcalidrawLinearElement) : undefined
+  // A line's x and y are its first point, not its corner.
+  const [minX, minY] = line ? [0, 1].map((axis) => Math.min(...line.points.map((p) => p[axis]!))) : [0, 0]
+  const height = line || piece.height >= from.height - 1 ? piece.height * k : piece.height
+  const [bx, by] = [to.x + to.width / 2, to.y + to.height / 2]
+  const [ox, oy] = [piece.x + minX! + piece.width / 2 - bx, piece.y + minY! + piece.height / 2 - by]
+  const [sin, cos] = [Math.sin(from.angle), Math.cos(from.angle)]
+  const [dx, dy] = [ox * cos + oy * sin, oy * cos - ox * sin]
+  const down = (dy - piece.height / 2) * k + height / 2
+  const x = bx + dx * cos - down * sin - piece.width / 2 - minX!
+  const y = by + dx * sin + down * cos - height / 2 - minY! * (line ? k : 1)
+  const points = line && { points: line.points.map(([px, py]) => [px, py * k]) }
+  return touch(piece, { x, y, height, ...points } as unknown as Partial<ExcalidrawElement>)
 }
 
 /** The scene with a subtext under the label of the shape: the shape grows if it has no room for it. */
