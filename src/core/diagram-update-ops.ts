@@ -397,14 +397,33 @@ export async function updateDiagram(args: unknown) {
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
-  // An arrow a browser saved carries only bindings, which moving a row does not follow: an elbow arrow is routed again, and a
-  // straight or curved one is told its ends, so that it stays what it is.
-  const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
+  // An arrow a browser saved carries only bindings, which moving a row does not follow. An elbow arrow is routed again; of a
+  // straight or curved one only the joined ends move, with their shapes, so its bends and a free end stay where they are.
+  const resized = new Map(tables.flatMap(t => t.plan.moved.map(m => [m.id, m.box] as const)));
   const followers = all.filter(e => e.type === 'arrow' && !gone.has(e.id) && arrowEnds(e).some(end => end && resized.has(end)));
   const elbows = followers.filter(e => (e as { elbowed?: boolean }).elbowed).map(e => e.id);
-  for (const arrow of followers.filter(e => !elbows.includes(e.id))) {
-    const [start, end] = arrowEnds(arrow);
-    await updateElementStrict({ id: arrow.id, ...(start ? { start: { id: start } } : {}), ...(end ? { end: { id: end } } : {}) } as never);
+  for (const arrow of followers) {
+    const { start, end, points } = arrow as ServerElement & { start?: unknown; end?: unknown; points?: number[][] };
+    if (elbows.includes(arrow.id) || start || end || !points?.length) continue;
+    const at: Array<[number, number]> = (points as Array<[number, number]>).map(([x, y]) => [arrow.x + x, arrow.y + y]);
+    let moved = false;
+    arrowEnds(arrow).forEach((id, i) => {
+      const box = id ? resized.get(id) : undefined;
+      if (!box) return;
+      const was = boxOf(byElement.get(id!)!);
+      const point = at[i === 0 ? 0 : at.length - 1]!;
+      // Each coordinate goes with the side of the shape it is nearer to.
+      const dx = point[0] > was.x + was.width / 2 ? box.x + box.width - was.x - was.width : box.x - was.x;
+      const dy = point[1] > was.y + was.height / 2 ? box.y + box.height - was.y - was.height : box.y - was.y;
+      if (dx || dy) moved = true;
+      point[0] += dx;
+      point[1] += dy;
+    });
+    if (!moved) continue;
+    const [x, y] = at[0]!;
+    const next: Array<[number, number]> = at.map(p => [p[0] - x, p[1] - y]);
+    const span = (axis: 0 | 1): number => Math.max(...next.map(p => p[axis])) - Math.min(...next.map(p => p[axis]));
+    await updateElementStrict({ id: arrow.id, x, y, points: next, width: span(0), height: span(1) } as never);
   }
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);

@@ -519,6 +519,26 @@ try {
     assert.equal((await scene()).find(e => e.id === straight).elbowed, false);
   });
 
+  await check('a saved curve keeps its bend and a free end stays, whether its row moves or not', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    const row = (await scene()).find(e => e.id === 'orders:row-2');
+    const right = row.x + row.width;
+    const curve = (id, points, bound) => ({ id, type: 'arrow', x: right + 8, y: row.y + 17, points, elbowed: false, roundness: { type: 2 },
+      startBinding: { elementId: 'orders:row-2', focus: 0, gap: 8 }, endBinding: bound ? { elementId: 'users', focus: 0, gap: 8 } : null });
+    const drawn = (await scene()).filter(e => e.type !== 'arrow');
+    drawn.find(e => e.id === 'orders:row-2').boundElements = [{ id: 'bend', type: 'arrow' }, { id: 'free', type: 'arrow' }];
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [...drawn, curve('bend', [[0, 0], [40, -60], [80, 0]], true), curve('free', [[0, 0], [400, 200]], false)] }) });
+    const absolute = async id => { const e = (await scene()).find(x => x.id === id); return e.points.map(p => [Math.round(e.x + p[0]), Math.round(e.y + p[1])]); };
+    const [bend, free] = [await absolute('bend'), await absolute('free')];
+    await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [...er.nodes[1].rows, { name: 'z' }] }] } });
+    assert.deepEqual([await absolute('bend'), await absolute('free')], [bend, free]);
+    await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [{ name: 'n' }, ...er.nodes[1].rows] }] } });
+    const [bend2, free2] = [await absolute('bend'), await absolute('free')];
+    assert.deepEqual([bend2[0][1], bend2[1], bend2[2]], [bend[0][1] + 34, bend[1], bend[2]]);
+    assert.deepEqual([free2[0][1], free2[1]], [free[0][1] + 34, free[1]]);
+  });
+
   await check('a copied table, an empty one on a frame, and the same table twice', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });
