@@ -76,7 +76,8 @@ export function anchorElbowArrows<T extends { id?: string; type: string }>(eleme
   return elements.map((element) => {
     const arrow = element as any;
     if (arrow.type !== 'arrow' || !arrow.elbowed || !Array.isArray(arrow.points) || arrow.points.length < 2) return element;
-    const anchored = (binding: any, point: [number, number]) => {
+    const anchored = (binding: any, at: [number, number] | { x: number; y: number }) => {
+      const point = Array.isArray(at) ? at : [at.x, at.y];
       const shape = binding && !binding.fixedPoint ? byId.get(binding.elementId) : undefined;
       if (!shape?.width || !shape.height) return binding;
       const [cx, cy] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
@@ -90,12 +91,15 @@ export function anchorElbowArrows<T extends { id?: string; type: string }>(eleme
   });
 }
 
-// A cylinder's lid takes the top of a database and the left of a queue: their labels go in the middle of what is left, as in
-// frontend/src/utils/shapeLabels.ts.
-const labelShift = (box: Record<string, any>): { x: number; y: number } => ({
-  x: box.customData?.intent?.kind === 'queue' ? Math.min(28, (box.width ?? 0) / 3) / 2 : 0,
-  y: box.customData?.intent?.kind === 'database' ? Math.min(26, (box.height ?? 0) / 3) / 2 : 0
-});
+// A cylinder's lid takes the top of a database and the left of a queue: their centred labels go in the middle of what is
+// left, as in frontend/src/utils/shapeLabels.ts.
+const labelShift = (box: Record<string, any>, label: { textAlign?: string; verticalAlign?: string } | undefined): { x: number; y: number } => {
+  const kind = box.customData?.intent?.kind;
+  const along = kind === 'queue' && (label?.textAlign ?? 'center') === 'center' ? Math.min(28, (box.width ?? 0) / 3) / 2 : 0;
+  const down = kind === 'database' && (label?.verticalAlign ?? 'middle') === 'middle' ? Math.min(26, (box.height ?? 0) / 3) / 2 : 0;
+  const [sin, cos] = [Math.sin(box.angle ?? 0), Math.cos(box.angle ?? 0)];
+  return { x: along * cos - down * sin, y: along * sin + down * cos };
+};
 
 export function expandElementsForExport(
   sourceElements: ServerElement[],
@@ -238,6 +242,7 @@ export function expandElementsForExport(
 
       // Compute text position: centered in shape, or at arrow midpoint
       let textX: number, textY: number, textW: number, textH: number;
+      let textAngle = 0;
       const isArrow = el.type === 'arrow' || el.type === 'line';
 
       if (isArrow) {
@@ -259,7 +264,8 @@ export function expandElementsForExport(
         textY = base.y + (label?.verticalAlign === 'bottom' ? containerH / 2 : containerH / 4);
         textW = containerW - 20;
         textH = containerH / 2;
-        const shift = labelShift(base);
+        const shift = labelShift(base, label);
+        if (shift.x || shift.y) textAngle = base.angle;
         textX += shift.x;
         textY += shift.y;
       }
@@ -271,7 +277,7 @@ export function expandElementsForExport(
         y: textY,
         width: textW,
         height: textH,
-        angle: 0,
+        angle: textAngle,
         strokeColor: label?.strokeColor ?? (isArrow ? '#1e1e1e' : base.strokeColor),
         backgroundColor: 'transparent',
         fillStyle: 'solid',

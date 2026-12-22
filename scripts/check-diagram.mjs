@@ -253,6 +253,14 @@ try {
     assert.deepEqual(report.issues.filter(i => i.kind === 'arrow-crosses-shape'), []);
   });
 
+  await check('a right-angled arrow with points written as objects, and no fixed point, is imported', async () => {
+    const rect = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60 });
+    const arrow = { id: 'obj', type: 'arrow', x: 100, y: 30, elbowed: true, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], startBinding: { elementId: 'l', focus: 0, gap: 4 }, endBinding: { elementId: 'r', focus: 0, gap: 4 } };
+    await tool('import_scene', { data: JSON.stringify({ elements: [rect('l', 0), rect('r', 200), arrow] }), mode: 'replace' }).catch(e => { if (!(e instanceof SyntaxError)) throw e; }); // it answers in words
+    const stored = (await scene()).find(e => e.id === 'obj');
+    assert.deepEqual(stored.startBinding.fixedPoint, [1, 0.5001]);
+  });
+
   await check('the CLI draws a diagram from a file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'diagram-'));
     const file = join(dir, 'd.json');

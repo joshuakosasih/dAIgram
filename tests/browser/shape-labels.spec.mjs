@@ -29,3 +29,44 @@ test('the label of a database sits below its lid and of a queue beside its end, 
   await sync();
   expect(await offsets(request)).toEqual(before);
 });
+
+const draw = async (request, nodes) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/mcp', { headers: { accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'layout_diagram', arguments: { nodes, edges: [] } } } });
+};
+const open = async page => { await page.goto('/'); await page.waitForTimeout(2000); };
+const synced = async (page, request) => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); return elements(request); };
+const parts = (all, id) => [all.find(e => e.id === id), all.find(e => e.type === 'text' && e.containerId === id)];
+
+test('a subtext of a database goes under its label, not over it', async ({ page, request }) => {
+  await draw(request, [{ id: 'd', label: 'Data', kind: 'database' }]);
+  await open(page);
+  const [box] = parts(await synced(page, request), 'd');
+  // Ctrl picks the box itself out of the shape's group; the box is see-through, so on its outline.
+  await page.keyboard.down('Control');
+  await page.mouse.click(box.x, box.y + box.height / 2 + 52);
+  await page.keyboard.up('Control');
+  const field = page.getByRole('textbox', { name: 'Subtext' });
+  await field.fill('orders db');
+  await field.press('Enter');
+  await page.waitForTimeout(500);
+  const all = await synced(page, request);
+  const [, label] = parts(all, 'd');
+  const sub = all.find(e => e.customData?.subtextOf === 'd');
+  expect(sub.y).toBeGreaterThanOrEqual(label.y + label.height);
+});
+
+test('a label aligned to the top stays there, and a turned database keeps its label off the lid', async ({ page, request }) => {
+  await draw(request, [{ id: 'd', label: 'Data', kind: 'database' }]);
+  const all = await elements(request);
+  const box = all.find(e => e.id === 'd');
+  await request.put('/api/elements/d', { data: { angle: Math.PI } });
+  await open(page);
+  let [now, label] = parts(await synced(page, request), 'd');
+  expect(label.y + label.height / 2, 'upside down, the lid is below').toBeLessThan(now.y + now.height / 2 - 8);
+  await page.evaluate(() => {});
+  await request.put(`/api/elements/${label.id}`, { data: { verticalAlign: 'top', y: box.y + 5 } });
+  await page.waitForTimeout(800);
+  [now, label] = parts(await synced(page, request), 'd');
+  expect(Math.abs(label.y - (box.y + 5))).toBeLessThan(2);
+});

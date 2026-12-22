@@ -2,12 +2,13 @@ import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
 // The editor centres a label in its box, but a cylinder's lid takes the top of a database and the left of a queue, so their
-// labels sit in the middle of what is left. The sizes are those of src/core/shapes.ts, as is labelShift in expand-elements.ts.
-const shiftOf = (box: ExcalidrawElement): { x: number; y: number } | undefined => {
+// centred labels sit in the middle of what is left. The sizes are those of src/core/shapes.ts, as is labelShift in expand-elements.ts.
+export function shapeShift(box: ExcalidrawElement): { x: number; y: number } {
   const kind = (box.customData?.intent as { kind?: string } | undefined)?.kind
-  if (kind === 'database') return { x: 0, y: Math.min(26, box.height / 3) / 2 }
-  if (kind === 'queue') return { x: Math.min(28, box.width / 3) / 2, y: 0 }
-  return undefined
+  const along = kind === 'queue' ? Math.min(28, box.width / 3) / 2 : 0
+  const down = kind === 'database' ? Math.min(26, box.height / 3) / 2 : 0
+  const [sin, cos] = [Math.sin(box.angle), Math.cos(box.angle)]
+  return { x: along * cos - down * sin, y: along * sin + down * cos }
 }
 
 /** The scene with those labels in their places, or null when all are; the label being typed (`editing`) is left alone. */
@@ -16,10 +17,14 @@ export function withShapeLabelsPlaced(elements: readonly ExcalidrawElement[], ed
   let changed = false
   const placed = elements.map((e) => {
     if (e.type !== 'text' || e.isDeleted || e.id === editing) return e
-    const box = (e as ExcalidrawTextElement).containerId ? byId.get((e as ExcalidrawTextElement).containerId!) : undefined
-    const shift = box && shiftOf(box)
-    if (!box || !shift) return e
-    const [x, y] = [box.x + (box.width - e.width) / 2 + shift.x, box.y + (box.height - e.height) / 2 + shift.y]
+    const text = e as ExcalidrawTextElement
+    const box = text.containerId ? byId.get(text.containerId) : undefined
+    if (!box) return e
+    const shift = shapeShift(box)
+    if (!shift.x && !shift.y) return e
+    // A label aligned to a side stays where the editor put it on that axis.
+    const x = text.textAlign === 'center' ? box.x + (box.width - e.width) / 2 + shift.x : e.x
+    const y = text.verticalAlign === 'middle' ? box.y + (box.height - e.height) / 2 + shift.y : e.y
     if (Math.abs(x - e.x) < 0.5 && Math.abs(y - e.y) < 0.5) return e
     changed = true
     return touch(e, { x, y })

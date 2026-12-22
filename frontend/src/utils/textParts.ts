@@ -1,4 +1,5 @@
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
+import { shapeShift } from './shapeLabels'
 import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
@@ -49,14 +50,16 @@ const stamp = (sub: ExcalidrawTextElement, shape: ExcalidrawElement): Excalidraw
 export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added: string } {
   const label = elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && e.containerId === shape.id)
   const sub = subtextElement(undefined, text, shape)
-  const cx = shape.x + shape.width / 2
-  // The label stays where it is, in the middle; the subtext goes under it.
-  const labelBottom = label ? shape.y + shape.height / 2 + label.height / 2 : shape.y + shape.height / 2 - sub.height / 2 - GAP
+  const shift = shapeShift(shape)
+  const cx = shape.x + shape.width / 2 + shift.x
+  // The label stays where it is, in the middle (below a database's lid); the subtext goes under it.
+  const middleY = shape.y + shape.height / 2 + shift.y
+  const labelBottom = label ? middleY + label.height / 2 : middleY - sub.height / 2 - GAP
   const top = labelBottom + GAP
   const room = shape.y + shape.height - SHAPE_PAD - (top + sub.height)
   const grow = room < 0 ? -room * 2 : 0
   const height = shape.height + grow
-  const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 - label.height / 2 : 0]
+  const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 + shift.y - label.height / 2 : 0]
   const grown = withClaim(touch(shape, { y: shapeY, height }), sub.id)
   const scene = elements.map((e) => {
     if (e.id === shape.id) return grown
