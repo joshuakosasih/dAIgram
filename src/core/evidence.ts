@@ -4,7 +4,7 @@ import type { ServerElement } from '../types.js';
 export const GRADES = ['parsed', 'cited', 'inferred'] as const;
 export type Grade = typeof GRADES[number];
 
-const FILE = z.string().min(1).max(300).refine(f => !f.startsWith('/') && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !/^[A-Za-z]:/.test(f), 'a path inside the repository, without ..');
+const FILE = z.string().min(1).max(300).refine(f => !/^[\\/]/.test(f) && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !/^[A-Za-z]:/.test(f) && !/[\u0000-\u001f]/.test(f), 'a path inside the repository, without .. or control characters');
 
 /**
  * Where a node or an arrow came from, and how sure that is. `parsed`: a parser or extractor found it (exact, repeatable).
@@ -34,7 +34,7 @@ export function verifyEvidence(evidence: Evidence, read: (file: string) => strin
   if (evidence.grade === 'inferred' || !evidence.file) return 'unchecked';
   const text = read(evidence.file);
   if (text === undefined) return 'file-missing';
-  const lines = text.split(/\r?\n/);
+  const lines = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   if (!evidence.lines) return 'ok';
   const [first, last] = evidence.lines;
   if (last > lines.length) return 'lines-out-of-range';

@@ -27,7 +27,7 @@ await check('the schema asks of each grade what it needs and refuses paths outsi
   assert.ok(EvidenceSchema.safeParse(cited).success);
   assert.ok(EvidenceSchema.safeParse({ grade: 'parsed', file: 'db/001.sql', lines: [3, 9], symbol: 'users', commit: 'a1b2c3d' }).success);
   for (const bad of [{ grade: 'parsed' }, { grade: 'cited', file: 'a.ts', lines: [1, 2] }, { grade: 'cited', file: 'a.ts', quote: 'x' }, { grade: 'cited', file: '/etc/passwd', lines: [1, 1], quote: 'x' },
-    { grade: 'cited', file: '../x', lines: [1, 1], quote: 'x' }, { grade: 'cited', file: 'a.ts', lines: [5, 2], quote: 'x' }, { grade: 'guess' }, { grade: 'parsed', file: 'a.ts', commit: 'not-hex' }]) {
+    { grade: 'cited', file: '../x', lines: [1, 1], quote: 'x' }, { grade: 'parsed', file: '\\server\\share' }, { grade: 'parsed', file: 'a\u0000b' }, { grade: 'cited', file: 'a.ts', lines: [5, 2], quote: 'x' }, { grade: 'guess' }, { grade: 'parsed', file: 'a.ts', commit: 'not-hex' }]) {
     assert.equal(EvidenceSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
 });
@@ -41,6 +41,8 @@ await check('a cited quote is looked for in the cited lines, whatever the spacin
   assert.equal(verifyEvidence({ grade: 'parsed', file: 'src/pay.ts', lines: [5, 6] }, read), 'ok');
   assert.equal(verifyEvidence({ grade: 'parsed', file: 'src/pay.ts', lines: [50, 60] }, read), 'lines-out-of-range');
   assert.equal(verifyEvidence({ grade: 'inferred' }, read), 'unchecked');
+  assert.equal(verifyEvidence({ grade: 'parsed', file: 'src/pay.ts', lines: [8, 8] }, file => `${source}\n`), 'lines-out-of-range', 'a final newline does not make another line');
+  assert.equal(verifyEvidence({ grade: 'parsed', file: 'e.txt', lines: [1, 1] }, () => ''), 'lines-out-of-range', 'an empty file has no lines');
 });
 
 await check('every element that carries evidence is reported, and a stored one that is not valid is named', () => {

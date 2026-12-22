@@ -18,7 +18,8 @@ export async function evidence(argv: string[]): Promise<void> {
   const read = (file: string): string | undefined => {
     try {
       const real = fs.realpathSync(path.resolve(root, file));
-      return real.startsWith(root + path.sep) ? fs.readFileSync(real, 'utf-8') : undefined;
+      const inside = path.relative(root, real);
+      return inside === '..' || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside) ? undefined : fs.readFileSync(real, 'utf-8');
     } catch {
       return undefined;
     }

@@ -79,6 +79,20 @@ test('the card shows where a node came from, copies the reference, and the link 
   await expect(page.getByRole('button', { name: '← Back' }), 'Ctrl+click follows the link, not the evidence').toBeVisible();
 });
 
+test('evidence that other tools wrote badly does not break the card, and an arrow with evidence has a card', async ({ page, request }) => {
+  const arrow = { id: 'ar', type: 'arrow', x: 400, y: 300, width: 200, height: 0, points: [[0, 0], [200, 0]], customData: { evidence: { grade: 'parsed', file: 'db/001.sql', lines: [2, 2] } } };
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, customData: { evidence: { grade: 'cited', file: 'a.ts', lines: 5, commit: 123, symbol: { x: 1 }, quote: ['no'] } } }, arrow] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(180, 252);
+  const actions = page.getByRole('group', { name: 'Element actions' });
+  await expect(actions.getByLabel('Evidence')).toContainText('cited');
+  await page.mouse.click(1000, 700);
+  await page.mouse.click(500, 352);
+  await expect(page.getByRole('group', { name: 'Element actions' }).getByLabel('Evidence')).toContainText('db/001.sql:2');
+});
+
 test('an element with no evidence has no evidence card', async ({ page }) => {
   await page.mouse.click(180, 252);
   await expect(page.getByRole('group', { name: 'Element actions' })).toBeVisible();
