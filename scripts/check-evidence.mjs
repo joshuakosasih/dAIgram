@@ -96,6 +96,21 @@ try {
     await assert.rejects(tool('layout_diagram', { nodes: [{ id: 'x', evidence: { grade: 'cited', file: 'a.ts' } }] }), /quote|lines/);
   });
 
+  await check('update_diagram sets evidence on new and changed nodes and arrows, and check_layout counts the inferred ones', async () => {
+    await tool('layout_diagram', { idPrefix: 'u-', nodes: [{ id: 'api', label: 'API' }, { id: 'db', label: 'DB' }], edges: [{ from: 'api', to: 'db' }] });
+    await tool('update_diagram', {
+      add: { nodes: [{ id: 'cache', label: 'Cache', evidence: cited }], edges: [{ from: 'API', to: 'cache', label: 'reads', evidence: { grade: 'inferred' } }] },
+      change: { nodes: [{ node: 'API', evidence: cited }], edges: [{ from: 'API', to: 'DB', evidence: { grade: 'inferred' } }] }
+    });
+    const all = await scene();
+    const node = label => all.find(e => e.type === 'rectangle' && e.label?.text === label && (e.id.startsWith('u-') || e.id === 'cache'));
+    assert.deepEqual(node('Cache').customData.evidence, cited);
+    assert.deepEqual(node('API').customData.evidence, cited);
+    assert.equal(node('API').customData.intent.id, 'api', 'the rest of customData stays');
+    assert.equal(all.filter(e => e.type === 'arrow' && e.customData?.evidence?.grade === 'inferred').length >= 2, true);
+    assert.ok((await tool('check_layout', {})).unverified >= 2);
+  });
+
   await check('daigram evidence check reads the files from here: ok, a quote that is not there, a file that is not there, and a path that leaves the root', async () => {
     await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
     const repo = mkdtempSync(join(tmpdir(), 'evidence-'));

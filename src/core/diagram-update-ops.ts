@@ -6,6 +6,8 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { DiagramArgs } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
+import { EvidenceSchema } from './evidence.js';
+import type { Evidence } from './evidence.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { isShapeKind } from './shapes.js';
@@ -27,11 +29,11 @@ const NewNode = DiagramArgs.shape.nodes.element.extend({ group: z.string().max(8
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(60).optional()
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(60).optional()
   }).optional(),
   change: z.object({
-    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), link: z.string().max(80).optional() })).max(60).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional() })).max(60).optional()
+    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() })).max(60).optional(),
+    edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional(), evidence: EvidenceSchema.optional() })).max(60).optional()
   }).optional(),
   remove: z.object({
     nodes: z.array(REF).max(60).optional(),
@@ -108,6 +110,7 @@ export async function updateDiagram(args: unknown) {
   const labelChanges: Array<{ node: ExtractedNode; label: string }> = [];
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
+  const evidenceChanges: Array<{ element: string; evidence: Evidence }> = [];
   const targets = linkTargets(all);
   // An empty link takes it away; nodes added in this request can be linked to.
   const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
@@ -122,6 +125,7 @@ export async function updateDiagram(args: unknown) {
     const node = live(edit.node);
     if (edit.label !== undefined && edit.label !== node.label) { labelChanges.push({ node, label: edit.label }); summary.push(`Renamed ${named(node)} to "${edit.label}"`); }
     if (edit.color) { colourChanges.push({ node, color: edit.color }); summary.push(`Made ${named(node)} ${edit.color}`); }
+    if (edit.evidence) { evidenceChanges.push({ element: node.element, evidence: edit.evidence }); summary.push(`Set the evidence of ${named(node)}`); }
     if (edit.link !== undefined) {
       linkChanges.push({ node, link: edit.link === '' ? null : linkTo(targetOf(edit.link)) });
       summary.push(edit.link === '' ? `Took the link off ${named(node)}` : `Linked ${named(node)} to "${edit.link}"`);
@@ -133,7 +137,8 @@ export async function updateDiagram(args: unknown) {
     const edge = findEdge(canvas, from, to, edit.current);
     if (removedArrows.has(edge.element)) throw new Error(`The arrow ${named(from)} → ${named(to)} is being removed in the same request`);
     edgeChanges.push({ edge, label: edit.label, style: edit.style });
-    summary.push(`Changed the arrow ${named(from)} → ${named(to)}${edit.label ? ` to say "${edit.label}"` : ''}${edit.style ? ` (${edit.style})` : ''}`);
+    if (edit.evidence) evidenceChanges.push({ element: edge.element, evidence: edit.evidence });
+    summary.push(`Changed the arrow ${named(from)} → ${named(to)}${edit.label ? ` to say "${edit.label}"` : ''}${edit.style ? ` (${edit.style})` : ''}${edit.evidence ? ', with its evidence' : ''}`);
   }
 
   // New nodes are built now, so a clash of ids (with the canvas, with each other, with a card's parts) is found before any write.
@@ -287,6 +292,7 @@ export async function updateDiagram(args: unknown) {
     if (label) await retext(byElement.get(edge.element)!, label);
     if (style) await updateElementStrict({ id: edge.element, strokeStyle: style } as never);
   }
+  for (const { element, evidence } of evidenceChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, evidence } } as never);
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.
@@ -294,11 +300,15 @@ export async function updateDiagram(args: unknown) {
   const elements = [
     ...[...placed].flatMap(([id, p]) => {
       const shapes = p.sized.build(p.box.x, p.box.y);
-      if (newLinks.has(id)) shapes.find(e => e.id === id)!.link = newLinks.get(id);
+      const shape = shapes.find(e => e.id === id)!;
+      if (newLinks.has(id)) shape.link = newLinks.get(id);
+      const evidence = newNodes.find(n => n.id === id)!.evidence;
+      if (evidence) shape.customData = { ...(shape.customData as object), evidence };
       return shapes;
     }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
     ...newEdges.map(edge => ({
       type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...edgeHeads(edge),
+      ...(edge.evidence ? { customData: { ...(edgeHeads(edge).customData as object), evidence: edge.evidence } } : {}),
       ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
       ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
       ...(scope && !edge.across ? { frameId: scope.frame.id } : {})

@@ -15,6 +15,8 @@ export interface LayoutReport {
   issues: LayoutIssue[];
   /** Issues beyond the first `MAX_ISSUES`, by kind. */
   omitted?: Partial<Record<IssueKind, number>>;
+  /** Elements whose evidence is only inferred: claims with nothing to check. Not a layout problem. */
+  unverified?: number;
 }
 
 const MAX_ISSUES = 25;
@@ -305,5 +307,6 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
   issues.sort((a, b) => order(a.kind) - order(b.kind));
   const omitted: Partial<Record<IssueKind, number>> = {};
   for (const extra of issues.slice(MAX_ISSUES)) omitted[extra.kind] = (omitted[extra.kind] ?? 0) + 1;
-  return { ok: issues.length === 0, checked: elements.length, issues: issues.slice(0, MAX_ISSUES), ...(Object.keys(omitted).length ? { omitted } : {}) };
+  const unverified = elements.filter(e => (e.customData?.evidence as { grade?: unknown } | undefined)?.grade === 'inferred').length;
+  return { ok: issues.length === 0, checked: elements.length, issues: issues.slice(0, MAX_ISSUES), ...(Object.keys(omitted).length ? { omitted } : {}), ...(unverified ? { unverified } : {}) };
 }
