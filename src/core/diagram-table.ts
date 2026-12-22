@@ -1,7 +1,8 @@
 import type { ServerElement } from '../types.js';
-import { sizeNode, type DiagramRow } from './diagram-layout.js';
+import { rowId, sizeNode, type DiagramRow } from './diagram-layout.js';
 import type { ExtractedNode } from './diagram-extract.js';
 import type { Box } from './diagram-update.js';
+import { arrowEnds } from './layout-check.js';
 
 // The columns of a table already on the canvas: what to write so its rows are the ones given, the table staying where it is.
 
@@ -14,8 +15,6 @@ export interface TablePlan {
   removed: string[];
   columns: Record<string, string>;
   box: Box;
-  /** The frame the table is in. */
-  frame?: string;
   added: string[];
   dropped: string[];
   retyped: string[];
@@ -24,6 +23,34 @@ export interface TablePlan {
 const textIn = (all: readonly ServerElement[], shape: ServerElement): string =>
   String(all.find(e => e.type === 'text' && e.containerId === shape.id)?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '');
 const words = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** A straight or curved arrow with the ends joined to changed shapes moved along; undefined when none has to move. */
+export function followShapes(arrow: ServerElement, changed: (id: string) => { was: Box; now: Box } | undefined): { x: number; y: number; points: number[][]; width: number; height: number } | undefined {
+  const points = (arrow as { points?: Array<[number, number]> }).points;
+  if (!points?.length) return undefined;
+  const at: Array<[number, number]> = points.map(([x, y]) => [arrow.x + x, arrow.y + y]);
+  let moved = false;
+  arrowEnds(arrow).forEach((id, i) => {
+    const shapes = id ? changed(id) : undefined;
+    if (!shapes) return;
+    const { was, now } = shapes;
+    const point = at[i === 0 ? 0 : at.length - 1]!;
+    // Each coordinate goes with the side of the shape it is nearer to.
+    const dx = point[0] > was.x + was.width / 2 ? now.x + now.width - was.x - was.width : now.x - was.x;
+    const dy = point[1] > was.y + was.height / 2 ? now.y + now.height - was.y - was.height : now.y - was.y;
+    // A table that lost many rows can leave the edge the end went by: an end on the side stays on it.
+    const onSide = point[1] >= was.y && point[1] <= was.y + was.height;
+    const y = onSide ? Math.min(Math.max(point[1] + dy, now.y), now.y + now.height) : point[1] + dy;
+    if (dx || y !== point[1]) moved = true;
+    point[0] += dx;
+    point[1] = y;
+  });
+  if (!moved) return undefined;
+  const [x, y] = at[0]!;
+  const next = at.map(p => [p[0] - x, p[1] - y]);
+  const span = (axis: 0 | 1): number => Math.max(...next.map(p => p[axis]!)) - Math.min(...next.map(p => p[axis]!));
+  return { x, y, points: next, width: span(0), height: span(1) };
+}
 
 /** The whole table, moved sideways. */
 export function shiftTable(plan: TablePlan, dx: number): void {
@@ -51,7 +78,7 @@ export function planRows(all: readonly ServerElement[], node: ExtractedNode, row
   const box = { x: card.x, y: card.y, width, height: (header.height ?? 0) + rows.length * height };
 
   const free = [...old];
-  const plan: TablePlan = { moved: [{ id: card.id, box }, { id: header.id, box: { x: header.x, y: header.y, width, height: header.height ?? 0 } }], created: [], removed: [], columns: {}, box, ...(card.frameId ? { frame: card.frameId } : {}), added: [], dropped: [], retyped: [] };
+  const plan: TablePlan = { moved: [{ id: card.id, box }, { id: header.id, box: { x: header.x, y: header.y, width, height: header.height ?? 0 } }], created: [], removed: [], columns: {}, box, added: [], dropped: [], retyped: [] };
   const like = old[0] as (ServerElement & Record<string, unknown>) | undefined;
   rows.forEach((row, i) => {
     const made = fresh[i] as unknown as Record<string, unknown> & { label: { text: string } };
@@ -65,9 +92,9 @@ export function planRows(all: readonly ServerElement[], node: ExtractedNode, row
       if (words(textIn(all, kept!)) !== words(made.label.text)) plan.retyped.push(row.name);
       plan.moved.push({ id, box: at, text: made.label.text });
     } else {
-      let n = 1;
-      while (taken.has(`${card.id}:row-${n}`)) n++;
-      id = `${card.id}:row-${n}`;
+      let n = 0;
+      while (taken.has(rowId(card.id, n))) n++;
+      id = rowId(card.id, n);
       taken.add(id);
       const style = like ? Object.fromEntries(STYLE.filter(key => like[key] !== undefined).map(key => [key, like[key]])) : {};
       plan.created.push({ ...made, type: 'rectangle', ...style, ...at, id, groupIds: card.groupIds, ...(card.frameId ? { frameId: card.frameId } : {}) });

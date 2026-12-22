@@ -551,6 +551,20 @@ try {
     assert.ok(arrow.y + arrow.points[0][1] <= card.y + card.height);
   });
 
+  await check('a table that grows leftward takes its stored text along', async () => {
+    await clear();
+    await tool('layout_diagram', { direction: 'right', nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }, { id: 'n' }], edges: [{ from: 't', to: 'n' }] });
+    const drawn = (await scene()).filter(e => e.type !== 'arrow');
+    const row = drawn.find(e => e.id === 't:row-1');
+    const text = { id: 'row-text', type: 'text', containerId: row.id, x: row.x + 5, y: row.y + 8, width: 10, height: 17, text: 'a', originalText: 'a', groupIds: row.groupIds };
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [...drawn, text] }) });
+    await tool('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'a' }, { name: 'a_much_longer_column_name' }] }] } });
+    const all = await scene();
+    const now = all.find(e => e.id === 't:row-1');
+    assert.ok(now.x < row.x, 'it grew leftward');
+    assert.equal(all.find(e => e.id === 'row-text').x, now.x + 5);
+  });
+
   await check('a copied table, an empty one on a frame, and the same table twice', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });
