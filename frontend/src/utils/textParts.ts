@@ -254,3 +254,14 @@ export function actionTarget(elements: readonly ExcalidrawElement[], selected: R
   }
   return owners.size === 1 ? byId.get([...owners][0]!) : undefined
 }
+
+/**
+ * The element of a selected group that says where the group came from: a table's outline, a participant's header. Undefined
+ * unless the selection is one group with a single such element in it.
+ */
+export function groupEvidenceTarget(elements: readonly ExcalidrawElement[], selected: Readonly<Record<string, boolean>>): ExcalidrawElement | undefined {
+  const picked = elements.filter((e) => selected[e.id] && !e.isDeleted && !(e.type === 'text' && (e as ExcalidrawTextElement).containerId))
+  const carriers = picked.filter((e) => data(e).evidence)
+  const groups = carriers[0]?.groupIds ?? []
+  return carriers.length === 1 && groups.some((group) => picked.every((e) => e.groupIds.includes(group))) ? carriers[0] : undefined
+}

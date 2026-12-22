@@ -32,7 +32,7 @@ import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
-import { actionTarget, hasTextBackground, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
+import { actionTarget, groupEvidenceTarget, hasTextBackground, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -646,7 +646,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
   // An arrow, a line, a drawing or a frame has nothing the actions are for, unless it is an arrow with evidence to show.
   const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type) || (e.type === 'arrow' && !!evidenceOf(e))
-  const actionable = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
+  const single = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
+  // A table or a participant is a group: its card shows the link and the evidence, and nothing that would add to it.
+  const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupEvidenceTarget(sceneElements, viewState.selectedElementIds) : undefined
+  const actionable = single ?? groupTarget
   const panelSlot = usePanelSlot(!!actionable)
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })
@@ -1803,7 +1806,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText || actionable.type === 'arrow' ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              subtext={isText || actionable.type === 'arrow' || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
               evidence={evidenceOf(actionable)}
               sourceTemplate={evidenceTemplate}

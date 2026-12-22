@@ -51,7 +51,7 @@ const IMAGE_RENDER_PROPERTIES = {
 const CUSTOM_DATA = {
   type: 'object',
   additionalProperties: true,
-  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object, except that evidence stays unless named (null removes it).'
+  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object, except that intent and evidence stay unless named (null removes one).'
 };
 
 const EVIDENCE = {

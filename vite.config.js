@@ -1,3 +1,5 @@
+import { cpSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -11,9 +13,19 @@ const renameShown = {
   },
 }
 
+// The page loads Excalidraw's fonts from /assets/fonts. They ship in dist/, as the editor is only a development dependency.
+const copyFonts = {
+  name: 'copy-excalidraw-fonts',
+  apply: 'build',
+  closeBundle() {
+    const from = (path) => fileURLToPath(new URL(path, import.meta.url))
+    cpSync(from('./node_modules/@excalidraw/excalidraw/dist/prod/fonts'), from('./dist/frontend/assets/fonts'), { recursive: true })
+  },
+}
+
 export default defineConfig({
   root: 'frontend',
-  plugins: [react(), renameShown],
+  plugins: [react(), renameShown, copyFonts],
   build: {
     outDir: '../dist/frontend',
     emptyOutDir: true,
