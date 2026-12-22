@@ -129,6 +129,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     const differs: Comparison['changed'] = [];
     if (!reads(old.label, node.label)) differs.push({ name: old.label || old.id, what: 'label', before: old.label, after: node.label });
     if (old.kind !== node.kind) differs.push({ name: node.label || node.id, what: 'kind', before: old.kind, after: node.kind });
+    if (old.number !== node.number) differs.push({ name: node.label || node.id, what: 'number', before: String(old.number ?? ''), after: String(node.number ?? '') });
     const [was, is] = [old.body ?? [], node.body ?? []];
     const [gone, came] = [was.filter(line => !is.includes(line)), is.filter(line => !was.includes(line))];
     if (gone.length || came.length) differs.push({ name: node.label || node.id, what: 'rows', before: gone.join('\n'), after: came.join('\n') });
