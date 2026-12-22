@@ -415,9 +415,12 @@ export async function updateDiagram(args: unknown) {
       // Each coordinate goes with the side of the shape it is nearer to.
       const dx = point[0] > was.x + was.width / 2 ? box.x + box.width - was.x - was.width : box.x - was.x;
       const dy = point[1] > was.y + was.height / 2 ? box.y + box.height - was.y - was.height : box.y - was.y;
-      if (dx || dy) moved = true;
+      // A table that lost many rows can leave the edge the end went by: an end on the side stays on it.
+      const onSide = point[1] >= was.y && point[1] <= was.y + was.height;
+      const ny = onSide ? Math.min(Math.max(point[1] + dy, box.y), box.y + box.height) : point[1] + dy;
+      if (dx || ny !== point[1]) moved = true;
       point[0] += dx;
-      point[1] += dy;
+      point[1] = ny;
     });
     if (!moved) continue;
     const [x, y] = at[0]!;

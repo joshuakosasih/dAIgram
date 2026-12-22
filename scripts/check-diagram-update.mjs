@@ -539,6 +539,18 @@ try {
     assert.deepEqual([free2[0][1], free2[1]], [free[0][1] + 34, free[1]]);
   });
 
+  await check('an arrow saved against a table stays on it when most rows go', async () => {
+    await clear();
+    const rows = Array.from({ length: 8 }, (_, i) => ({ name: `c${i}` }));
+    await tool('layout_diagram', { direction: 'right', nodes: [{ id: 't', kind: 'table', rows }, { id: 'n' }], edges: [{ from: 't', to: 'n' }] });
+    await fetch(`${base}/api/elements/${(await scene()).find(e => e.type === 'arrow').id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elbowed: false }) });
+    await byBindings();
+    await tool('update_diagram', { change: { nodes: [{ node: 't', rows: rows.slice(0, 2) }] } });
+    const all = await scene();
+    const [card, arrow] = [all.find(e => e.id === 't'), all.find(e => e.type === 'arrow')];
+    assert.ok(arrow.y + arrow.points[0][1] <= card.y + card.height);
+  });
+
   await check('a copied table, an empty one on a frame, and the same table twice', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });
