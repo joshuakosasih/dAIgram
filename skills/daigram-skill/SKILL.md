@@ -326,6 +326,21 @@ To drill down, give a node a `link`: another node of the diagram, a frame by its
 
 To add, rename, recolour or remove nodes and arrows on a diagram that is already drawn, use `update-diagram` (MCP: `update_diagram`) instead of moving shapes by hand: `{"add":{"nodes":[{"id":"cache","label":"Cache"}],"edges":[{"from":"API","to":"cache"}]},"change":{"nodes":[{"node":"API","label":"Gateway"}]},"remove":{"nodes":["Queue"]}}`. Nodes are named by id or label; `--dry-run` says what it would do.
 
+## Workflow: Evidence (diagrams of code)
+
+When the diagram describes code you can read, say where each box and arrow comes from: give `layout_diagram` nodes and edges, or `update_diagram`'s `add` and `change` entries, an `evidence` object.
+
+```json
+{"id":"api","label":"Orders API","evidence":{"grade":"cited","file":"internal/api/orders.go","lines":[40,42],"quote":"mux.HandleFunc(\"POST /orders\", h.Create)","commit":"a1b2c3d"}}
+```
+
+- `cited`: you read it. `file` (path inside the repository), `lines` and a `quote` copied from those lines are required.
+- `parsed`: a parser or extractor found it, not your reading.
+- `inferred`: you believe it but no line shows it. Use it rather than citing something that only looks related.
+- Leave evidence off what is not a claim about the code, such as a title or a note.
+
+Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader.
+
 ## Workflow: Read the structure back
 
 `extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge.

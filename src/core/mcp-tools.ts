@@ -51,12 +51,12 @@ const IMAGE_RENDER_PROPERTIES = {
 const CUSTOM_DATA = {
   type: 'object',
   additionalProperties: true,
-  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object.'
+  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object, except that evidence stays unless named (null removes it).'
 };
 
 const EVIDENCE = {
   type: 'object',
-  description: 'Where this came from and how sure that is. grade parsed: a parser or extractor found it. cited: you point at a file and lines and quote them (file, lines [first, last], quote), and `daigram evidence check` verifies the quote. inferred: nothing to check. Put it only on what a file shows; leave it off what you only assume.',
+  description: 'Where this came from and how sure that is. grade parsed: a parser or extractor found it. cited: you point at a file and lines and quote them (file, lines [first, last], quote), and `daigram evidence check` verifies the quote. inferred: you believe it but no line shows it. Use inferred for what you believe but no line shows; leave evidence off what is not a claim about the code.',
   properties: {
     grade: { type: 'string', enum: ['parsed', 'cited', 'inferred'] },
     file: { type: 'string', description: 'Path inside the repository' },
@@ -206,7 +206,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'check_layout',
-    description: 'Look for what makes the diagram hard to read, without drawing it: labels that do not fit their shape, shapes or text on top of each other, arrows passing through shapes, another arrow running through the label of an arrow, boxes far larger than their text, shapes too close, elements clipped by their frame, arrows joined to nothing. Each issue names the elements and what to do. Run it after drawing and fix what it reports. Sizes of text the browser has not measured are estimates.',
+    description: 'Look for what makes the diagram hard to read, without drawing it: labels that do not fit their shape, shapes or text on top of each other, arrows passing through shapes, another arrow running through the label of an arrow, boxes far larger than their text, shapes too close, elements clipped by their frame, arrows joined to nothing. Each issue names the elements and what to do. Run it after drawing and fix what it reports. Sizes of text the browser has not measured are estimates. `unverified` counts the elements whose evidence is only inferred; it is not a layout problem.',
     inputSchema: {
       type: 'object',
       properties: { frame: { type: 'string', description: 'Check only this frame (name or id); default the whole canvas' } }
@@ -221,15 +221,15 @@ export const tools: Tool[] = [
         add: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' } }, required: ['id'] } },
-            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS }, required: ['from', 'to'] } }
+            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' }, evidence: EVIDENCE }, required: ['id'] } },
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, ...COLUMNS, evidence: EVIDENCE }, required: ['from', 'to'] } }
           }
         },
         change: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id. Empty takes the link away.' } }, required: ['node'] } },
-            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string', description: 'The arrow\'s current label, only to tell apart several arrows between the same two nodes' }, label: { type: 'string', description: 'The new label' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] } }, required: ['from', 'to'] } }
+            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id. Empty takes the link away.' }, evidence: EVIDENCE }, required: ['node'] } },
+            edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string', description: 'The arrow\'s current label, only to tell apart several arrows between the same two nodes' }, label: { type: 'string', description: 'The new label' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, evidence: EVIDENCE }, required: ['from', 'to'] } }
           }
         },
         remove: {
@@ -246,7 +246,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'extract_diagram',
-    description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Text written inside a shape (a class\'s members, an ER table\'s rows) is that node\'s body, and an arrowhead that is more than a plain arrow (inheritance, ER cardinality) is reported as heads on the edge. This also reads diagrams made by create_from_mermaid. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
+    description: 'Read the diagram on the canvas (or one frame) as its Intent: nodes with their labels and kinds, edges with their endpoints, labels and dashed or dotted style, the evidence each carries, groups, and loose notes. Connections come from the arrows\' real bindings, so an arrow that is not attached is reported and left out. Text written inside a shape (a class\'s members, an ER table\'s rows) is that node\'s body, and an arrowhead that is more than a plain arrow (inheritance, ER cardinality) is reported as heads on the edge. This also reads diagrams made by create_from_mermaid. Use it to see the structure behind the picture, or with format "mermaid" to get it as flowchart text. The node ids are those layout_diagram was given; on a canvas drawn by hand they are read from the shapes.',
     inputSchema: {
       type: 'object',
       properties: {

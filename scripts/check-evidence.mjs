@@ -80,7 +80,7 @@ try {
     await new Promise(r => setTimeout(r, 100));
   }
 
-  await check('layout_diagram keeps evidence on the shape of a node and on an arrow, and refuses it on a sequence diagram', async () => {
+  await check('layout_diagram keeps evidence on the shape of a node and on an arrow', async () => {
     await tool('layout_diagram', {
       idPrefix: 'e-',
       nodes: [{ id: 'web', label: 'Web', link: 'db', evidence: cited }, { id: 'db', kind: 'database', label: 'Postgres', evidence: { grade: 'parsed', file: 'db/001.sql', lines: [1, 4] } }, { id: 'guess', label: 'Cache', evidence: { grade: 'inferred' } }],
@@ -92,8 +92,41 @@ try {
     assert.equal(all.find(e => e.id === 'e-web').link, '?element=e-db', 'a node with evidence keeps its link: they are separate fields');
     assert.equal(all.find(e => e.id === 'e-guess').customData.evidence.grade, 'inferred');
     assert.equal(all.filter(e => e.type === 'arrow' && e.customData?.evidence).length, 1);
-    await assert.rejects(tool('layout_diagram', { type: 'sequence', nodes: [{ id: 'a', evidence: cited }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] }), /sequence/);
     await assert.rejects(tool('layout_diagram', { nodes: [{ id: 'x', evidence: { grade: 'cited', file: 'a.ts' } }] }), /quote|lines/);
+  });
+
+  await check('update_diagram sets evidence on new and changed nodes and arrows, and check_layout counts the inferred ones', async () => {
+    await tool('layout_diagram', { idPrefix: 'u-', nodes: [{ id: 'api', label: 'API' }, { id: 'db', label: 'DB' }], edges: [{ from: 'api', to: 'db' }] });
+    await tool('update_diagram', {
+      add: { nodes: [{ id: 'cache', label: 'Cache', evidence: cited }], edges: [{ from: 'API', to: 'cache', label: 'reads', evidence: { grade: 'inferred' } }] },
+      change: { nodes: [{ node: 'API', evidence: cited }], edges: [{ from: 'API', to: 'DB', evidence: { grade: 'inferred' } }] }
+    });
+    const all = await scene();
+    const node = label => all.find(e => e.type === 'rectangle' && e.label?.text === label && (e.id.startsWith('u-') || e.id === 'cache'));
+    assert.deepEqual(node('Cache').customData.evidence, cited);
+    assert.deepEqual(node('API').customData.evidence, cited);
+    assert.equal(node('API').customData.intent.id, 'api', 'the rest of customData stays');
+    assert.ok(all.filter(e => e.type === 'arrow' && e.customData?.evidence?.grade === 'inferred').length >= 2);
+    assert.ok((await tool('check_layout', {})).unverified >= 2);
+  });
+
+  await check('a sequence diagram keeps evidence on participants and messages, and extract_diagram reads it back', async () => {
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+    await tool('layout_diagram', { type: 'sequence', idPrefix: 's-', nodes: [{ id: 'web', evidence: cited }, { id: 'api' }], edges: [{ from: 'web', to: 'api', label: 'pay', evidence: { grade: 'inferred' } }, { from: 'api', to: 'web' }] });
+    const read = await tool('extract_diagram', {});
+    assert.equal(read.type, 'sequence');
+    assert.deepEqual(read.nodes.map(n => n.evidence), [cited, undefined]);
+    assert.deepEqual(read.edges.map(e => e.evidence), [{ grade: 'inferred' }, undefined]);
+  });
+
+  await check('an update that sets customData keeps the evidence unless it names it', async () => {
+    const element = async () => (await scene()).find(e => e.id === 's-web').customData;
+    await tool('update_element', { id: 's-web', customData: { intent: { id: 'web', kind: 'participant' }, note: 'x' } });
+    assert.deepEqual([(await element()).evidence, (await element()).note], [cited, 'x']);
+    await tool('update_element', { id: 's-web', customData: { evidence: { grade: 'inferred' } } });
+    assert.deepEqual((await element()).evidence, { grade: 'inferred' });
+    await tool('update_element', { id: 's-web', customData: { evidence: null } });
+    assert.equal('evidence' in (await element()), false);
   });
 
   await check('daigram evidence check reads the files from here: ok, a quote that is not there, a file that is not there, and a path that leaves the root', async () => {

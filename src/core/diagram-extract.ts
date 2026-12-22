@@ -4,6 +4,7 @@ import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
 import { linkedElement, norm } from './links.js';
+import { EvidenceSchema, type Evidence } from './evidence.js';
 
 // The Intent of a canvas, read back from its elements. A record in customData.intent only adds meaning; what an arrow joins
 // always comes from its binding, and an element with no record is inferred from its shape.
@@ -15,6 +16,10 @@ const PLAIN_HEADS = new Set(['arrow', 'triangle']);
 const CONVERTED_CARDINALITY: Record<string, Cardinality> = { cardinality_one: 'one', cardinality_exactly_one: 'one', cardinality_zero_or_one: 'zero-or-one', cardinality_one_or_many: 'one-or-many', cardinality_zero_or_many: 'zero-or-many' };
 const cardinalityOf = (recorded: string | undefined, head: string | null | undefined): Cardinality | undefined =>
   CARDINALITIES.find(c => c === recorded) ?? (head ? CONVERTED_CARDINALITY[head] : undefined);
+const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
+  const stored = EvidenceSchema.safeParse(element.customData?.evidence);
+  return stored.success ? { evidence: stored.data } : {};
+};
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
@@ -37,6 +42,7 @@ export interface ExtractedNode {
   element: string;
   /** Where a click with Ctrl or Cmd goes: a node's id, a frame's name, or the id of another element. */
   link?: string;
+  evidence?: Evidence;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
   /** The id of the free text a label was read from, when the shape has no text of its own: a rename changes this text. */
@@ -55,6 +61,7 @@ export interface ExtractedEdge {
   cardinality?: EdgeCardinality;
   /** The column of the table at each end, when the arrow joins a row and not the table. */
   fromColumn?: string; toColumn?: string;
+  evidence?: Evidence;
 }
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string }
 export interface ExtractedDiagram {
@@ -158,6 +165,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ...(number === undefined ? {} : { number }),
       ...(body ? { body } : {}),
       element: element.id,
+      ...evidenceOn(element),
       ...(card && (card.header || card.body) ? { parts: { ...(card.header ? { header: card.header.id } : {}), ...(card.body ? { body: card.body.id } : {}) } } : {}),
       ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {})
     };
@@ -279,6 +287,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ...(heads.start && heads.end && !Object.keys(cardinality).length ? { both: true } : {}),
       ...(Object.keys(special).length ? { heads: special } : {}),
       ...(Object.keys(cardinality).length ? { cardinality } : {}),
+      ...evidenceOn(arrow),
       element: arrow.id
     });
   }

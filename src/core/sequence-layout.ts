@@ -34,7 +34,6 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
   if (spec.groups?.length) warnings.push('Groups are not drawn in a sequence diagram');
 
   // A participant id has no colon, so none of these can be another participant's id.
-  // A participant id has no colon, so none of these can be another participant's id.
   const wanted = [
     ...participants.flatMap(p => [p.id, `${p.id}:lifeline`, `${p.id}:lane`]),
     ...messages.flatMap((m, i) => [`message:${i + 1}`, `${m.from}:port-${i * 2 + 1}`, `${m.to}:port-${i * 2 + 2}`])
@@ -80,14 +79,15 @@ export function layoutSequence(spec: DiagramSpec, taken: ReadonlySet<string> = n
       id, type: 'arrow', x: startX, y, width: Math.abs(endX - startX), height: 0, points: [[0, 0], [endX - startX, 0]], endArrowhead: 'arrow', roughness: 0,
       startBinding: { elementId: ports[0]!.id, focus: 0, gap: 0 }, endBinding: { elementId: ports[1]!.id, focus: 0, gap: 0 },
       ...(m.label ? { text: m.label, fontSize: LABEL } : {}),
-      ...(m.style && m.style !== 'solid' ? { strokeStyle: m.style } : {})
+      ...(m.style && m.style !== 'solid' ? { strokeStyle: m.style } : {}),
+      ...(m.evidence ? { customData: { evidence: m.evidence } } : {})
     });
   });
 
   participants.forEach((p, i) => {
     const group = [`${prefix}${p.id}:lane`];
     const [header] = sized[i]!.build(centers[i]! - sized[i]!.width / 2, 0);
-    elements.push({ ...header!, groupIds: group, ...intent({ id: p.id, kind: 'participant' }) });
+    elements.push({ ...header!, groupIds: group, customData: { ...intent({ id: p.id, kind: 'participant' }).customData, ...(p.evidence ? { evidence: p.evidence } : {}) } });
     shapes[p.id] = header!.id as string;
     const color = PALETTE[p.color ?? DEFAULT_COLOR.box];
     // The ports go under the lifeline, so its outline runs unbroken over them.

@@ -565,6 +565,12 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       version: (existingElement.version || 0) + 1
     });
 
+    // Replaced whole, but an edit for something else must not erase where the element came from: only naming `evidence` changes it, null removes it.
+    if (updates.customData) {
+      const { evidence = existingElement.customData?.evidence, ...rest } = updates.customData as Record<string, unknown>;
+      updatedElement.customData = evidence == null ? rest : { ...rest, evidence };
+    }
+
     // Keep Excalidraw text source in sync when clients update text via REST.
     // If originalText lags behind text, rendered wrapping/position can drift.
     const hasTextUpdate = Object.prototype.hasOwnProperty.call(body, 'text');
