@@ -60,7 +60,7 @@ await check('every element that carries evidence is reported, and a stored one t
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
-const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' };
+const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true', DAIGRAM_EVIDENCE_URL: 'vscode://file/repo/{file}:{start}' };
 const child = spawn('node', [join(root, 'dist', 'server.js')], { env, stdio: 'ignore' });
 const tool = async (name, args) => {
   const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -127,6 +127,9 @@ try {
     const clean = cli(['evidence', 'check', '--root', repo, '--frame', 'nothing']);
     assert.notEqual(clean.status, 0);
     assert.equal(cli(['evidence']).status, 2, 'it needs the word check');
+  });
+  await check('GET /api/evidence gives the page the address template of the server, and null without one', async () => {
+    assert.deepEqual(await (await fetch(`${base}/api/evidence`)).json(), { urlTemplate: 'vscode://file/repo/{file}:{start}' });
   });
 } finally {
   child.kill('SIGTERM');

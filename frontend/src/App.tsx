@@ -25,7 +25,9 @@ import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
-import { evidenceOf } from './utils/evidence'
+import { evidenceOf, evidenceUrl, openSource } from './utils/evidence'
+import { evidenceAt } from './utils/evidenceHit'
+import { EvidenceBadges } from './components/EvidenceBadges'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
@@ -160,6 +162,16 @@ interface AppProps {
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const canvasBase = canvasBaseOf(canvasId)
+  const [evidenceTemplate, setEvidenceTemplate] = useState<string | null>(null)
+  useEffect(() => {
+    let current = true
+    setEvidenceTemplate(null)
+    fetch(`${canvasBase}/api/evidence`)
+      .then(async (response) => (response.ok ? ((await response.json()) as { urlTemplate?: unknown }).urlTemplate : null))
+      .then((template) => { if (current && typeof template === 'string') setEvidenceTemplate(template) })
+      .catch((error) => console.warn('Could not read where evidence opens:', error))
+    return () => { current = false }
+  }, [canvasBase])
   const compact = useMediaQuery(COMPACT_QUERY)
   const touchDevice = useMediaQuery(TOUCH_QUERY)
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawAPIRefValue | null>(null)
@@ -643,7 +655,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     ? sceneElements.filter((e) => viewState.selectedElementIds[e.id] && e.type !== 'frame' && !e.frameId)
     : []
 
-  trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0
+  trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0 || sceneElements.some((e) => evidenceOf(e))
   anchoredIdsRef.current = new Set(comments.flatMap((c) => (c.anchorElementId ? [c.anchorElementId] : [])))
 
   const updateFrames = (change: (all: readonly ExcalidrawElement[]) => ExcalidrawElement[]): void => {
@@ -1649,6 +1661,17 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                 return
               }
             }
+            // Alt (Option) and a click opens the source of what is under the pointer; with nothing to open it is an ordinary click.
+            if (api && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
+              const found = evidenceAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
+              const url = found ? evidenceUrl(evidenceTemplate, found) : null
+              if (url) {
+                event.preventDefault()
+                event.stopPropagation()
+                openSource(url)
+                return
+              }
+            }
             setOpenCommentId(null)
             setCommentDraft(null)
           }}
@@ -1722,7 +1745,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
               const anchored = anchoredIdsRef.current
               const watched = changedElements
-                .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id)))
+                .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id) || e.customData?.evidence))
                 .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}`)
                 .join(',')
               const view = trackViewRef.current
@@ -1776,6 +1799,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               subtext={isText || actionable.type === 'arrow' ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
               evidence={evidenceOf(actionable)}
+              sourceTemplate={evidenceTemplate}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
@@ -1799,6 +1823,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           )
         })()}
         {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
+        {sceneLoadStatus === 'ready' && (
+          <EvidenceBadges
+            elements={sceneElements}
+            template={evidenceTemplate}
+            toScreen={sceneToLayer}
+            onSelect={(id) => excalidrawAPI?.updateScene({ appState: { selectedElementIds: { [id]: true } }, captureUpdate: CaptureUpdateAction.NEVER })}
+          />
+        )}
         <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}

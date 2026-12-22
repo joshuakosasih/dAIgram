@@ -27,7 +27,7 @@ export const linkedId = (link: string | null | undefined): string | undefined =>
   }
 }
 
-const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
+export const inside = (e: Linkable, point: { x: number; y: number }): boolean => {
   const [cx, cy] = [e.x + e.width / 2, e.y + e.height / 2]
   const [sin, cos] = [Math.sin(-(e.angle ?? 0)), Math.cos(-(e.angle ?? 0))]
   const [dx, dy] = [point.x - cx, point.y - cy]

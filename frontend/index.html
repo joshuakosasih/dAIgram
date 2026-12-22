@@ -257,6 +257,11 @@
         .comment-pin.selected { outline: 2px solid #4c6ef5; }
         .comment-pin.draft { background: transparent; border: 2px dashed #4c6ef5; box-shadow: none; pointer-events: none; }
 
+        .evidence-badge { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; min-width: 22px; height: 18px; padding: 0 3px; border: 1px solid #fff; border-radius: 9px; background: #e9ecef; color: #343a40; font: 700 10px/1 monospace; text-decoration: none; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+        .evidence-badge[data-grade="parsed"] { background: #d3f9d8; color: #2b8a3e; }
+        .evidence-badge[data-grade="cited"] { background: #d0ebff; color: #1864ab; }
+        .evidence-badge[data-grade="inferred"] { background: #fff3bf; color: #8f5a00; }
+
         .comment-bubble {
             position: absolute;
             display: flex;
@@ -462,6 +467,7 @@
         .element-evidence .evidence-grade[data-grade="parsed"] { background: #d3f9d8; color: #2b8a3e; }
         .element-evidence .evidence-grade[data-grade="cited"] { background: #d0ebff; color: #1864ab; }
         .element-evidence .evidence-grade[data-grade="inferred"] { background: #fff3bf; color: #8f5a00; }
+        .element-evidence .evidence-open { display: block; padding: 6px 8px; border-radius: 6px; text-align: center; text-decoration: none; }
         .element-evidence .evidence-quote { margin: 0; color: #868e96; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
         .element-link-buttons { display: flex; gap: 6px; }

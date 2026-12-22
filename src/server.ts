@@ -1821,6 +1821,12 @@ app.get('/', (req: Request, res: Response) => {
   });
 });
 
+// Where the page opens the source of evidence: a URL with {file}, {start}, {end} and {commit}. A host in front of the server
+// can answer this route itself, per canvas.
+app.get('/api/evidence', (_req: Request, res: Response) => {
+  res.json({ urlTemplate: process.env.DAIGRAM_EVIDENCE_URL || null });
+});
+
 // Health check endpoint
 app.get('/health', (req: Request, res: Response) => {
   const canvas = req.canvas;
