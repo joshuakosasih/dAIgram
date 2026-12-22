@@ -100,3 +100,73 @@ test('a turned queue that grows for a subtext keeps its end on its body', async 
   expect(all.find(e => e.id === 'q').height).toBeGreaterThan(box.height);
   expect(Math.abs(middleY(end) - middleY(before))).toBeLessThan(2);
 });
+
+test('a subtext of a person goes under its name, below the figure, and stays there', async ({ page, request }) => {
+  await draw(request, [{ id: 'u', label: 'Customer', kind: 'person' }]);
+  await open(page);
+  let all = await synced(page, request);
+  const [box, name] = parts(all, 'u');
+  const body = all.find(e => e.id === 'u:body');
+  await page.keyboard.down('Control');
+  await page.mouse.click(box.x, box.y + box.height / 2 + 52);
+  await page.keyboard.up('Control');
+  const field = page.getByRole('textbox', { name: 'Subtext' });
+  await field.fill('pays online');
+  await field.press('Enter');
+  await page.waitForTimeout(500);
+  const check = async () => {
+    all = await synced(page, request);
+    const [grown, label] = parts(all, 'u');
+    const sub = all.find(e => e.customData?.subtextOf === 'u');
+    expect(Math.abs(label.y - grown.y - (name.y - box.y)), 'the name stays under the figure').toBeLessThan(1);
+    expect(sub.y).toBeGreaterThanOrEqual(label.y + label.height);
+    expect(sub.y + sub.height).toBeLessThanOrEqual(grown.y + grown.height);
+    expect(all.find(e => e.id === 'u:body').height).toBe(body.height);
+  };
+  await check();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForTimeout(500);
+  await check();
+  // Taller by the API: the name and the subtext both keep to the bottom.
+  const [tall] = parts(all, 'u');
+  await request.put('/api/elements/u', { data: { height: tall.height + 80 } });
+  await page.waitForTimeout(1000);
+  all = await synced(page, request);
+  const [, label] = parts(all, 'u');
+  const sub = all.find(e => e.customData?.subtextOf === 'u');
+  expect(sub.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(sub.y).toBeGreaterThan(tall.y + tall.height);
+});
+
+test('clearing a person\'s subtext and writing one again does not grow the box for good', async ({ page, request }) => {
+  await draw(request, [{ id: 'u', label: 'Customer', kind: 'person' }]);
+  await open(page);
+  const [box] = parts(await synced(page, request), 'u');
+  const set = async (text) => {
+    await page.keyboard.press('Escape');
+    await page.mouse.click(900, 600);
+    await page.keyboard.down('Control');
+    await page.mouse.click(box.x, box.y + box.height / 2 + 52);
+    await page.keyboard.up('Control');
+    const field = page.getByRole('textbox', { name: 'Subtext' });
+    await field.fill(text);
+    await field.press('Enter');
+    await page.waitForTimeout(500);
+    const all = await synced(page, request);
+    return { parts: parts(all, 'u'), sub: all.find(e => e.customData?.subtextOf === 'u') };
+  };
+  const first = await set('one');
+  expect((await set('')).parts[0].height).toBe(box.height);
+  // The subtext moves where it is dragged, and stays there.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(900, 600);
+  const moved = (await set('one more')).sub;
+  await request.put(`/api/elements/${moved.id}`, { data: { x: moved.x + 80 } });
+  await page.waitForTimeout(1000);
+  expect(Math.round((await synced(page, request)).find(e => e.id === moved.id).x)).toBe(Math.round(moved.x + 80));
+  expect((await set('')).parts[0].height).toBe(box.height);
+  const again = await set('two');
+  expect(again.parts[0].height).toBe(first.parts[0].height);
+  expect(again.sub.y).toBeGreaterThanOrEqual(again.parts[1].y + again.parts[1].height);
+});

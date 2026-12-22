@@ -7,13 +7,14 @@ type Point = { x: number; y: number }
 const pathOf = (arrow: ExcalidrawElement): Point[] =>
   ('points' in arrow ? (arrow.points as readonly (readonly [number, number])[]) : []).map(([x, y]) => ({ x: arrow.x + x, y: arrow.y + y }))
 
-/** A shape's bottom right corner (its link icon is at the top right); an arrow's label's, or half way along a bare arrow. */
+/** A shape's bottom right corner (its link icon is at the top right); the right end of an arrow's label, or half way along a bare arrow. */
 export function badgePoint(element: ExcalidrawElement, label: ExcalidrawElement | undefined): Point {
   const box = element.type === 'arrow' ? label : element
   if (box) {
     const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2]
     const [sin, cos] = [Math.sin(box.angle), Math.cos(box.angle)]
-    return { x: cx + (box.width * cos - box.height * sin) / 2, y: cy + (box.width * sin + box.height * cos) / 2 }
+    const down = element.type === 'arrow' ? 0 : box.height
+    return { x: cx + (box.width * cos - down * sin) / 2, y: cy + (box.width * sin + down * cos) / 2 }
   }
   const path = pathOf(element)
   const lengths = path.slice(1).map((p, i) => Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y))

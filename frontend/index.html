@@ -260,7 +260,8 @@
 
         /* Under the editor's own toolbar and panels, over its canvas. */
         .evidence-layer { z-index: 3; }
-        .evidence-badge { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; min-width: 22px; height: 18px; padding: 0 3px; border: 1px solid #fff; border-radius: 9px; background: #e9ecef; color: #343a40; font: 700 10px/1 monospace; text-decoration: none; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+        .evidence-badge { position: absolute; transform: translate(-50%, -50%) scale(var(--scale)); display: flex; align-items: center; justify-content: center; min-width: 22px; height: 18px; padding: 0 3px; border: 1px solid #fff; border-radius: 9px; background: #e9ecef; color: #343a40; font: 700 10px/1 monospace; text-decoration: none; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+        .evidence-badge[data-beside] { transform: translate(2px, -50%) scale(var(--scale)); transform-origin: left center; }
         .evidence-badge[data-grade="parsed"], .element-evidence .evidence-grade[data-grade="parsed"] { background: #d3f9d8; color: #2b8a3e; }
         .evidence-badge[data-grade="cited"], .element-evidence .evidence-grade[data-grade="cited"] { background: #d0ebff; color: #1864ab; }
         .evidence-badge[data-grade="inferred"], .element-evidence .evidence-grade[data-grade="inferred"] { background: #fff3bf; color: #8f5a00; }

@@ -39,6 +39,9 @@ export function verifyEvidence(evidence: Evidence, read: (file: string) => strin
   return squash(lines.slice(first - 1, last).join(' ')).includes(squash(evidence.quote)) ? 'ok' : 'quote-not-found';
 }
 
+/** A quote that would be found almost anywhere, or that is only a comment: finding it says little. */
+export const isWeakQuote = (quote: string): boolean => quote.replace(/[^\p{L}\p{N}]/gu, '').length < 6 || /^\s*(\/\/|\/\*|<!--)/.test(quote);
+
 export interface EvidenceReport { id: string; label?: string; evidence: Evidence; status: EvidenceStatus }
 
 /** Every element that carries evidence, with whether it holds. An element whose stored evidence is not valid is reported as a problem, not skipped. */

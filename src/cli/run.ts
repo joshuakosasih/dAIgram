@@ -4,6 +4,7 @@ import * as server from './commands/server.js';
 import * as elements from './commands/elements.js';
 import * as scene from './commands/scene.js';
 import { snapshot } from './commands/snapshot.js';
+import { compare } from './commands/compare.js';
 import { canvases } from './commands/canvases.js';
 import { comment } from './commands/comment.js';
 import { frame } from './commands/frame.js';
@@ -49,6 +50,7 @@ const COMMANDS: Record<string, Command> = {
   layout: { handler: layout, summary: 'Draw a diagram from nodes, edges and groups: placed, sized and joined for you', usage: 'layout [diagram.json|-] [--frame <name|id>] [--x N --y N]  ({nodes:[{id,label,kind?,rows?}],edges:[{from,to,label?,style?}],groups?,direction?: right|down})' },
   'update-diagram': { handler: updateDiagramCommand, summary: 'Change the diagram on the canvas: add, rename, recolour, remove nodes and arrows; nothing that is there moves', usage: 'update-diagram [change.json|-] [--dry-run] [--frame <name|id>]  ({add:{nodes:[{id,label,kind?,group?}],edges:[{from,to,label?,style?}]},change:{nodes:[{node,label?,color?}],edges:[{from,to,label?,style?}]},remove:{nodes:[...],edges:[{from,to}]}})' },
   extract: { handler: extract, summary: "Read the canvas's diagram (nodes, edges, groups) as JSON or Mermaid", usage: 'extract [--frame <name|id>] [--mermaid]' },
+  compare: { handler: compare, summary: 'What changed between two diagrams, as a list and as two marked pictures', usage: 'compare <snapshot|file.excalidraw> [--to <snapshot|file.excalidraw>] [--out <name>]  (to: the canvas; --out writes <name>-before.png and <name>-after.png)' },
   diff: { handler: diff, summary: 'Compare a definition of the diagram with the canvas: missing, extra, changed, reversed', usage: 'diff [definition.json|-] [--frame <name|id>] | diff --mermaid <file.mmd|->' },
   check: { handler: check, summary: 'Report what makes the diagram hard to read: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes', usage: 'check [--frame <name|id>]' },
   evidence: { handler: evidence, summary: 'Check the evidence on nodes and arrows against the files it names', usage: 'evidence check [--root <dir>] [--frame <name|id>]  (cited quotes are looked for in the cited lines; exit 1 when one does not hold)' },

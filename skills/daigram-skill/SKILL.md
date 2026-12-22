@@ -341,11 +341,11 @@ When the diagram describes code you can read, say where each box and arrow comes
 
 To correct it on a drawn element (a sequence diagram has no `update_diagram`), find the element id with `extract` and set only the evidence: `daigram update <id> --set '{"customData":{"evidence":{...}}}'`.
 
-Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader.
+Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. Fix the ones it lists as `weak` too: quote the line that shows the claim, not a comment or a few characters. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader.
 
 ## Workflow: Read the structure back
 
-`extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge.
+`extract` (MCP: `extract_diagram`) reads the diagram off the canvas; `diff` (MCP: `diff_diagram`) compares a definition, as JSON or Mermaid text, with it. Use them after a rearrangement to confirm nothing came unbound. An arrow that is not attached at both ends is reported, not counted as an edge. To show a reader what changed, `snapshot save` before, change the diagram, then `compare <snapshot> --out <name>` writes a before and an after picture with the differences coloured.
 
 ## Workflow: Check your work
 
