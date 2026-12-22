@@ -5,7 +5,7 @@ import { printJson } from '../util.js';
 import { ensureCanvasRunning } from '../../core/spawn.js';
 import { getElements } from '../../core/canvas-client.js';
 import { frameScope } from '../../core/frame-ops.js';
-import { checkEvidence } from '../../core/evidence.js';
+import { checkEvidence, isWeakQuote } from '../../core/evidence.js';
 
 // Checks the evidence on the canvas against the files it names, which are read from here (the canvas server may be elsewhere).
 export async function evidence(argv: string[]): Promise<void> {
@@ -26,11 +26,14 @@ export async function evidence(argv: string[]): Promise<void> {
   };
   const { reports, invalid } = checkEvidence(scope ? all.filter(e => e.id === scope.id || e.frameId === scope.id) : all, read);
   const problems = reports.filter(r => r.status !== 'ok' && r.status !== 'unchecked');
+  const weak = reports.filter(r => r.status === 'ok' && r.evidence.grade === 'cited' && isWeakQuote(r.evidence.quote!));
   printJson({
     checked: reports.length,
     ok: reports.filter(r => r.status === 'ok').length,
     unchecked: reports.filter(r => r.status === 'unchecked').length,
     problems: problems.map(({ id, label, evidence: e, status }) => ({ id, ...(label ? { label } : {}), status, file: e.file, lines: e.lines })),
+    // Not a failure: the quote is there, it just proves little.
+    ...(weak.length ? { weak: weak.map(({ id, label, evidence: e }) => ({ id, ...(label ? { label } : {}), quote: e.quote, file: e.file, lines: e.lines })) } : {}),
     ...(invalid.length ? { invalid } : {})
   });
   if (problems.length || invalid.length) process.exitCode = 1;

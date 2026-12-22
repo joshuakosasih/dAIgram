@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EvidenceSchema, checkEvidence, verifyEvidence } from '../dist/core/evidence.js';
+import { EvidenceSchema, checkEvidence, isWeakQuote, verifyEvidence } from '../dist/core/evidence.js';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
@@ -43,6 +43,11 @@ await check('a cited quote is looked for in the cited lines, whatever the spacin
   assert.equal(verifyEvidence({ grade: 'inferred' }, read), 'unchecked');
   assert.equal(verifyEvidence({ grade: 'parsed', file: 'src/pay.ts', lines: [8, 8] }, file => `${source}\n`), 'lines-out-of-range', 'a final newline does not make another line');
   assert.equal(verifyEvidence({ grade: 'parsed', file: 'e.txt', lines: [1, 1] }, () => ''), 'lines-out-of-range', 'an empty file has no lines');
+});
+
+await check('a quote that proves little is called weak', () => {
+  for (const weak of [')', 'x', 'else', '  // charge the order total', '<!-- pay -->']) assert.equal(isWeakQuote(weak), true, weak);
+  for (const fine of ['return charge(order.total);', 'POST /orders', '# Payments', 'export function pay']) assert.equal(isWeakQuote(fine), false, fine);
 });
 
 await check('every element that carries evidence is reported, and a stored one that is not valid is named', () => {
