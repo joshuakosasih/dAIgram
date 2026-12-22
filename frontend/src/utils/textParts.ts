@@ -78,15 +78,14 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
   const room = shape.y + shape.height - SHAPE_PAD - (top + sub.height)
   const grow = room < 0 ? -room * 2 : 0
   const height = shape.height + grow
-  const [shapeY, labelY] = [shape.y - grow / 2, label ? shape.y - grow / 2 + height / 2 + shift.y - label.height / 2 : 0]
-  const grown = withClaim(touch(shape, { y: shapeY, height }), sub.id)
+  const grown = withClaim(touch(shape, { y: shape.y - grow / 2, height }), sub.id)
   const scene = elements.map((e) => {
     if (e.id === shape.id) return grown
     if (grow && e.groupIds.includes(`${shape.id}:shape`) && e.id !== label?.id) return stretched(e, shape, grown)
-    if (label && e.id === label.id) return touch(e, { y: labelY })
+    if (label && e.id === label.id) return touch(e, { y: middleY - label.height / 2 })
     return e
   })
-  const placed = stamp(touch(sub, { x: cx - sub.width / 2, y: (label ? labelY + label.height : labelBottom) + GAP }), grown)
+  const placed = stamp(touch(sub, { x: cx - sub.width / 2, y: top }), grown)
   // Right after its shape, so it is drawn on top of it.
   const at = scene.findIndex((e) => e.id === shape.id)
   return { scene: [...scene.slice(0, at + 1), placed, ...scene.slice(at + 1)], added: sub.id }

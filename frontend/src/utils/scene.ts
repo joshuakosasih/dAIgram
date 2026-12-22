@@ -455,5 +455,5 @@ export const prepareServerScene = (
     { repairBindings: true, refreshDimensions: opts.refreshDimensions ?? false }
   )
   assertScenePreserved(labelsFollowContainer(elements, convertedById), restored)
-  return (withShapeLabelsPlaced(restored) as ExcalidrawElement[] | null) ?? restored
+  return withShapeLabelsPlaced(restored) ?? restored
 }

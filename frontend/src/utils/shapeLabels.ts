@@ -2,7 +2,7 @@ import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
 // The editor centres a label in its box, but a cylinder's lid takes the top of a database and the left of a queue, so their
-// centred labels sit in the middle of what is left. The sizes are those of src/core/shapes.ts, as is labelShift in expand-elements.ts.
+// centred labels sit in the middle of what is left. The sizes are lidSize in src/core/shapes.ts: keep in step.
 export function shapeShift(box: ExcalidrawElement, textAlign = 'center', verticalAlign = 'middle'): { x: number; y: number } {
   const kind = (box.customData?.intent as { kind?: string } | undefined)?.kind
   const along = kind === 'queue' && textAlign === 'center' ? Math.min(28, box.width / 3) / 2 : 0

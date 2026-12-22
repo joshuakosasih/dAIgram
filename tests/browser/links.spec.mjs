@@ -22,7 +22,6 @@ async function open(page, request, elements = scene()) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
-  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
   await settled(page, BLUE);
 }
 
@@ -52,8 +51,7 @@ test('a plain click only selects the node, and Alt+Left goes back through two ju
   await expect(page.locator('.link-back')).toHaveCount(0);
   await ctrlClick(page, box, 'Control');
   await on(page, 'Beta');
-  await settled(page, [255, 201, 201]);
-  const home = await paintedBox(page, [255, 201, 201]);
+  const home = await settled(page, [255, 201, 201]);
   await ctrlClick(page, home, 'Control');
   await on(page, 'Alpha');
   await page.waitForTimeout(800); // the glide settles before the keys and clicks that follow

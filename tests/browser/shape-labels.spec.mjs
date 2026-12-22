@@ -11,25 +11,6 @@ const offsets = async (request) => {
   });
 };
 
-test('the label of a database sits below its lid and of a queue beside its end, and stays there when moved', async ({ page, request }) => {
-  await request.post('/api/elements/sync', { data: { elements: [] } });
-  const res = await request.post('/mcp', { headers: { accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'layout_diagram', arguments: { nodes: [{ id: 'd', label: 'Data', kind: 'database' }, { id: 'q', label: 'Jobs', kind: 'queue' }], edges: [] } } } });
-  expect(res.ok()).toBe(true);
-  await page.goto('/');
-  await page.waitForTimeout(2000);
-  const sync = async () => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); };
-  await sync();
-  const before = await offsets(request);
-  expect(before[0][0]).toBe(0);
-  expect(before[0][1]).toBeGreaterThan(8);
-  expect(before[1][0]).toBeGreaterThan(8);
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('Shift+ArrowRight');
-  await page.waitForTimeout(500);
-  await sync();
-  expect(await offsets(request)).toEqual(before);
-});
-
 const draw = async (request, nodes) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/mcp', { headers: { accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'layout_diagram', arguments: { nodes, edges: [] } } } });
@@ -37,6 +18,21 @@ const draw = async (request, nodes) => {
 const open = async page => { await page.goto('/'); await page.waitForTimeout(2000); };
 const synced = async (page, request) => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); return elements(request); };
 const parts = (all, id) => [all.find(e => e.id === id), all.find(e => e.type === 'text' && e.containerId === id)];
+
+test('the label of a database sits below its lid and of a queue beside its end, and stays there when moved', async ({ page, request }) => {
+  await draw(request, [{ id: 'd', label: 'Data', kind: 'database' }, { id: 'q', label: 'Jobs', kind: 'queue' }]);
+  await open(page);
+  await synced(page, request);
+  const before = await offsets(request);
+  expect(before[0][0]).toBe(0);
+  expect(before[0][1]).toBeGreaterThan(8);
+  expect(before[1][0]).toBeGreaterThan(8);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForTimeout(500);
+  await synced(page, request);
+  expect(await offsets(request)).toEqual(before);
+});
 
 test('a subtext of a database goes under its label, not over it', async ({ page, request }) => {
   await draw(request, [{ id: 'd', label: 'Data', kind: 'database' }]);
@@ -70,7 +66,6 @@ test('a label aligned to the top stays there, and a turned database keeps its la
   await open(page);
   let [now, label] = parts(await synced(page, request), 'd');
   expect(label.y + label.height / 2, 'upside down, the lid is below').toBeLessThan(now.y + now.height / 2 - 8);
-  await page.evaluate(() => {});
   await request.put(`/api/elements/${label.id}`, { data: { verticalAlign: 'top', y: box.y + 5 } });
   await page.waitForTimeout(800);
   [now, label] = parts(await synced(page, request), 'd');

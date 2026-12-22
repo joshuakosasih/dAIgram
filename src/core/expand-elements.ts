@@ -1,4 +1,5 @@
 import { ServerElement, normalizeFontFamily } from '../types.js';
+import { lidSize } from './shapes.js';
 
 // Expand the server's agent-friendly element format into real Excalidraw
 // elements: strip server metadata, add Excalidraw defaults, generate bound
@@ -95,8 +96,8 @@ export function anchorElbowArrows<T extends { id?: string; type: string }>(eleme
 // left, as in frontend/src/utils/shapeLabels.ts.
 const labelShift = (box: Record<string, any>, label: { textAlign?: string; verticalAlign?: string } | undefined): { x: number; y: number } => {
   const kind = box.customData?.intent?.kind;
-  const along = kind === 'queue' && (label?.textAlign ?? 'center') === 'center' ? Math.min(28, (box.width ?? 0) / 3) / 2 : 0;
-  const down = kind === 'database' && (label?.verticalAlign ?? 'middle') === 'middle' ? Math.min(26, (box.height ?? 0) / 3) / 2 : 0;
+  const along = kind === 'queue' && (label?.textAlign ?? 'center') === 'center' ? lidSize('queue', box.width ?? 0, box.height ?? 0) / 2 : 0;
+  const down = kind === 'database' && (label?.verticalAlign ?? 'middle') === 'middle' ? lidSize('database', box.width ?? 0, box.height ?? 0) / 2 : 0;
   const [sin, cos] = [Math.sin(box.angle ?? 0), Math.cos(box.angle ?? 0)];
   return { x: along * cos - down * sin, y: along * sin + down * cos };
 };
@@ -265,7 +266,7 @@ export function expandElementsForExport(
         textW = containerW - 20;
         textH = containerH / 2;
         const shift = labelShift(base, label);
-        if (shift.x || shift.y) textAngle = base.angle;
+        textAngle = base.angle ?? 0;
         textX += shift.x;
         textY += shift.y;
       }
