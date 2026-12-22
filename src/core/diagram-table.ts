@@ -1,12 +1,11 @@
 import type { ServerElement } from '../types.js';
-import { sizeNode, PALETTE, type DiagramRow } from './diagram-layout.js';
-import type { ColorName } from './diagram-layout.js';
+import { sizeNode, type DiagramRow } from './diagram-layout.js';
 import type { ExtractedNode } from './diagram-extract.js';
 import type { Box } from './diagram-update.js';
 
 // The columns of a table already on the canvas: what to write so its rows are the ones given, the table staying where it is.
 
-const STYLE = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeStyle', 'strokeWidth', 'roughness', 'roundness', 'opacity', 'fontSize', 'fontFamily', 'frameId'] as const;
+const STYLE = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeStyle', 'strokeWidth', 'roughness', 'roundness', 'opacity', 'fontSize', 'fontFamily'] as const;
 
 export interface TablePlan {
   /** Geometry and text of what stays: the card, the title bar, and each row kept (its arrows stay joined to it). */
@@ -34,15 +33,17 @@ export function shiftTable(plan: TablePlan, dx: number): void {
   plan.box = { ...plan.box, x: plan.box.x + dx };
 }
 
-export function planRows(all: readonly ServerElement[], node: ExtractedNode, rows: DiagramRow[], label: string, color: ColorName | undefined, taken: Set<string>): TablePlan {
+export function planRows(all: readonly ServerElement[], node: ExtractedNode, rows: DiagramRow[], label: string, taken: Set<string>): TablePlan {
   const card = all.find(e => e.id === node.element)!;
   const header = all.find(e => e.id === node.parts?.header);
   const lane = card.groupIds?.[0];
   if (node.kind !== 'table' || !header || !lane) throw new Error(`"${node.label || node.id}" is not a table drawn with its columns, so its rows cannot be changed`);
   const columnOf = (e: ServerElement): string => String((e.customData?.intent as { column?: string } | undefined)?.column ?? '');
   const old = all.filter(e => e.groupIds?.[0] === lane && (e.customData?.intent as { part?: string } | undefined)?.part === 'row').sort((a, b) => a.y - b.y);
+  // A copy of a table keeps the original's intent id, which is what says a row is one of its own.
+  const intentId = String((card.customData?.intent as { id?: string } | undefined)?.id ?? node.id);
   // Drawn afresh in the same place, for each row's text and the width they need.
-  const drawn = sizeNode({ id: node.id, kind: 'table', label, rows }, '', { header: header.id, body: `${node.id}-body` }).build(card.x, card.y);
+  const drawn = sizeNode({ id: intentId, kind: 'table', label, rows }, '', { header: header.id, body: `${intentId}-body` }).build(card.x, card.y);
   const fresh = drawn.slice(2);
   const width = Math.max(card.width ?? 0, Number(drawn[0]!.width));
   const height = Number(old[0]?.height ?? fresh[0]?.height ?? 0);
@@ -69,7 +70,7 @@ export function planRows(all: readonly ServerElement[], node: ExtractedNode, row
       id = `${card.id}:row-${n}`;
       taken.add(id);
       const style = like ? Object.fromEntries(STYLE.filter(key => like[key] !== undefined).map(key => [key, like[key]])) : {};
-      plan.created.push({ ...made, type: 'rectangle', ...style, ...(color ? { strokeColor: PALETTE[color].stroke } : {}), ...at, id, groupIds: card.groupIds });
+      plan.created.push({ ...made, type: 'rectangle', ...style, ...at, id, groupIds: card.groupIds, ...(card.frameId ? { frameId: card.frameId } : {}) });
       plan.added.push(row.name);
     }
     plan.columns[row.name] ??= id;

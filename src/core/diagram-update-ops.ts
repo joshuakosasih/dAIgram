@@ -137,7 +137,8 @@ export async function updateDiagram(args: unknown) {
   for (const edit of change?.nodes ?? []) {
     if (!edit.rows) continue;
     const node = live(edit.node);
-    const plan = planRows(all, node, edit.rows, edit.label ?? node.label, edit.color, takenIds);
+    if (tables.some(t => t.node.id === node.id)) throw new Error(`The rows of ${named(node)} are given twice`);
+    const plan = planRows(all, node, edit.rows, edit.label ?? node.label, takenIds);
     tables.push({ node, plan });
     // New arrows are joined to the columns as they will be.
     node.columns = plan.columns;
@@ -257,10 +258,14 @@ export async function updateDiagram(args: unknown) {
   // A table that grows is not moved, and nothing else is: its groups stretch to hold it where they can.
   for (const { node, plan } of tables) {
     const before = boxOf(byElement.get(node.element)!);
-    const own = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(plan.columns), ...plan.removed]);
-    const others = remaining.filter(e => !own.has(e.id) && ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group).map(boxOf);
-    // Too close is when no arrow could run between them.
-    const crowds = (box: Box): boolean => others.some(o => !clear(box, [o]) && clear(before, [o]));
+    // The other shapes as they will be: a table already placed by this request counts at its new size.
+    const done = tables.slice(0, tables.findIndex(t => t.node.id === node.id));
+    const own = new Set([node.element, ...Object.values(node.parts ?? {}), ...Object.values(plan.columns), ...plan.removed,
+      ...done.flatMap(t => [t.node.element, ...Object.values(t.node.parts ?? {}), ...Object.values(t.plan.columns)])]);
+    const others = [...remaining.filter(e => !own.has(e.id) && ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group).map(boxOf), ...done.map(t => t.plan.box)];
+    // Too close is when no arrow could run between them; covering counts even for a shape that was close already.
+    const meets = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const crowds = (box: Box): boolean => others.some(o => (!clear(box, [o]) && clear(before, [o])) || (meets(box, o) && !meets(before, o)));
     // A wider table grows to the left instead, its right edge kept, when only that side has the room.
     const wider = plan.box.width - before.width;
     const leftward = { ...plan.box, x: plan.box.x - wider };
@@ -392,7 +397,10 @@ export async function updateDiagram(args: unknown) {
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
-  if (arrows.length) await routeArrowsStrict(arrows);
+  // An arrow a browser saved carries only bindings, which moving a row does not follow, so it is routed again.
+  const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
+  const followers = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !gone.has(e.id) && arrowEnds(e).some(end => end && resized.has(end))).map(e => e.id);
+  if (arrows.length || followers.length) await routeArrowsStrict([...arrows, ...followers]);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
   let frameGrew = scope && created.length ? await growFrame(scope, created.filter(e => e.frameId === scope.frame.id)) : undefined;
   for (const { node, plan } of tables) {

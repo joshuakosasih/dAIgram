@@ -500,6 +500,37 @@ try {
     assert.deepEqual((await tool('check_layout', {})).issues, []);
   });
 
+  const byBindings = async () => {
+    // As a browser saves them: bindings, and no start or end.
+    const drawn = await scene();
+    const all = drawn.map(e => (e.type === 'arrow' ? { ...e, start: undefined, end: undefined, startBinding: { elementId: e.start?.id ?? e.startBinding?.elementId, focus: 0, gap: 1 }, endBinding: { elementId: e.end?.id ?? e.endBinding?.elementId, focus: 0, gap: 1 } }
+      : { ...e, boundElements: [...(e.boundElements ?? []).filter(b => b.type !== 'arrow'), ...drawn.filter(a => a.type === 'arrow' && [a.start?.id, a.end?.id].includes(e.id)).map(a => ({ id: a.id, type: 'arrow' }))] }));
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: all }) });
+  };
+
+  await check('arrows a browser saved follow their rows too', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    await byBindings();
+    await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [{ name: 'a' }, { name: 'b' }, ...er.nodes[1].rows] }] } });
+    assert.deepEqual((await tool('check_layout', {})).issues.filter(i => /detached|broken/.test(i.kind)), []);
+  });
+
+  await check('a copied table, an empty one on a frame, and the same table twice', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });
+    await tool('duplicate_elements', { elementIds: ['t'], offsetX: 600 });
+    const copy = (await tool('extract_diagram', {})).nodes.find(n => n.id !== 't').id;
+    await tool('update_diagram', { change: { nodes: [{ node: copy, rows: [{ name: 'a' }, { name: 'b' }] }] } });
+    await tool('update_diagram', { add: { nodes: [{ id: 'n' }], edges: [{ from: copy, to: 'n', fromColumn: 'b' }] } });
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'a' }] }, { node: 't', rows: [{ name: 'c' }] }] } }), /twice/);
+    await clear();
+    await fetch(`${base}/api/elements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'f', type: 'frame', x: 0, y: 0, width: 800, height: 600, name: 'F' }) });
+    await tool('layout_diagram', { nodes: [{ id: 'e', kind: 'table', rows: [] }], frame: 'F' });
+    await tool('update_diagram', { change: { nodes: [{ node: 'e', rows: [{ name: 'a' }] }] } });
+    assert.ok((await scene()).filter(x => x.customData?.intent?.part === 'row').every(x => x.frameId === 'f'));
+  });
+
   await check('rows can be set only on a table', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'a' }] });
