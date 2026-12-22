@@ -8,6 +8,8 @@ export interface Comparison {
   removed: { nodes: string[]; edges: string[]; groups: string[] };
   /** What a node, arrow or group that is in both says differently; `rows` gives a card's lines that went (before) and came (after). */
   changed: Array<{ name: string; what: string; before: string; after: string }>;
+  /** What could not be read as part of a diagram, such as an arrow not attached at both ends. */
+  warnings?: string[];
 }
 
 /** The two scenes redrawn to be looked at side by side: what differs is coloured, the rest is faded. */
@@ -188,5 +190,6 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   });
   const [added, removed] = [listed(after, came), listed(before, gone)];
   const same = [...Object.values(added), ...Object.values(removed), changed].every(list => list.length === 0);
-  return { comparison: { same, added, removed, changed }, scenes: { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) } };
+  const warnings = [...new Set([...before.warnings, ...after.warnings])];
+  return { comparison: { same, added, removed, changed, ...(warnings.length ? { warnings } : {}) }, scenes: { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) } };
 }

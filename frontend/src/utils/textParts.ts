@@ -33,10 +33,16 @@ const middle = (e: ExcalidrawElement): [number, number] => [e.x + e.width / 2, e
 
 /** The subtext a shape says is its own; the subtext says which shape it is under, so a copy of both can be told from the original. */
 const claimOf = (shape: ExcalidrawElement): string | undefined => (typeof data(shape).subtext === 'string' ? (data(shape).subtext as string) : undefined)
-const withClaim = <T extends ExcalidrawElement>(shape: T, subId: string | undefined): T => {
-  const { subtext: _claimed, subtextGrew: _grew, ...rest } = data(shape)
-  return touch(shape, { customData: subId ? { ...rest, subtext: subId } : rest } as Partial<T>)
+// `grew` is how much the box grew for the subtext alone; it is given back with the subtext, so it goes only when the claim does.
+const withClaim = <T extends ExcalidrawElement>(shape: T, subId: string | undefined, grew?: number): T => {
+  const { subtext: _claimed, subtextGrew, ...rest } = data(shape)
+  const kept = grew ?? subtextGrew
+  return touch(shape, { customData: subId ? { ...rest, subtext: subId, ...(kept === undefined ? {} : { subtextGrew: kept }) } : rest } as Partial<T>)
 }
+
+/** Whether this is a drawn piece that stretches with its shape; a person's figure keeps its size. */
+const stretches = (piece: ExcalidrawElement, shape: ExcalidrawElement): boolean =>
+  (data(shape).intent as { kind?: string } | undefined)?.kind !== 'person' && piece.groupIds.includes(`${shape.id}:shape`) && !(piece.type === 'text' && piece.containerId === shape.id)
 
 // Under a bottom-aligned label the subtext keeps its place against the shape's bottom edge, where the label is, not its middle.
 const anchor = (shape: ExcalidrawElement, sub: ExcalidrawElement): [number, number] =>
@@ -73,25 +79,23 @@ function stretched(piece: ExcalidrawElement, from: ExcalidrawElement, to: Excali
 export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added: string } {
   const label = elements.find((e): e is ExcalidrawTextElement => e.type === 'text' && !e.isDeleted && e.containerId === shape.id)
   const sub = subtextElement(undefined, text, shape)
-  const person = (shape.customData?.intent as { kind?: string } | undefined)?.kind === 'person'
   const shift = shapeShift(shape)
   const cx = shape.x + shape.width / 2 + shift.x
   // A label in the middle (below a database's lid) stays there and the box grows about it; under a label aligned to the top or
   // bottom the box grows downward, and a bottom one (a person's) keeps its place above the subtext.
   const aligned = label && label.verticalAlign !== 'middle'
+  // Under a bottom-aligned label the box grows for the subtext alone.
+  const below = label?.verticalAlign === 'bottom'
   const middleY = shape.y + shape.height / 2 + shift.y
   const labelBottom = aligned ? label.y + label.height : label ? middleY + label.height / 2 : middleY - sub.height / 2 - SUBTEXT_GAP
   const top = labelBottom + SUBTEXT_GAP
   const short = top + sub.height + SHAPE_PAD - (shape.y + shape.height)
-  const grow = label?.verticalAlign === 'bottom' ? sub.height + SUBTEXT_GAP : Math.max(0, aligned ? short : short * 2)
+  const grow = below ? sub.height + SUBTEXT_GAP : Math.max(0, aligned ? short : short * 2)
   const height = shape.height + grow
-  // Under a bottom-aligned label the box grows for the subtext alone, so it remembers by how much, to give it back.
-  const below = label?.verticalAlign === 'bottom'
-  const claimed = withClaim(touch(shape, { y: aligned ? shape.y : shape.y - grow / 2, height }), sub.id)
-  const grown = below ? touch(claimed, { customData: { ...data(claimed), subtextGrew: grow } } as Partial<ExcalidrawElement>) : claimed
+  const grown = withClaim(touch(shape, { y: aligned ? shape.y : shape.y - grow / 2, height }), sub.id, below ? grow : undefined)
   const scene = elements.map((e) => {
     if (e.id === shape.id) return grown
-    if (grow && !person && e.groupIds.includes(`${shape.id}:shape`) && e.id !== label?.id) return stretched(e, shape, grown)
+    if (grow && stretches(e, shape)) return stretched(e, shape, grown)
     if (label && !aligned && e.id === label.id) return touch(e, { y: middleY - label.height / 2 })
     return e
   })
@@ -107,12 +111,10 @@ export function withSubtext(elements: readonly ExcalidrawElement[], shape: Excal
   if (!text.trim()) {
     if (!current) return { scene: [...elements] }
     const shrunk = touch(shape, { height: shape.height - Number(data(shape).subtextGrew ?? 0) })
-    const person = (data(shape).intent as { kind?: string } | undefined)?.kind === 'person'
     return { scene: elements.map((e) => {
       if (e.id === current.id) return touch(e, { isDeleted: true })
       if (e.id === shape.id) return withClaim(shrunk, undefined)
-      const drawn = shrunk.height !== shape.height && !person && e.groupIds.includes(`${shape.id}:shape`) && !(e.type === 'text' && e.containerId === shape.id)
-      return drawn ? stretched(e, shape, shrunk) : e
+      return shrunk.height !== shape.height && stretches(e, shape) ? stretched(e, shape, shrunk) : e
     }) }
   }
   if (!current) return withSubtextAdded(elements, shape, text.trim())

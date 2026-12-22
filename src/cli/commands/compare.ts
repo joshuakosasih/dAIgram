@@ -2,12 +2,13 @@ import fs from 'fs';
 import { CliUsageError, parseArgs } from '../args.js';
 import { printJson } from '../util.js';
 import { ensureCanvasRunning } from '../../core/spawn.js';
+import { decodeSceneInput } from '../../core/scene-input.js';
 import { compareScenes } from '../../core/canvas-client.js';
 
 // A file is read here (the canvas server may be elsewhere); any other name is a snapshot on the canvas.
 function sceneRef(value: string): string | object[] {
-  if (!/\.(excalidraw|json)$/i.test(value)) return value;
-  const parsed = JSON.parse(fs.readFileSync(value, 'utf-8')) as { elements?: object[] } | object[];
+  if (!/\.(excalidraw|excalidraw\.md|excalidraw\.png|json)$/i.test(value)) return value;
+  const parsed = JSON.parse(decodeSceneInput(fs.readFileSync(value))) as { elements?: object[] } | object[];
   const elements = Array.isArray(parsed) ? parsed : parsed.elements;
   if (!elements) throw new CliUsageError(`${value} holds no elements`);
   return elements;
