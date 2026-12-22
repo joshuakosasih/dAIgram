@@ -1841,6 +1841,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             template={evidenceTemplate}
             selected={viewState?.selectedElementIds ?? {}}
             toScreen={sceneToLayer}
+            zoom={viewState?.zoom.value ?? 1}
             onSelect={(id) => excalidrawAPI?.updateScene({ appState: { selectedElementIds: { [id]: true } }, captureUpdate: CaptureUpdateAction.NEVER })}
           />
         )}

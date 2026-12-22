@@ -341,7 +341,7 @@ When the diagram describes code you can read, say where each box and arrow comes
 
 To correct it on a drawn element (a sequence diagram has no `update_diagram`), find the element id with `extract` and set only the evidence: `daigram update <id> --set '{"customData":{"evidence":{...}}}'`.
 
-Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader.
+Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. Fix the ones it lists as `weak` too: quote the line that shows the claim, not a comment or a few characters. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader.
 
 ## Workflow: Read the structure back
 

@@ -100,3 +100,32 @@ test('a turned queue that grows for a subtext keeps its end on its body', async 
   expect(all.find(e => e.id === 'q').height).toBeGreaterThan(box.height);
   expect(Math.abs(middleY(end) - middleY(before))).toBeLessThan(2);
 });
+
+test('a subtext of a person goes under its name, below the figure, and stays there', async ({ page, request }) => {
+  await draw(request, [{ id: 'u', label: 'Customer', kind: 'person' }]);
+  await open(page);
+  let all = await synced(page, request);
+  const [box, name] = parts(all, 'u');
+  const body = all.find(e => e.id === 'u:body');
+  await page.keyboard.down('Control');
+  await page.mouse.click(box.x, box.y + box.height / 2 + 52);
+  await page.keyboard.up('Control');
+  const field = page.getByRole('textbox', { name: 'Subtext' });
+  await field.fill('pays online');
+  await field.press('Enter');
+  await page.waitForTimeout(500);
+  const check = async () => {
+    all = await synced(page, request);
+    const [grown, label] = parts(all, 'u');
+    const sub = all.find(e => e.customData?.subtextOf === 'u');
+    expect(Math.abs(label.y - grown.y - (name.y - box.y)), 'the name stays under the figure').toBeLessThan(1);
+    expect(sub.y).toBeGreaterThanOrEqual(label.y + label.height);
+    expect(sub.y + sub.height).toBeLessThanOrEqual(grown.y + grown.height);
+    expect(all.find(e => e.id === 'u:body').height).toBe(body.height);
+  };
+  await check();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForTimeout(500);
+  await check();
+});
