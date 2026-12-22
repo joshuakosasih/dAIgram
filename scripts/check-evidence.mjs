@@ -181,6 +181,14 @@ try {
     assert.equal(got.z.includes('new'), !out.warnings?.some(w => w.includes('not in the group')), 'the warning says what happened');
   });
 
+  await check('a spot inside the group that would stretch it over a shape is passed over for another inside it', async () => {
+    await put([zone('z', 0, 0, 900, 600), ...[24, 174, 324, 474, 624].map((x, i) => node(`m${i}`, x, 44)), node('edge', 850, 400)]);
+    const out = await tool('update_diagram', { add: { nodes: [{ id: 'new', group: 'z' }] } });
+    assert.ok(!out.warnings, JSON.stringify(out.warnings));
+    const got = await members();
+    assert.ok(got.z.includes('new') && !got.z.includes('edge'), JSON.stringify(got.z));
+  });
+
   await check('daigram evidence check reads the files from here: ok, a quote that is not there, a file that is not there, and a path that leaves the root', async () => {
     await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
     const repo = mkdtempSync(join(tmpdir(), 'evidence-'));
