@@ -149,6 +149,38 @@ try {
     assert.ok(group.nodes.includes('tokens') || result.warnings?.some(w => /not in the group/.test(w)), 'it is in the group, or the reply says why not');
   });
 
+  const put = async elements => fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements }) });
+  const rect = (id, x, y, width, height, customData) => ({ id, type: 'rectangle', x, y, width, height, customData });
+  const node = (id, x, y, width = 120, height = 60) => rect(id, x, y, width, height, { intent: { id, kind: 'box' } });
+  const zone = (id, x, y, width, height) => rect(id, x, y, width, height, { intent: { group: id } });
+  const members = async () => Object.fromEntries((await tool('extract_diagram', {})).groups.map(g => [g.id, g.nodes]));
+
+  await check('a shape sticking out over a group edge does not stop a node being added to the group', async () => {
+    await put([zone('z', 0, 0, 900, 600), node('a', 100, 100), node('edge', 820, 300)]);
+    const out = await tool('update_diagram', { add: { nodes: [{ id: 'new', group: 'z' }], edges: [{ from: 'a', to: 'new' }] } });
+    assert.ok(!out.warnings, JSON.stringify(out.warnings));
+    assert.ok((await members()).z.includes('new'));
+  });
+
+  await check('a group around the group does not stretch over a shape either', async () => {
+    await put([zone('outer', -150, 0, 550, 300), zone('inner', 24, 50, 350, 226), node('a', 60, 110, 280, 130), node('b', -130, 330)]);
+    const out = await tool('update_diagram', { add: { nodes: [{ id: 'n1', group: 'inner' }, { id: 'n2', group: 'inner' }, { id: 'n3', group: 'inner' }] } });
+    const got = await members();
+    assert.ok(!got.outer.includes('b'), JSON.stringify(got));
+    for (const id of ['n1', 'n2', 'n3']) assert.ok(got.inner.includes(id) || out.warnings?.some(w => w.includes(`"${id}"`)), id);
+  });
+
+  await check('with no room in a group on a frame, the new node stays on the frame and out of the group', async () => {
+    await put([{ id: 'F', type: 'frame', name: 'F', x: 0, y: 0, width: 700, height: 600 },
+      ...[zone('z', 200, 200, 200, 150), node('a', 240, 250), node('l', 40, 210, 120, 130), node('r', 420, 150, 120, 300), node('b', 150, 370, 300), node('t', 150, 120, 300)].map(e => ({ ...e, frameId: 'F' }))]);
+    const out = await tool('update_diagram', { frame: 'F', add: { nodes: [{ id: 'new', group: 'z' }], edges: [{ from: 'a', to: 'new' }] } });
+    const added = (await scene()).find(e => e.id === 'new');
+    assert.ok(added.x >= 0 && added.y >= 0, `${added.x},${added.y}`);
+    const got = await members();
+    assert.deepEqual(['l', 'r', 'b', 't'].filter(id => got.z.includes(id)), []);
+    assert.equal(got.z.includes('new'), !out.warnings?.some(w => w.includes('not in the group')), 'the warning says what happened');
+  });
+
   await check('daigram evidence check reads the files from here: ok, a quote that is not there, a file that is not there, and a path that leaves the root', async () => {
     await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
     const repo = mkdtempSync(join(tmpdir(), 'evidence-'));

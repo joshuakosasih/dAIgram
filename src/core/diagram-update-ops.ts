@@ -216,18 +216,34 @@ export async function updateDiagram(args: unknown) {
   }
   const placed = new Map<string, Placed>();
   const grownZones = new Set<string>();
-  const shapeBoxes = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'image'].includes(e.type) && !e.customData?.intent?.group).map(boxOf);
-  const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
   const around = (zone: Box, inner: Box): Box => {
     const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), Math.min(zone.y, inner.y - GROUP_PAD)];
     return { x: x0, y: y0, width: Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD) - x0, height: Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD) - y0 };
   };
-  // Whether a group can stretch to hold `box` without reaching a shape that it does not already hold.
-  const takesNothingIn = (zoneId: string, box: Box): boolean => {
-    const zone = zones.get(zoneId)!;
-    const grown = around(zone, box);
-    return [...shapeBoxes, ...[...placed.values()].map(p => p.box)].every(shape => inside(shape, zone) || !overlaps(shape, grown));
+  // The groups that change to hold `box`: the group itself and every group around it, each at its new size.
+  const stretched = (zoneId: string, box: Box): Map<string, Box> => {
+    const grown = new Map<string, Box>();
+    const hold = (id: string, inner: Box): void => {
+      const zone = grown.get(id) ?? zones.get(id)!;
+      const next = around(zone, inner);
+      if (next.x === zone.x && next.y === zone.y && next.width === zone.width && next.height === zone.height) return;
+      grown.set(id, next);
+      for (const [other, outer] of zones) if (other !== id && inside(zones.get(id)!, outer)) hold(other, next);
+    };
+    hold(zoneId, box);
+    return grown;
   };
+  // A group holds the shapes whose centre is in it (as extract_diagram reads it), so stretching must bring in no new centre.
+  const centreIn = (shape: Box, zone: Box): boolean => {
+    const [x, y] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
+    return x >= zone.x && x <= zone.x + zone.width && y >= zone.y && y <= zone.y + zone.height;
+  };
+  const shapesOn = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'image'].includes(e.type) && !e.customData?.intent?.group);
+  const takesNothingIn = (zoneId: string, box: Box): boolean => [...stretched(zoneId, box)].every(([id, next]) => {
+    const frame = byElement.get(id)!.frameId ?? null;
+    const others = [...shapesOn.filter(e => (e.frameId ?? null) === frame).map(boxOf), ...[...placed.values()].map(p => p.box)];
+    return others.every(shape => centreIn(shape, zones.get(id)!) || !centreIn(shape, next));
+  });
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
@@ -247,23 +263,24 @@ export async function updateDiagram(args: unknown) {
     if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
     const zoneId = wanted === undefined ? undefined : canvas.groups.find(g => g.id === wanted)!.element;
     const sized = built.get(node.id)!;
-    const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)!, accept: (box: Box) => takesNothingIn(zoneId, box) } : {}), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) });
-    const box = { ...at, width: sized.width, height: sized.height };
+    const taken = [...obstacles, ...[...placed.values()].map(p => p.box)];
+    const place = (extra: { within?: Box; accept?: (box: Box) => boolean }): Box => ({
+      ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
+      width: sized.width, height: sized.height
+    });
+    let box = place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {});
     const fits = !zoneId || takesNothingIn(zoneId, box);
-    if (!fits) warnings.push(`"${node.label ?? node.id}" is not in the group: there is no room to stretch it without taking in other shapes`);
+    if (!fits) {
+      warnings.push(`"${node.label ?? node.id}" is not in the group: there is no room to stretch it without taking in other shapes`);
+      // It goes where it would with no group, and outside the one it was meant for.
+      box = place({ accept: at => !centreIn(at, zones.get(zoneId)!) });
+    }
     placed.set(node.id, { box, sized, ...(wanted === undefined || !fits ? {} : { group: wanted }) });
     if (zoneId && fits) {
-      // The group, and any group around it, stretches to hold the node.
-      const hold = (id: string, inner: Box): void => {
-        const zone = zones.get(id)!;
-        const grown = around(zone, inner);
-        if (grown.x !== zone.x || grown.y !== zone.y || grown.width !== zone.width || grown.height !== zone.height) {
-          zones.set(id, grown);
-          grownZones.add(id);
-          for (const [other, outer] of zones) if (other !== id && inside(zone, outer)) hold(other, grown);
-        }
-      };
-      hold(zoneId, box);
+      for (const [id, next] of stretched(zoneId, box)) {
+        zones.set(id, next);
+        grownZones.add(id);
+      }
     }
   }
 
