@@ -128,7 +128,7 @@ try {
     assert.notEqual(clean.status, 0);
     assert.equal(cli(['evidence']).status, 2, 'it needs the word check');
   });
-  await check('GET /api/evidence gives the page the address template of the server, and null without one', async () => {
+  await check('GET /api/evidence gives the page the address template of the server', async () => {
     assert.deepEqual(await (await fetch(`${base}/api/evidence`)).json(), { urlTemplate: 'vscode://file/repo/{file}:{start}' });
   });
 } finally {

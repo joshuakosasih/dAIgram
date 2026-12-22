@@ -1,6 +1,7 @@
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { evidenceOf, evidenceReference, evidenceUrl, sourceTarget } from '../utils/evidence'
-import { badgePoint, shownAt } from '../utils/evidenceHit'
+import { badgePoint } from '../utils/evidenceHit'
+import { shownAt } from '../utils/links'
 
 interface Props {
   elements: readonly ExcalidrawElement[]

@@ -7,6 +7,14 @@ const arrow = { id: 'ar', type: 'arrow', x: 400, y: 300, width: 200, height: 0, 
 const TEMPLATE = 'https://example.test/blob/{commit}/{file}#L{start}-L{end}';
 const URL_OF_RECT = 'https://example.test/blob/a1b2c3d4/src/a%20b/pay.ts#L5-L7';
 
+const altClick = async (page, x, y) => {
+  await page.keyboard.down('Alt');
+  await page.mouse.click(x, y);
+  await page.keyboard.up('Alt');
+};
+const opened = page => page.evaluate(() => window.opened.map(call => call[0]));
+const add = (request, elements) => request.post('/api/elements/batch', { data: { elements } });
+
 async function open(page, request, urlTemplate) {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [rect, plain, arrow] } });
@@ -28,15 +36,11 @@ test('an element with evidence has a badge that links to the source, and the car
 
 test('Alt and a click opens the source of a shape, and is an ordinary click on one with none', async ({ page, request }) => {
   await open(page, request, TEMPLATE);
-  await page.keyboard.down('Alt');
-  await page.mouse.click(180, 292);
-  await page.keyboard.up('Alt');
+  await altClick(page, 180, 292);
   expect(await page.evaluate(() => window.opened)).toEqual([[URL_OF_RECT, '_blank', 'noopener']]);
-  await page.keyboard.down('Alt');
-  await page.mouse.click(180, 452);
-  await page.keyboard.up('Alt');
+  await altClick(page, 180, 452);
   await expect(page.getByRole('group', { name: 'Element actions' }), 'the plain box is selected').toBeVisible();
-  expect(await page.evaluate(() => window.opened.length)).toBe(1);
+  expect(await opened(page)).toHaveLength(1);
 });
 
 test('the badge follows the canvas when it is scrolled', async ({ page, request }) => {
@@ -71,14 +75,6 @@ test('an address that asks for lines is not made up for evidence that has none',
   await open(page, request, TEMPLATE);
   await expect(page.getByRole('button', { name: 'Evidence: parsed · db/001.sql' })).toBeVisible();
 });
-
-const altClick = async (page, x, y) => {
-  await page.keyboard.down('Alt');
-  await page.mouse.click(x, y);
-  await page.keyboard.up('Alt');
-};
-const opened = page => page.evaluate(() => window.opened.map(call => call[0]));
-const add = (request, elements) => request.post('/api/elements/batch', { data: { elements } });
 
 test('Alt and a drag duplicates a shape with evidence and opens nothing', async ({ page, request }) => {
   await open(page, request, TEMPLATE);

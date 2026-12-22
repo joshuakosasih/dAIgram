@@ -1,6 +1,6 @@
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { evidenceOf } from './evidence'
-import { holds, inside } from './links'
+import { holds, inside, shownAt } from './links'
 
 type Point = { x: number; y: number }
 
@@ -22,12 +22,6 @@ export function badgePoint(element: ExcalidrawElement, label: ExcalidrawElement 
   if (i < 0) return { x: element.x, y: element.y }
   const share = lengths[i] ? left / lengths[i]! : 0
   return { x: path[i]!.x + (path[i + 1]!.x - path[i]!.x) * share, y: path[i]!.y + (path[i + 1]!.y - path[i]!.y) * share }
-}
-
-/** Whether a frame shows this point of what it holds: the part outside it is not drawn. */
-export function shownAt(element: ExcalidrawElement, byId: ReadonlyMap<string, ExcalidrawElement>, point: Point): boolean {
-  const frame = element.frameId ? byId.get(element.frameId) : undefined
-  return !frame || inside(frame, point)
 }
 
 /**

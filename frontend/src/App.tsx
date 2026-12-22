@@ -1665,9 +1665,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             // up where it went down, so that Alt+drag still duplicates.
             const onCanvas = event.target instanceof Element && event.target.matches('canvas.interactive')
             if (api && onCanvas && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
-              const found = evidenceAt(api.getSceneElements(), toScene(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
-              const url = found ? evidenceUrl(evidenceTemplate, found) : null
               const { clientX, clientY } = event
+              const found = evidenceAt(api.getSceneElements(), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()))
+              const url = found ? evidenceUrl(evidenceTemplate, found) : null
               if (url) {
                 const press = new AbortController()
                 window.addEventListener('pointerup', (up) => {
@@ -1750,9 +1750,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
               const anchored = anchoredIdsRef.current
               const badged = new Set(changedElements.filter((e) => e.customData?.evidence).map((e) => e.id))
+              const carriesBadge = (e: (typeof changedElements)[number]): boolean => badged.has(e.id) || ('containerId' in e && badged.has(e.containerId ?? ''))
               const watched = changedElements
-                .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id) || badged.has(e.id) || ('containerId' in e && badged.has(e.containerId ?? ''))))
-                .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}${badged.has(e.id) || ('containerId' in e && e.containerId) ? `:${e.version}:${e.angle}:${JSON.stringify(e.customData?.evidence)}` : ''}`)
+                .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id) || carriesBadge(e)))
+                .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}${carriesBadge(e) ? `:${e.version}:${JSON.stringify(e.customData?.evidence)}` : ''}`)
                 .join(',')
               const view = trackViewRef.current
                 ? [appState.scrollX, appState.scrollY, appState.zoom.value, appState.width, appState.height].join('|')
