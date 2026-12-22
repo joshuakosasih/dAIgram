@@ -54,7 +54,6 @@ export const DiagramArgs = z.object({
 /** Lays a described diagram out and draws it: on a frame (positions relative to it) or to the right of what is there. */
 export async function drawDiagram(args: unknown) {
   const { x, y, frame: frameRef, type, ...spec } = DiagramArgs.parse(args);
-  if (type === 'sequence' && [...spec.nodes, ...(spec.edges ?? [])].some(item => item.evidence)) throw new Error('evidence is not kept on a sequence diagram; use a flow diagram, or leave it out');
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
   const taken = new Set(existing.map(e => e.id));

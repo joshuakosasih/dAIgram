@@ -565,6 +565,16 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       version: (existingElement.version || 0) + 1
     });
 
+    // customData is replaced whole, but an edit for something else must not erase where the element came from: only naming
+    // `evidence` changes it, and null removes it.
+    if (updates.customData && existingElement.customData?.evidence !== undefined) {
+      updatedElement.customData = { evidence: existingElement.customData.evidence, ...updates.customData };
+    }
+    if (updatedElement.customData?.evidence === null) {
+      const { evidence: _removed, ...rest } = updatedElement.customData;
+      updatedElement.customData = rest;
+    }
+
     // Keep Excalidraw text source in sync when clients update text via REST.
     // If originalText lags behind text, rendered wrapping/position can drift.
     const hasTextUpdate = Object.prototype.hasOwnProperty.call(body, 'text');
