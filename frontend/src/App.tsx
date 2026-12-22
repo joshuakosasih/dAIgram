@@ -1772,7 +1772,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              subtext={isText || actionable.type === 'arrow' ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
               evidence={evidenceOf(actionable)}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}

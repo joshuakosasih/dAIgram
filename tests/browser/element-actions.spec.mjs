@@ -91,6 +91,7 @@ test('evidence that other tools wrote badly does not break the card, and an arro
   await page.mouse.click(1000, 700);
   await page.mouse.click(500, 352);
   await expect(page.getByRole('group', { name: 'Element actions' }).getByLabel('Evidence')).toContainText('db/001.sql:2');
+  await expect(page.getByRole('textbox', { name: 'Subtext' }), 'an arrow takes no subtext').toHaveCount(0);
 });
 
 test('an element with no evidence has no evidence card', async ({ page }) => {
