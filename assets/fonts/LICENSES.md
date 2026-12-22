@@ -1,5 +1,8 @@
 # Bundled fonts
 
+The built web page also ships Excalidraw's WOFF2 fonts (`dist/frontend/assets/fonts`), unmodified, each under its own
+open licence: SIL OFL 1.1, except Comic Shanns, which is MIT.
+
 These TTF files back the headless renderer (`screenshot`, `export_to_image`,
 `render`) so PNGs and SVGs produced without a browser use the same typefaces as
 the Excalidraw canvas. They are generated from Excalidraw's WOFF2 files by

@@ -216,6 +216,18 @@ export async function updateDiagram(args: unknown) {
   }
   const placed = new Map<string, Placed>();
   const grownZones = new Set<string>();
+  const shapeBoxes = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'image'].includes(e.type) && !e.customData?.intent?.group).map(boxOf);
+  const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const around = (zone: Box, inner: Box): Box => {
+    const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), Math.min(zone.y, inner.y - GROUP_PAD)];
+    return { x: x0, y: y0, width: Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD) - x0, height: Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD) - y0 };
+  };
+  // Whether a group can stretch to hold `box` without reaching a shape that it does not already hold.
+  const takesNothingIn = (zoneId: string, box: Box): boolean => {
+    const zone = zones.get(zoneId)!;
+    const grown = around(zone, box);
+    return [...shapeBoxes, ...[...placed.values()].map(p => p.box)].every(shape => inside(shape, zone) || !overlaps(shape, grown));
+  };
   const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
@@ -235,20 +247,20 @@ export async function updateDiagram(args: unknown) {
     if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
     const zoneId = wanted === undefined ? undefined : canvas.groups.find(g => g.id === wanted)!.element;
     const sized = built.get(node.id)!;
-    const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)! } : {}), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) });
+    const at = placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: [...obstacles, ...[...placed.values()].map(p => p.box)], ...(zoneId ? { within: zones.get(zoneId)!, accept: (box: Box) => takesNothingIn(zoneId, box) } : {}), ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) });
     const box = { ...at, width: sized.width, height: sized.height };
-    placed.set(node.id, { box, sized, ...(wanted === undefined ? {} : { group: wanted }) });
-    if (zoneId) {
+    const fits = !zoneId || takesNothingIn(zoneId, box);
+    if (!fits) warnings.push(`"${node.label ?? node.id}" is not in the group: there is no room to stretch it without taking in other shapes`);
+    placed.set(node.id, { box, sized, ...(wanted === undefined || !fits ? {} : { group: wanted }) });
+    if (zoneId && fits) {
       // The group, and any group around it, stretches to hold the node.
       const hold = (id: string, inner: Box): void => {
         const zone = zones.get(id)!;
-        const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), Math.min(zone.y, inner.y - GROUP_PAD)];
-        const [x1, y1] = [Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD), Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD)];
-        const grown = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+        const grown = around(zone, inner);
         if (grown.x !== zone.x || grown.y !== zone.y || grown.width !== zone.width || grown.height !== zone.height) {
           zones.set(id, grown);
           grownZones.add(id);
-          for (const [other, around] of zones) if (other !== id && inside(zone, around)) hold(other, grown);
+          for (const [other, outer] of zones) if (other !== id && inside(zone, outer)) hold(other, grown);
         }
       };
       hold(zoneId, box);

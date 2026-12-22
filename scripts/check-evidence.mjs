@@ -129,6 +129,26 @@ try {
     assert.equal('evidence' in (await element()), false);
   });
 
+  await check('setting only the evidence on a drawn sequence diagram leaves it a sequence diagram', async () => {
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+    await tool('layout_diagram', { type: 'sequence', idPrefix: 'q-', nodes: [{ id: 'web' }, { id: 'api' }], edges: [{ from: 'web', to: 'api', label: 'pay' }, { from: 'api', to: 'web' }] });
+    const before = await tool('extract_diagram', {});
+    for (const id of [before.nodes[0].element, before.edges[0].element]) await tool('update_element', { id, customData: { evidence: cited } });
+    const after = await tool('extract_diagram', {});
+    assert.equal(after.type, 'sequence');
+    assert.equal(after.edges.length, 2);
+    assert.deepEqual([after.nodes[0].evidence, after.edges[0].evidence], [cited, cited]);
+  });
+
+  await check('a node added to a group never stretches it over a shape that is not in it', async () => {
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+    await tool('layout_diagram', { idPrefix: 'g-', nodes: [{ id: 'svc' }, { id: 'x' }, { id: 'y' }], groups: [{ id: 'd', label: 'data', nodes: ['x', 'y'] }], edges: [{ from: 'svc', to: 'x' }, { from: 'svc', to: 'y' }] });
+    const result = await tool('update_diagram', { add: { nodes: [{ id: 'tokens', group: 'data' }], edges: [{ from: 'svc', to: 'tokens' }] } });
+    const [group] = (await tool('extract_diagram', {})).groups;
+    assert.ok(!group.nodes.includes('svc'), JSON.stringify(group.nodes));
+    assert.ok(group.nodes.includes('tokens') || result.warnings?.some(w => /not in the group/.test(w)), 'it is in the group, or the reply says why not');
+  });
+
   await check('daigram evidence check reads the files from here: ok, a quote that is not there, a file that is not there, and a path that leaves the root', async () => {
     await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
     const repo = mkdtempSync(join(tmpdir(), 'evidence-'));

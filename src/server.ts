@@ -124,17 +124,15 @@ app.use(express.static(staticDir, { redirect: false }));
 // Vite names these files by content hash, so a cached copy is never stale; without this every page load
 // revalidates each of the ~170 chunks, a round trip apiece.
 const HASHED_ASSET = /-[\w-]{8}\.(?:js|css|woff2)$/;
+// Excalidraw's fonts keep their names across versions of the editor (Virgil-Regular.woff2), so a week rather than forever.
+const FONTS_DIR = path.join(__dirname, '../dist/frontend/assets/fonts') + path.sep;
 app.use(express.static(path.join(__dirname, '../dist/frontend'), {
   redirect: false,
-  setHeaders: (res, file) => { if (HASHED_ASSET.test(file)) res.setHeader('Cache-Control', 'max-age=31536000, immutable'); }
+  setHeaders: (res, file) => {
+    if (file.startsWith(FONTS_DIR)) res.setHeader('Cache-Control', 'public, max-age=604800');
+    else if (HASHED_ASSET.test(file)) res.setHeader('Cache-Control', 'max-age=31536000, immutable');
+  }
 }));
-// Excalidraw's fonts, for the page (EXCALIDRAW_ASSET_PATH in index.html) and the export subsetting worker. Some
-// names are not hashed (Virgil-Regular.woff2), so a week rather than forever.
-app.use('/assets/fonts', express.static(
-  path.join(__dirname, '../node_modules/@excalidraw/excalidraw/dist/prod/fonts'),
-  { maxAge: '7d' }
-));
-
 const registry = new CanvasRegistry(durableStateDirectory());
 
 // Connected tabs, by the canvas they opened.
@@ -565,10 +563,14 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       version: (existingElement.version || 0) + 1
     });
 
-    // Replaced whole, but an edit for something else must not erase where the element came from: only naming `evidence` changes it, null removes it.
+    // Replaced whole, except what the diagram is read by: `intent` and `evidence` change only when named, and null removes one.
     if (updates.customData) {
-      const { evidence = existingElement.customData?.evidence, ...rest } = updates.customData as Record<string, unknown>;
-      updatedElement.customData = evidence == null ? rest : { ...rest, evidence };
+      const next: Record<string, unknown> = { ...(updates.customData as Record<string, unknown>) };
+      for (const key of ['intent', 'evidence']) {
+        if (!(key in next)) next[key] = existingElement.customData?.[key];
+        if (next[key] == null) delete next[key];
+      }
+      updatedElement.customData = next;
     }
 
     // Keep Excalidraw text source in sync when clients update text via REST.

@@ -339,6 +339,8 @@ When the diagram describes code you can read, say where each box and arrow comes
 - `inferred`: you believe it but no line shows it. Use it rather than citing something that only looks related.
 - Leave evidence off what is not a claim about the code, such as a title or a note.
 
+To correct it on a drawn element (a sequence diagram has no `update_diagram`), find the element id with `extract` and set only the evidence: `daigram update <id> --set '{"customData":{"evidence":{...}}}'`.
+
 Then run `daigram evidence check --root <repository>` and fix every quote it cannot find. The layout check (`check`, MCP: `check_layout`) counts the inferred ones as `unverified`: tell the reader.
 
 ## Workflow: Read the structure back

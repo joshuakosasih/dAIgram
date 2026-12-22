@@ -230,7 +230,8 @@
         .comment-layer {
             position: absolute;
             inset: 0;
-            overflow: hidden;
+            /* clip, not hidden: focusing a child off screen scrolls a hidden box, and its pins leave the canvas. */
+            overflow: clip;
             pointer-events: none;
             z-index: 5;
         }

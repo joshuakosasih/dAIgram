@@ -161,20 +161,9 @@ RUN PORT=3999 HOST=127.0.0.1 EXPRESS_SERVER_URL=http://127.0.0.1:3999 node dist/
 # TTFs for headless PNG/SVG rendering (resvg reads TTF only, not WOFF2)
 COPY --chown=nodejs:nodejs assets ./assets
 
-# Excalidraw's prod fonts (all font families incl. CJK), served at
-# /assets/fonts (src/server.ts) for the browser tab's export
-# font-subsetting worker. Only the dist/prod/fonts directory ships — not
-# the whole @excalidraw/excalidraw package.
-COPY --chown=nodejs:nodejs --from=frontend-builder \
-     /app/node_modules/@excalidraw/excalidraw/dist/prod/fonts \
-     ./node_modules/@excalidraw/excalidraw/dist/prod/fonts
-
-# Verify the font copies landed (order matters for a readable failure).
-# WOFF2 filenames carry a Vite content hash, so assert the family dir is
-# non-empty rather than checking one specific file.
+# The editor's web fonts come with the built frontend.
 RUN [ -f assets/fonts/Excalifont-Regular.ttf ] && [ -f assets/fonts/CascadiaCode-Regular.ttf ] && [ -f assets/fonts/Virgil-Regular.ttf ] && [ -f assets/fonts/LiberationSans-Regular.ttf ] && \
-    ls node_modules/@excalidraw/excalidraw/dist/prod/fonts/Excalifont/*.woff2 >/dev/null && \
-    ls node_modules/@excalidraw/excalidraw/dist/prod/fonts/Virgil/*.woff2 >/dev/null && \
+    ls dist/frontend/assets/fonts/Excalifont/*.woff2 dist/frontend/assets/fonts/Virgil/*.woff2 >/dev/null && \
     node -e "console.log('fonts OK')"
 
 # Set environment variables with defaults

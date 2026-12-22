@@ -36,6 +36,22 @@ const insideZone = (size: { width: number; height: number }, obstacles: readonly
   return undefined;
 };
 
+// A free spot just outside a zone, under it and then to its right: stretching the zone to there passes over the least.
+const besideZone = (size: { width: number; height: number }, obstacles: readonly Box[], within: Box, accept: (box: Box) => boolean): { x: number; y: number } | undefined => {
+  const [stepX, stepY] = [size.width + GAP / 2, size.height + GAP / 2];
+  for (let row = 0; row < SIDEWAYS; row++) {
+    const under = within.y + within.height + CLEARANCE + row * stepY;
+    for (let x = within.x + GROUP_PAD; x < within.x + within.width; x += stepX) {
+      if (clear({ x, y: under, ...size }, obstacles) && accept({ x, y: under, ...size })) return { x, y: under };
+    }
+    const right = within.x + within.width + CLEARANCE + row * stepX;
+    for (let y = within.y + ZONE_TITLE; y < within.y + within.height; y += stepY) {
+      if (clear({ x: right, y, ...size }, obstacles) && accept({ x: right, y, ...size })) return { x: right, y };
+    }
+  }
+  return undefined;
+};
+
 const rightOfAll = (size: { width: number; height: number }, obstacles: readonly Box[]): { x: number; y: number } =>
   obstacles.length
     ? { x: Math.max(...obstacles.map(o => o.x + o.width)) + GAP * 2, y: Math.min(...obstacles.map(o => o.y)) }
@@ -43,12 +59,12 @@ const rightOfAll = (size: { width: number; height: number }, obstacles: readonly
 
 export function placeNode(
   size: { width: number; height: number },
-  options: { anchors: readonly Anchor[]; direction: 'down' | 'right'; obstacles: readonly Box[]; within?: Box; frame?: Box }
+  options: { anchors: readonly Anchor[]; direction: 'down' | 'right'; obstacles: readonly Box[]; within?: Box; frame?: Box; accept?: (box: Box) => boolean }
 ): { x: number; y: number } {
-  const { anchors, direction, obstacles, within, frame } = options;
+  const { anchors, direction, obstacles, within, frame, accept = () => true } = options;
   // The source of an arrow into the new node leads: the node goes after it.
   const lead = anchors.find(a => a.after) ?? anchors[0];
-  if (!lead) return (within && insideZone(size, obstacles, within)) || rightOfAll(size, obstacles);
+  if (!lead) return (within && (insideZone(size, obstacles, within) || besideZone(size, obstacles, within, accept))) || rightOfAll(size, obstacles);
 
   const down = direction === 'down';
   const [alongSize, acrossSize] = down ? [size.height, size.width] : [size.width, size.height];
@@ -75,12 +91,12 @@ export function placeNode(
       for (let row = 0; row < TRIES; row++) {
         for (const side of sidesInOrder) {
           const box = candidate(row, side, direction);
-          if (clear(box, obstacles) && (!limit || inside(box, limit))) return { x: box.x, y: box.y };
+          if (clear(box, obstacles) && (!limit || inside(box, limit)) && accept(box)) return { x: box.x, y: box.y };
         }
       }
     }
   }
-  return rightOfAll(size, obstacles);
+  return (within && besideZone(size, obstacles, within, accept)) || rightOfAll(size, obstacles);
 }
 
 export const SEQUENCE_UNSUPPORTED = 'update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools';

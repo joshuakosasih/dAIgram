@@ -137,3 +137,37 @@ test('a badge follows evidence that changes, and odd file names neither blank th
   await expect(page.locator('a.evidence-badge')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeVisible();
 });
+
+test('a table and a sequence participant, which are groups, show their evidence in the card and open on Alt and a click', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  const lane = ['p:lane'];
+  await add(request, [
+    { id: 't', type: 'rectangle', x: 100, y: 200, width: 200, height: 90, groupIds: ['tg'], customData: { evidence } },
+    { id: 'th', type: 'rectangle', x: 100, y: 200, width: 200, height: 40, groupIds: ['tg'], backgroundColor: '#a5d8ff', fillStyle: 'solid' },
+    { id: 'p', type: 'rectangle', x: 500, y: 200, width: 160, height: 50, groupIds: lane, backgroundColor: '#a5d8ff', fillStyle: 'solid', customData: { evidence } },
+    { id: 'pl', type: 'rectangle', x: 575, y: 250, width: 10, height: 200, groupIds: lane }
+  ]);
+  await page.route('**/api/evidence', route => route.fulfill({ json: { urlTemplate: TEMPLATE } }));
+  await page.addInitScript(() => { window.opened = []; window.open = (...args) => { window.opened.push(args); return null; }; });
+  await page.goto('/');
+  await page.waitForTimeout(1500);
+  for (const x of [180, 530]) {
+    await page.mouse.click(x, 270);
+    const actions = page.getByRole('group', { name: 'Element actions' });
+    await expect(actions.getByLabel('Evidence')).toContainText('cited');
+    await expect(actions.getByRole('textbox', { name: 'Subtext' }), 'nothing is added to part of a group').toHaveCount(0);
+    await page.mouse.click(900, 650);
+    await altClick(page, x, 270);
+  }
+  expect(await opened(page)).toEqual([URL_OF_RECT, URL_OF_RECT]);
+});
+
+test('tabbing to a badge off the screen leaves every badge where its element is', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  await add(request, [{ ...rect, id: 'far', x: 4000 }]);
+  await expect(page.locator('.evidence-badge')).toHaveCount(3);
+  const first = page.locator('.evidence-badge').first();
+  const before = await first.boundingBox();
+  await page.locator('.evidence-badge').last().focus();
+  expect((await first.boundingBox()).x).toBe(before.x);
+});
