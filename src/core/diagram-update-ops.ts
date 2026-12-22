@@ -397,10 +397,16 @@ export async function updateDiagram(args: unknown) {
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
-  // An arrow a browser saved carries only bindings, which moving a row does not follow, so it is routed again.
+  // An arrow a browser saved carries only bindings, which moving a row does not follow: an elbow arrow is routed again, and a
+  // straight or curved one is told its ends, so that it stays what it is.
   const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
-  const followers = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !gone.has(e.id) && arrowEnds(e).some(end => end && resized.has(end))).map(e => e.id);
-  if (arrows.length || followers.length) await routeArrowsStrict([...arrows, ...followers]);
+  const followers = all.filter(e => e.type === 'arrow' && !gone.has(e.id) && arrowEnds(e).some(end => end && resized.has(end)));
+  const elbows = followers.filter(e => (e as { elbowed?: boolean }).elbowed).map(e => e.id);
+  for (const arrow of followers.filter(e => !elbows.includes(e.id))) {
+    const [start, end] = arrowEnds(arrow);
+    await updateElementStrict({ id: arrow.id, ...(start ? { start: { id: start } } : {}), ...(end ? { end: { id: end } } : {}) } as never);
+  }
+  if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
   let frameGrew = scope && created.length ? await growFrame(scope, created.filter(e => e.frameId === scope.frame.id)) : undefined;
   for (const { node, plan } of tables) {

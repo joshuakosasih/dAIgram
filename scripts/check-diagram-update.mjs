@@ -511,9 +511,12 @@ try {
   await check('arrows a browser saved follow their rows too', async () => {
     await clear();
     await tool('layout_diagram', er);
+    const straight = (await scene()).find(e => e.type === 'arrow').id;
+    await fetch(`${base}/api/elements/${straight}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elbowed: false }) });
     await byBindings();
     await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [{ name: 'a' }, { name: 'b' }, ...er.nodes[1].rows] }] } });
     assert.deepEqual((await tool('check_layout', {})).issues.filter(i => /detached|broken/.test(i.kind)), []);
+    assert.equal((await scene()).find(e => e.id === straight).elbowed, false);
   });
 
   await check('a copied table, an empty one on a frame, and the same table twice', async () => {
