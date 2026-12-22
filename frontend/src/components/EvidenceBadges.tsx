@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { evidenceOf, evidenceReference, evidenceUrl, sourceTarget } from '../utils/evidence'
 import { badgePoint } from '../utils/evidenceHit'
@@ -31,7 +32,7 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom, o
         const at = toScreen(point)
         const url = evidenceUrl(template, evidence)
         const title = [evidence.grade, evidenceReference(evidence)].filter(Boolean).join(' · ')
-        const props = { className: 'evidence-badge', 'data-grade': evidence.grade, title, 'aria-label': `Evidence: ${title}`, style: { left: at.x, top: at.y, scale: String(scale) }, 'data-beside': element.type === 'arrow' && label ? true : undefined }
+        const props = { className: 'evidence-badge', 'data-grade': evidence.grade, title, 'aria-label': `Evidence: ${title}`, style: { left: at.x, top: at.y, '--scale': scale } as CSSProperties, 'data-beside': element.type === 'arrow' && label ? true : undefined }
         return url
           ? <a key={element.id} {...props} href={url} target={sourceTarget(url)} rel="noopener noreferrer">{'</>'}</a>
           : <button key={element.id} {...props} onClick={() => onSelect(element.id)}>{'</>'}</button>

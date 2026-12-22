@@ -59,9 +59,30 @@ try {
 
   await check('added, removed and changed are named, rows included', () => {
     const { comparison } = compareDiagrams(before, after);
-    assert.deepEqual(comparison.added, { nodes: ['Payments'], edges: ['Payments → orders'] });
-    assert.deepEqual(comparison.removed, { nodes: ['Mailer'], edges: ['users → Mailer'] });
+    assert.deepEqual(comparison.added, { nodes: ['Payments'], edges: ['Payments → orders'], groups: [] });
+    assert.deepEqual(comparison.removed, { nodes: ['Mailer'], edges: ['users → Mailer'], groups: [] });
     assert.deepEqual(comparison.changed, [{ name: 'orders', what: 'rows', before: 'total int\nnote text', after: 'total numeric\ncurrency text' }]);
+  });
+
+  const box = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: extra.name ?? id }, ...extra });
+  const arrow = (id, from, to, label, extra = {}) => ({ id, type: 'arrow', x: 0, y: 0, points: [[0, 0], [10, 0]], endArrowhead: 'arrow', startBinding: { elementId: from }, endBinding: { elementId: to }, ...(label ? { label: { text: label } } : {}), ...extra });
+  const zone = (label, width) => [
+    { id: 'zone', type: 'rectangle', x: -20, y: -40, width, height: 130, customData: { intent: { group: 'zone' } } },
+    { id: 'zone-label', type: 'text', x: -10, y: -30, width: 60, height: 20, text: label, customData: { intent: { part: 'label', group: 'zone' } } }
+  ];
+
+  await check('what an arrow or a group gains is a change, and only the arrow that changed is coloured', () => {
+    const ends = [box('a', 0), box('b', 200), box('c', 400)];
+    const was = [...ends, arrow('r', 'a', 'b', 'reads'), arrow('w', 'a', 'b', 'writes'), arrow('k', 'b', 'a', 'back'), arrow('one', 'b', 'c'), ...zone('Backend', 340)];
+    const is = [...ends, arrow('r', 'a', 'b', 'reads'), arrow('w', 'a', 'b', 'deletes'), arrow('k', 'b', 'a', 'back'), arrow('one', 'b', 'c', '', { startArrowhead: 'arrow' }), ...zone('Payments', 540)];
+    const { comparison, scenes } = compareDiagrams(was, is);
+    assert.deepEqual(comparison.changed.map(c => [c.name, c.what]), [['a → b', 'label'], ['b → c', 'heads'], ['Backend', 'label'], ['Backend', 'members']]);
+    for (const id of ['r', 'k']) assert.equal(scenes.after.find(e => e.id === id).opacity, 35, id);
+  });
+
+  await check('removing one of two nodes with one name reports only that', () => {
+    const { comparison } = compareDiagrams([box('x', 0, { name: 'users' }), box('y', 200, { name: 'users' })], [box('y', 200, { name: 'users' })]);
+    assert.deepEqual([comparison.removed.nodes, comparison.changed], [['users'], []]);
   });
 
   await check('each row of a changed table has its own colour, and what stayed is faded', () => {

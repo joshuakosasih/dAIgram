@@ -128,4 +128,37 @@ test('a subtext of a person goes under its name, below the figure, and stays the
   await page.keyboard.press('Shift+ArrowRight');
   await page.waitForTimeout(500);
   await check();
+  // Taller by the API: the name and the subtext both keep to the bottom.
+  const [tall] = parts(all, 'u');
+  await request.put('/api/elements/u', { data: { height: tall.height + 80 } });
+  await page.waitForTimeout(1000);
+  all = await synced(page, request);
+  const [, label] = parts(all, 'u');
+  const sub = all.find(e => e.customData?.subtextOf === 'u');
+  expect(sub.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(sub.y).toBeGreaterThan(tall.y + tall.height);
+});
+
+test('clearing a person\'s subtext and writing one again does not grow the box for good', async ({ page, request }) => {
+  await draw(request, [{ id: 'u', label: 'Customer', kind: 'person' }]);
+  await open(page);
+  const [box] = parts(await synced(page, request), 'u');
+  const set = async (text) => {
+    await page.keyboard.press('Escape');
+    await page.mouse.click(900, 600);
+    await page.keyboard.down('Control');
+    await page.mouse.click(box.x, box.y + box.height / 2 + 52);
+    await page.keyboard.up('Control');
+    const field = page.getByRole('textbox', { name: 'Subtext' });
+    await field.fill(text);
+    await field.press('Enter');
+    await page.waitForTimeout(500);
+    const all = await synced(page, request);
+    return { parts: parts(all, 'u'), sub: all.find(e => e.customData?.subtextOf === 'u') };
+  };
+  const first = await set('one');
+  expect((await set('')).parts[0].height).toBe(box.height);
+  const again = await set('two');
+  expect(again.parts[0].height).toBe(first.parts[0].height);
+  expect(again.sub.y).toBeGreaterThanOrEqual(again.parts[1].y + again.parts[1].height);
 });

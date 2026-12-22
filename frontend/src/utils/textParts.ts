@@ -97,7 +97,13 @@ export function withSubtextAdded(elements: readonly ExcalidrawElement[], shape: 
 /** The scene with the subtext of the shape set to `text`: added, changed (it keeps its middle), or removed when `text` is empty. */
 export function withSubtext(elements: readonly ExcalidrawElement[], shape: ExcalidrawElement, text: string): { scene: ExcalidrawElement[]; added?: string } {
   const current = subtextOf(elements, shape.id)
-  if (!text.trim()) return { scene: current ? elements.map((e) => (e.id === current.id ? touch(e, { isDeleted: true }) : e.id === shape.id ? withClaim(e, undefined) : e)) : [...elements] }
+  if (!text.trim()) {
+    if (!current) return { scene: [...elements] }
+    // Under a bottom-aligned label the box grew for the subtext alone, so it gives the room back.
+    const below = elements.some((e) => e.type === 'text' && !e.isDeleted && e.containerId === shape.id && (e as ExcalidrawTextElement).verticalAlign === 'bottom')
+    const room = below ? current.height + SUBTEXT_GAP : 0
+    return { scene: elements.map((e) => (e.id === current.id ? touch(e, { isDeleted: true }) : e.id === shape.id ? withClaim(touch(e, { height: e.height - room }), undefined) : e)) }
+  }
   if (!current) return withSubtextAdded(elements, shape, text.trim())
   if (current.text === text.trim()) return { scene: [...elements] }
   const made = subtextElement(current.id, text.trim(), shape)
