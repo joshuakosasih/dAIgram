@@ -11,6 +11,7 @@ import { isSequence, parseSequence } from './mermaid-sequence.js';
 import { frameScope, growFrame, intoFrame } from './frame-ops.js';
 import { linkTargets } from './links.js';
 import { prepareElement } from './normalize.js';
+import { EvidenceSchema } from './evidence.js';
 
 const COLORS = z.enum(['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray']);
 export const CardinalitySchema = z.object({ from: z.enum(CARDINALITIES).optional(), to: z.enum(CARDINALITIES).optional() });
@@ -37,9 +38,10 @@ export const DiagramArgs = z.object({
     json: z.unknown().optional(),
     color: COLORS.optional(),
     number: z.union([z.number(), z.string().max(10)]).optional(),
-    link: z.string().max(80).optional()
+    link: z.string().max(80).optional(),
+    evidence: EvidenceSchema.optional()
   })).min(1).max(MAX_NODES),
-  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(MAX_EDGES).optional(),
+  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(MAX_EDGES).optional(),
   groups: z.array(z.object({ id: NAME.optional(), label: z.string().max(80), nodes: z.array(z.string().max(60)).min(1).max(100), color: COLORS.optional() })).max(20).optional(),
   direction: z.enum(['right', 'down']).optional(),
   spacing: z.number().min(20).max(200).optional(),
@@ -52,6 +54,7 @@ export const DiagramArgs = z.object({
 /** Lays a described diagram out and draws it: on a frame (positions relative to it) or to the right of what is there. */
 export async function drawDiagram(args: unknown) {
   const { x, y, frame: frameRef, type, ...spec } = DiagramArgs.parse(args);
+  if (type === 'sequence' && [...spec.nodes, ...(spec.edges ?? [])].some(item => item.evidence)) throw new Error('evidence is not kept on a sequence diagram; use a flow diagram, or leave it out');
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
   const taken = new Set(existing.map(e => e.id));

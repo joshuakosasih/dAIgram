@@ -10,6 +10,7 @@ import { frame } from './commands/frame.js';
 import { ai } from './commands/ai.js';
 import { arrange } from './commands/arrange.js';
 import { check } from './commands/check.js';
+import { evidence } from './commands/evidence.js';
 import { diff, extract, layout, updateDiagramCommand } from './commands/layout.js';
 import { installSkill } from './commands/install-skill.js';
 import { feedback } from './commands/feedback.js';
@@ -50,6 +51,7 @@ const COMMANDS: Record<string, Command> = {
   extract: { handler: extract, summary: "Read the canvas's diagram (nodes, edges, groups) as JSON or Mermaid", usage: 'extract [--frame <name|id>] [--mermaid]' },
   diff: { handler: diff, summary: 'Compare a definition of the diagram with the canvas: missing, extra, changed, reversed', usage: 'diff [definition.json|-] [--frame <name|id>] | diff --mermaid <file.mmd|->' },
   check: { handler: check, summary: 'Report what makes the diagram hard to read: labels that do not fit, overlaps, arrows through shapes, cramped or oversized shapes', usage: 'check [--frame <name|id>]' },
+  evidence: { handler: evidence, summary: 'Check the evidence on nodes and arrows against the files it names', usage: 'evidence check [--root <dir>] [--frame <name|id>]  (cited quotes are looked for in the cited lines; exit 1 when one does not hold)' },
   share: { handler: scene.share, summary: 'Export to a shareable excalidraw.com URL', usage: 'share' },
   clear: { handler: scene.clear, summary: 'Clear the whole canvas', usage: 'clear --yes' },
   feedback: { handler: feedback, summary: 'Prepare feedback to send: your text plus versions and platform, saved here, with a GitHub issue link', usage: 'feedback [report.md|-] [--title <text>] [--no-diagnostics]' },

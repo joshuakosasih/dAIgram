@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { evidenceReference } from '../utils/evidence'
+import type { EvidenceInfo } from '../utils/evidence'
 
 export interface FrameChoice { id: string; name: string }
 
@@ -13,6 +15,7 @@ interface Props {
   /** A shape can carry a subtext (its text, empty for none); a text can have a background. The other is undefined. */
   subtext?: string
   background?: boolean
+  evidence?: EvidenceInfo
   onCopyLink: () => void
   onSetLink: (link: string | null) => void
   onSubtext: (text: string) => void
@@ -37,12 +40,14 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, evidence, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [copied, setCopied] = useState(false)
   const [problem, setProblem] = useState('')
+  const [referenceCopied, setReferenceCopied] = useState(false)
   useEffect(() => { setEditing(false); setValue(link ?? ''); setProblem('') }, [id, link])
+  useEffect(() => setReferenceCopied(false), [id])
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 1500)
@@ -90,12 +95,26 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
     </>
   )
 
+  const reference = evidence ? evidenceReference(evidence) : ''
+  const evidenceRow = evidence && (
+    <div className="element-evidence" aria-label="Evidence">
+      <span className="evidence-grade" data-grade={evidence.grade}>{evidence.grade}</span>
+      {reference && <code>{reference}</code>}
+      {evidence.symbol && <span>{evidence.symbol}</span>}
+      {evidence.commit && <span title={evidence.commit}>at {evidence.commit.slice(0, 7)}</span>}
+      {evidence.quote && <blockquote className="evidence-quote">{evidence.quote}</blockquote>}
+      {reference && <button className="btn-secondary" onClick={() => { void navigator.clipboard?.writeText(reference); setReferenceCopied(true) }} title="Copy the file and lines">{referenceCopied ? 'Copied' : 'Copy reference'}</button>}
+    </div>
+  )
+
   return (
     <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
       {inPanel && <h3 aria-hidden="true">Link</h3>}
       {linkRow}
       {hasText && inPanel && <h3 aria-hidden="true">Text</h3>}
       {textRow}
+      {evidenceRow && inPanel && <h3 aria-hidden="true">Evidence</h3>}
+      {evidenceRow}
     </div>
   )
 }

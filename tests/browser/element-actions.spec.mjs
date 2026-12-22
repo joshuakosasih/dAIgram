@@ -55,6 +55,51 @@ test('the actions are part of the editor\'s format panel, under its own sections
   await expect(page.getByRole('group', { name: 'Element actions' })).toBeHidden();
 });
 
+test('the card shows where a node came from, copies the reference, and the link of that node is a separate thing that still jumps', async ({ page, request }) => {
+  const evidence = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7], symbol: 'pay', commit: 'a1b2c3d4e5', quote: 'export function pay(order) { return charge(order.total); }' };
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, link: '?element=fr', customData: { evidence } }] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(180, 252);
+  const actions = page.getByRole('group', { name: 'Element actions' });
+  const card = actions.getByLabel('Evidence');
+  await expect(card).toContainText('cited');
+  await expect(card).toContainText('src/pay.ts:5-7');
+  await expect(card).toContainText('at a1b2c3d');
+  await expect(card).toContainText('charge(order.total)');
+  await card.getByRole('button', { name: 'Copy reference' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('src/pay.ts:5-7');
+  await expect(actions.getByRole('button', { name: 'Change link' }), 'the link is its own section').toBeVisible();
+
+  await page.mouse.click(1000, 700);
+  await page.keyboard.down('Control');
+  await page.mouse.click(180, 252);
+  await page.keyboard.up('Control');
+  await expect(page.getByRole('button', { name: '← Back' }), 'Ctrl+click follows the link, not the evidence').toBeVisible();
+});
+
+test('evidence that other tools wrote badly does not break the card, and an arrow with evidence has a card', async ({ page, request }) => {
+  const arrow = { id: 'ar', type: 'arrow', x: 400, y: 300, width: 200, height: 0, points: [[0, 0], [200, 0]], customData: { evidence: { grade: 'parsed', file: 'db/001.sql', lines: [2, 2] } } };
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, customData: { evidence: { grade: 'cited', file: 'a.ts', lines: 5, commit: 123, symbol: { x: 1 }, quote: ['no'] } } }, arrow] } });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(180, 252);
+  const actions = page.getByRole('group', { name: 'Element actions' });
+  await expect(actions.getByLabel('Evidence')).toContainText('cited');
+  await page.mouse.click(1000, 700);
+  await page.mouse.click(500, 352);
+  await expect(page.getByRole('group', { name: 'Element actions' }).getByLabel('Evidence')).toContainText('db/001.sql:2');
+  await expect(page.getByRole('textbox', { name: 'Subtext' }), 'an arrow takes no subtext').toHaveCount(0);
+});
+
+test('an element with no evidence has no evidence card', async ({ page }) => {
+  await page.mouse.click(180, 252);
+  await expect(page.getByRole('group', { name: 'Element actions' })).toBeVisible();
+  await expect(page.getByLabel('Evidence')).toHaveCount(0);
+});
+
 test('a link that is not a link is refused', async ({ page, request }) => {
   await page.mouse.click(180, 252);
   const actions = page.getByRole('group', { name: 'Element actions' });

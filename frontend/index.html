@@ -456,6 +456,13 @@
         .tutorial-hint button { padding: 6px 10px; font-size: 14px; }
         .app[data-theme="dark"] .tutorial-hint { background: #2b2b33; }
         .element-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .element-evidence { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+        .element-evidence code { word-break: break-all; }
+        .element-evidence .evidence-grade { align-self: flex-start; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #e9ecef; color: #343a40; }
+        .element-evidence .evidence-grade[data-grade="parsed"] { background: #d3f9d8; color: #2b8a3e; }
+        .element-evidence .evidence-grade[data-grade="cited"] { background: #d0ebff; color: #1864ab; }
+        .element-evidence .evidence-grade[data-grade="inferred"] { background: #fff3bf; color: #8f5a00; }
+        .element-evidence .evidence-quote { margin: 0; color: #868e96; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
         .element-link-buttons { display: flex; gap: 6px; }
         .app[data-theme="dark"] .element-actions { background: #2b2b33; }
