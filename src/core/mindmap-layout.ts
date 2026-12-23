@@ -5,17 +5,15 @@ const BRANCH_COLORS: ColorName[] = ['blue', 'green', 'purple', 'cyan', 'red', 'g
 // A box is wider than it is tall, so the rings are ellipses.
 const STRETCH = 1.6;
 const CLEARANCE = 16;
-/** A map of more nodes than this is drawn two-sided: round, it would be mostly empty space. */
-const ROUND_UP_TO = 30;
-/** Between the boxes of a stack, between the stacks of two branches, and between a parent's column and its children's. */
-export const STACK = { row: 14, branch: 40, column: 90 };
 const TRIES = 60;
 /** With more leaves than this, and no other children, a branch gathers them round itself instead of spreading them on the next ring. */
-const MAX_FAN = 8;
+const MAX_FAN = 4;
 // How far to either side of the way out the leaves of such a node reach, and the finest turn and step tried.
 const SPREAD = (Math.PI * 2) / 3;
 const TURN = Math.PI / 90;
 const STEP = 12;
+// The two layers of a bloom, as multiples of its radius.
+const LAYERS = [1, 1.5];
 
 export interface MindTree {
   root: string;
@@ -59,15 +57,12 @@ interface Box extends Size { x: number; y: number }
 const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width + CLEARANCE && b.x < a.x + a.width + CLEARANCE && a.y < b.y + b.height + CLEARANCE && b.y < a.y + a.height + CLEARANCE;
 
 /** Marks a shape as the centre or a node of a map, which is how update_diagram knows one. */
-export function asMapNode<T extends { type: string }>(shape: T, part: 'root' | 'node', stacked = false): T & { customData: object } {
+export function asMapNode<T extends { type: string }>(shape: T, part: 'root' | 'node'): T & { customData: object } {
   const data = (shape as { customData?: { intent?: object } }).customData;
-  return { ...shape, customData: { ...data, intent: { ...data?.intent, mindmap: part, ...(stacked ? { stacked } : {}) } } };
+  return { ...shape, customData: { ...data, intent: { ...data?.intent, mindmap: part } } };
 }
 
 /** A planned node: every outline of it dashed and nothing filled, the pieces that draw a cylinder or a cloud too. */
-/** What a stacked map's arrow carries: it shares its trunk with its siblings and runs from the parent's side to the child's. */
-export const stackedArrow = (leftward: boolean): { trunk: true; sides: [number, number] } => ({ trunk: true, sides: leftward ? [3, 1] : [1, 3] });
-
 export const asPlanned = <T extends { type: string }>(part: T): T => (part.type === 'text' ? part : { ...part, strokeStyle: 'dashed', backgroundColor: 'transparent' });
 
 // Whether the straight line between the middles of two boxes runs through a third one (Liang-Barsky clipping).
@@ -87,17 +82,20 @@ function blooming(tree: Pick<MindTree, 'root' | 'children'>): Map<string, string
   return new Map([...tree.children].filter(([id, children]) => id !== tree.root && children.length > MAX_FAN && children.every(child => tree.children.get(child)!.length === 0)));
 }
 
-// A node with its many leaves round it, as petals: one open fan facing away from the centre, each as close to the one before as
-// their boxes and lines allow, the whole fan opened wider until they fit. Places are from the node's own top left corner.
+// A node with its many leaves round it, as petals: one open fan facing away from the centre in two layers, each as close to the
+// one before as their boxes and lines allow, the whole fan opened wider until they fit. Places are from the node's own top left corner.
 function bloom(node: Size, leaves: readonly Size[], out: number): Array<{ x: number; y: number }> {
   const middle: Box = { x: 0, y: 0, ...node };
   const petals = (radius: number, start: number): { placed: Box[]; spare: number } => {
     const placed: Box[] = [];
     let turn = start;
     for (const leaf of leaves) {
-      for (; turn <= SPREAD; turn += TURN) {
-        const box = { ...leaf, x: node.width / 2 + radius * STRETCH * Math.cos(out + turn) - leaf.width / 2, y: node.height / 2 + radius * Math.sin(out + turn) - leaf.height / 2 };
-        if (!overlap(box, middle) && placed.every(other => !overlap(box, other) && !crosses(middle, box, other) && !crosses(middle, other, box))) { placed.push(box); break; }
+      search: for (; turn <= SPREAD; turn += TURN) {
+        // The inner layer first, then the outer one, whose lines pass between the inner boxes.
+        for (const r of LAYERS.map(layer => radius * layer)) {
+          const box = { ...leaf, x: node.width / 2 + r * STRETCH * Math.cos(out + turn) - leaf.width / 2, y: node.height / 2 + r * Math.sin(out + turn) - leaf.height / 2 };
+          if (!overlap(box, middle) && placed.every(other => !overlap(box, other) && !crosses(middle, box, other) && !crosses(middle, other, box))) { placed.push(box); break search; }
+        }
       }
     }
     return { placed, spare: SPREAD - turn };
@@ -115,49 +113,7 @@ function bloom(node: Size, leaves: readonly Size[], out: number): Array<{ x: num
  * The centre in the middle and each level on a ring further out, a branch keeping to a slice of the circle as wide as its leaves.
  * The rings are pushed out until no box covers another and no branch line runs through one. Returns each node's top left corner, from 0,0.
  */
-export function mindPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): { at: Map<string, { x: number; y: number }>; stacked: boolean } {
-  return sizes.size > ROUND_UP_TO ? { at: twoSided(tree, sizes), stacked: true } : { at: round(tree, sizes), stacked: false };
-}
-
-const fromCorner = (boxes: ReadonlyMap<string, Box>): Map<string, { x: number; y: number }> => {
-  const [left, top] = [Math.min(...[...boxes.values()].map(b => b.x)), Math.min(...[...boxes.values()].map(b => b.y))];
-  return new Map([...boxes].map(([id, b]) => [id, { x: Math.round(b.x - left), y: Math.round(b.y - top) }]));
-};
-
-// Branches to the right of the centre and then to its left, about half the height each; children stacked beside their parent.
-function twoSided(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): Map<string, { x: number; y: number }> {
-  const stackHeight = (ids: readonly string[], gap: number): number => ids.reduce((sum, id, i) => sum + height(id) + (i ? gap : 0), 0);
-  const heights = new Map<string, number>();
-  const height = (id: string): number => {
-    if (!heights.has(id)) heights.set(id, Math.max(sizes.get(id)!.height, stackHeight(tree.children.get(id)!, STACK.row)));
-    return heights.get(id)!;
-  };
-  const root = sizes.get(tree.root)!;
-  const boxes = new Map<string, Box>([[tree.root, { ...root, x: -root.width / 2, y: -root.height / 2 }]]);
-  const put = (id: string, dir: 1 | -1, edge: number, top: number): void => {
-    const size = sizes.get(id)!;
-    boxes.set(id, { ...size, x: dir > 0 ? edge : edge - size.width, y: top + (height(id) - size.height) / 2 });
-    let at = top;
-    for (const child of tree.children.get(id)!) {
-      put(child, dir, edge + dir * (size.width + STACK.column), at);
-      at += height(child) + STACK.row;
-    }
-  };
-  const branches = tree.children.get(tree.root)!;
-  const half = stackHeight(branches, STACK.branch) / 2;
-  let first = 1;
-  while (first < branches.length && stackHeight(branches.slice(0, first), STACK.branch) + height(branches[first]!) / 2 <= half) first++;
-  for (const [dir, side] of [[1, branches.slice(0, first)], [-1, branches.slice(first)]] as const) {
-    let at = -stackHeight(side, STACK.branch) / 2;
-    for (const branch of side) {
-      put(branch, dir, dir * (root.width / 2 + STACK.column), at);
-      at += height(branch) + STACK.branch;
-    }
-  }
-  return fromCorner(boxes);
-}
-
-function round(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): Map<string, { x: number; y: number }> {
+export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): Map<string, { x: number; y: number }> {
   const blooms = blooming(tree);
   const plain = rings(tree, sizes, new Map());
   if (!blooms.size) return plain.at;
@@ -231,17 +187,18 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
   for (let i = 0; i < TRIES; i++) {
     const found = conflict(laid);
     if (!found) break;
-    const crowded = found.find(id => blooms.has(id));
-    if (crowded) longer.set(crowded, (longer.get(crowded) ?? 0) + 80);
-    else step *= 1.12;
+    const crowded = found.filter(id => blooms.has(id));
+    for (const id of crowded) longer.set(id, (longer.get(id) ?? 0) + 80);
+    if (!crowded.length) step *= 1.12;
     laid = lay(step);
   }
   const { boxes } = laid;
-  const all = [...boxes.values()];
+  const [left, top] = [Math.min(...[...boxes.values()].map(b => b.x)), Math.min(...[...boxes.values()].map(b => b.y))];
+  const [right, bottom] = [Math.max(...[...boxes.values()].map(b => b.x + b.width)), Math.max(...[...boxes.values()].map(b => b.y + b.height))];
   return {
-    at: fromCorner(boxes),
+    at: new Map([...boxes].map(([id, b]) => [id, { x: Math.round(b.x - left), y: Math.round(b.y - top) }])),
     clear: !conflict(laid),
-    area: (Math.max(...all.map(b => b.x + b.width)) - Math.min(...all.map(b => b.x))) * (Math.max(...all.map(b => b.y + b.height)) - Math.min(...all.map(b => b.y)))
+    area: (right - left) * (bottom - top)
   };
 }
 

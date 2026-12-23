@@ -298,9 +298,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       const sideBySide = gapX >= 0 && gapY < 0;
       const stacked = gapY >= 0 && gapX < 0;
       const gap = sideBySide ? gapX : stacked ? gapY : Infinity;
-      // The boxes of a mind map's stack are a list, set close on purpose.
-      const list = gap >= 10 && [shapes[i]!, shapes[j]!].every(shape => shape.customData?.intent?.stacked);
-      if (gap < MIN_GAP && !list) add('cramped', [shapes[i]!.id, shapes[j]!.id], `${label(shapes[i]!)} and ${label(shapes[j]!)} are ${Math.round(gap)} px apart: leave at least 40`);
+      if (gap < MIN_GAP) add('cramped', [shapes[i]!.id, shapes[j]!.id], `${label(shapes[i]!)} and ${label(shapes[j]!)} are ${Math.round(gap)} px apart: leave at least 40`);
     }
   }
   for (const e of elements) {

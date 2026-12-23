@@ -289,7 +289,7 @@ try {
   });
   await check('items added to a full fan cover nothing', async () => {
     await clear();
-    const many = Array.from({ length: 20 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
     await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app' }, { id: 'big' }, ...many], edges: [{ from: 'app', to: 'big' }, ...many.map(n => ({ from: 'big', to: n.id }))] });
     const late = ['a', 'b', 'c', 'd'].map(id => ({ id: `late-${id}`, label: `Added later ${id}` }));
     await tool('update_diagram', { add: { nodes: late, edges: late.map(n => ({ from: 'big', to: n.id })) } });
@@ -318,27 +318,6 @@ try {
     const frame = all.find(e => e.id === 'fr');
     for (const node of all.filter(e => /^z|under/.test(e.id) && e.type === 'rectangle')) assert.ok(node.x >= frame.x && node.y >= frame.y, `${node.id} at ${node.x},${node.y}`);
     assert.equal(all.find(e => e.id === 'under').strokeColor, all.find(e => e.type === 'arrow' && (e.end?.id ?? e.endBinding?.elementId) === 'store').strokeColor);
-  });
-  await check('a new node of a large map joins the foot of its stack, and what is below makes room', async () => {
-    await clear();
-    const nodes = [{ id: 'app' }], edges = [];
-    const link = (id, from) => { nodes.push({ id, label: `Feature ${id}` }); edges.push({ from, to: id }); };
-    for (let b = 0; b < 6; b++) { link(`b${b}`, 'app'); for (let l = 0; l < 6; l++) link(`b${b}-${l}`, `b${b}`); }
-    const drawn = await tool('layout_diagram', { type: 'mindmap', nodes, edges });
-    assert.ok(!(drawn.issues ?? []).length, JSON.stringify(drawn.issues));
-    const before = new Map((await scene()).map(e => [e.id, e]));
-    await tool('update_diagram', { add: { nodes: [{ id: 'late' }, { id: 'later' }], edges: [{ from: 'b0', to: 'late' }, { from: 'b0', to: 'later' }] } });
-    const all = await scene();
-    const at = id => all.find(e => e.id === id);
-    const last = at('b0-5');
-    for (const [id, above] of [['late', last], ['later', at('late')]]) {
-      assert.equal(at(id).y, above.y + above.height + 14, id);
-      assert.ok(Math.abs(at(id).x - last.x) < 1 || at(id).x + at(id).width === last.x + last.width, `${id} is in the stack's column`);
-    }
-    assert.ok(at('b1-0').y > before.get('b1-0').y, 'the branch below moved down');
-    assert.equal(at('b0-0').y, before.get('b0-0').y);
-    const boxes = all.filter(e => ['rectangle', 'ellipse'].includes(e.type));
-    for (const [i, one] of boxes.entries()) for (const other of boxes.slice(i + 1)) assert.ok(!overlap(one, other), `${one.id} covers ${other.id}`);
   });
   await check('a map whose centre was deleted can still be added to', async () => {
     await clear();
