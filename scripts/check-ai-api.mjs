@@ -52,6 +52,7 @@ await check('status says what is missing when unconfigured, and a run is refused
 const mock = await mockModel('openai', (n, body) => {
   const last = body.messages.at(-1);
   if (last.content === 'slow') return { delay: 3000, text: 'late' };
+  if (last.content === 'long') return { delay: 20_000, text: 'late' };
   if (last.content === 'scoped') return last.role === 'user' ? { tool: { name: 'batch_create_elements', input: { elements: [{ id: 'sc1', type: 'rectangle', x: 10, y: 10, width: 40, height: 40 }] } } } : { text: 'scoped done' };
   if (last.content === 'boom') return { status: 429, body: JSON.stringify({ error: 'no balance' }) };
   if (String(last.content).endsWith(' draw')) return { tool: { name: 'batch_create_elements', input: { elements: [{ id: 'lg1', type: 'rectangle', x: 1, y: 1, width: 10, height: 10 }] } } };
@@ -187,6 +188,19 @@ await check('a second run while one is active is refused', async () => {
   assert.equal((await second.json()).runId, runId);
   await post(on.base, `/api/ai/runs/${runId}/stop`, {});
   await events(on.base, runId);
+});
+
+await check('runs elsewhere do not push out one still under way, and deleting its canvas stops it', async () => {
+  for (const name of ['left', 'busy']) await post(on.base, '/api/canvases', { name });
+  const { runId } = await (await post(on.base, '/c/left/api/ai/runs', { message: 'long' })).json();
+  for (let i = 0; i < 6; i++) await (await fetch(`${on.base}/c/busy/api/ai/runs/${(await (await post(on.base, '/c/busy/api/ai/runs', { message: 'draw' })).json()).runId}/events`)).text();
+  const stream = await fetch(`${on.base}/c/left/api/ai/runs/${runId}/events`);
+  assert.equal(stream.status, 200);
+  const began = Date.now();
+  assert.equal((await fetch(`${on.base}/api/canvases/left`, { method: 'DELETE' })).status, 200);
+  assert.match(await stream.text(), /"stopped":true/);
+  assert.ok(Date.now() - began < 2000, 'stopped, not finished');
+  await fetch(`${on.base}/api/canvases/busy`, { method: 'DELETE' });
 });
 
 await check('Stop ends a run that is waiting on the model, quickly and without an error', async () => {

@@ -414,7 +414,8 @@ export async function updateDiagram(args: unknown) {
     await updateElementStrict({ id, ...next } as never);
     for (const title of remaining) {
       const intent = title.customData?.intent;
-      if (title.type !== 'text' || intent?.part !== 'label' || intent.group !== zone.customData!.intent!.group || title.frameId !== zone.frameId) continue;
+      // A second drawing on the canvas repeats the group ids, so the title is also the one this zone held.
+      if (title.type !== 'text' || intent?.part !== 'label' || intent.group !== zone.customData!.intent!.group || (title.frameId ?? null) !== (zone.frameId ?? null) || !centreIn(boxOf(title), boxOf(zone))) continue;
       await updateElementStrict({ id: title.id, x: title.x + next.x - zone.x, y: title.y + next.y - zone.y } as never);
     }
   }
