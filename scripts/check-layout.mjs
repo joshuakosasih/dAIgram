@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkLayout } from '../dist/core/layout-check.js';
+import { checkLayout, fittedSize } from '../dist/core/layout-check.js';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
@@ -42,6 +42,32 @@ await check('a label that is its own text element is checked where that text is,
   const atMiddle = { id: 'm', type: 'arrow', x: 200, y: -80, width: 0, height: 160, points: [[0, 0], [0, 160]] };
   assert.deepEqual(checkLayout([arrow, text, atText]).issues.filter(i => i.kind === 'label-crossed').map(i => i.ids), [['a', 'l']]);
   assert.equal(checkLayout([arrow, text, atMiddle]).issues.filter(i => i.kind === 'label-crossed').length, 0);
+});
+
+await check('an unsaved label is checked where the editor puts it: on the corner of an arrow with one bend', () => {
+  const labelled = { id: 'l', type: 'arrow', x: 0, y: 0, width: 300, height: 100, points: [[0, 0], [300, 0], [300, 100]], label: { text: 'persist', fontSize: 14 } };
+  const at = (id, x) => ({ id, type: 'arrow', x, y: -40, width: 0, height: 80, points: [[0, 0], [0, 80]] });
+  // Halfway along the path is x 200; the corner is x 300.
+  assert.deepEqual(checkLayout([labelled, at('corner', 290), at('halfway', 200)]).issues.filter(i => i.kind === 'label-crossed').map(i => i.ids), [['corner', 'l']]);
+});
+
+await check('a label the browser measured fits a box the editor grew for it', () => {
+  const shape = box('a', 0, 0, 220, 110);
+  const text = { id: 't', type: 'text', containerId: 'a', x: 5, y: 5, width: 209, height: 100, fontSize: 16, text: 'The billing service retries\nfailed card payments up to\nthree times before it gives\nup and tells the account\nowner' };
+  assert.deepEqual(checkLayout([shape, text]).issues, []);
+});
+
+await check('a diamond grows in width as well as height for a long label', () => {
+  const diamond = box('d', 0, 0, 150, 100, { type: 'diamond', label: { text: 'Has the customer confirmed the delivery address and payment?' }, fontSize: 16 });
+  const size = fittedSize(diamond);
+  assert.ok(size.width > size.height * 1.5 && size.width < size.height * 3, JSON.stringify(size));
+  assert.deepEqual(checkLayout([{ ...diamond, ...size }]).issues, []);
+});
+
+await check('a long arrow label is wrapped as the editor wraps it before it is weighed', () => {
+  const labelled = { id: 'l', type: 'arrow', x: 0, y: 0, width: 0, height: 300, points: [[0, 0], [0, 300]], label: { text: 'retries the payment up to three times', fontSize: 14 } };
+  const beside = { id: 'b', type: 'arrow', x: 120, y: 0, width: 0, height: 300, points: [[0, 0], [0, 300]] };
+  assert.deepEqual(checkLayout([labelled, beside]).issues.filter(i => i.kind === 'label-crossed'), []);
 });
 
 await check('a label that does not fit is reported, with what the box needs', () => {

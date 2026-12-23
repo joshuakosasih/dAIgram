@@ -563,6 +563,19 @@ try {
   const rows = [{ name: 'id', value: 'uuid' }, { name: 'user_id', value: 'uuid' }, { name: 'created_at', value: 'timestamp with time zone' }];
   const textOf = (all, id) => (all.find(e => e.type === 'text' && e.containerId === id)?.text ?? all.find(e => e.id === id).label.text).replace(/\s+/g, ' ').trim();
 
+  await check('a renamed decision is wrapped and sized as layout_diagram does, round its middle, and read back without the breaks', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 'd', label: 'Valid?', kind: 'decision' }, { id: 'b', label: 'Ship' }], edges: [{ from: 'd', to: 'b' }] });
+    const before = (await scene()).find(e => e.id === 'd');
+    const label = 'Has the customer confirmed the delivery address and payment?';
+    await tool('update_diagram', { change: { nodes: [{ node: 'd', label }] } });
+    const after = (await scene()).find(e => e.id === 'd');
+    assert.ok(after.label.text.includes('\n'), after.label.text);
+    assert.ok(after.width > after.height * 1.5, `${after.width}x${after.height}`);
+    assert.equal(after.x + after.width / 2, before.x + before.width / 2);
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'd').label, label);
+  });
+
   await check('setting a table\'s columns keeps the arrows of those that stay and takes those of the ones that go', async () => {
     await clear();
     await tool('layout_diagram', er);

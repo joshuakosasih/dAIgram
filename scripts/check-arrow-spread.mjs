@@ -174,4 +174,48 @@ check('an arrow that ends in a fan at both ends is placed at both', () => {
   assert.ok(m[0][1] !== 150 && m.at(-1)[1] !== 150, 'moved at both ends, not put back by the second');
 });
 
+check('ends a px or two apart in depth are one fan', () => {
+  const s = { id: 's', type: 'rectangle', x: 0, y: -80, width: 100, height: 80 };
+  const [a, b] = [arrow('a', [50, 1], [50, 40], [20, 40], [20, 100]), arrow('b', [50, 0], [50, 40], [80, 40], [80, 100])];
+  for (const one of [a, b]) one.start = { id: 's' };
+  spreadParallel([a, b], new Map([['s', s]]));
+  assert.deepEqual([absolute(a)[0][0], absolute(b)[0][0]], [43, 57]);
+});
+
+check('the fan at one end is ordered by where the fan at the other end has put the arrows', () => {
+  const s = { id: 's', type: 'rectangle', x: 0, y: -80, width: 100, height: 80 };
+  const t = { id: 't', type: 'rectangle', x: 200, y: 108, width: 100, height: 80 };
+  const [a, b] = [arrow('a', [51, 0], [51, 40], [250, 40], [250, 100]), arrow('b', [50, 0], [50, 40], [251, 40], [251, 100])];
+  for (const one of [a, b]) Object.assign(one, { start: { id: 's' }, end: { id: 't' } });
+  spreadParallel([a, b], new Map([['s', s], ['t', t]]));
+  assert.equal(Math.sign(absolute(a)[0][0] - absolute(b)[0][0]), Math.sign(absolute(a)[3][0] - absolute(b)[3][0]));
+});
+
+const labelled = (one, text) => Object.assign(one, { label: { text, fontSize: 14 } });
+
+check('a run through another arrow\'s label is slid off it, and the ends stay', () => {
+  const a = labelled(arrow('a', [100, 0], [100, 80]), 'charge');
+  const b = arrow('b', [130, 0], [130, 40], [20, 40], [20, 80]);
+  spreadParallel([b], new Map([['a', a], ['b', b]]));
+  const path = absolute(b);
+  assert.ok(Math.abs(path[1][1] - 40) >= 8, `the run is still at ${path[1][1]}`);
+  assert.deepEqual([path[0], path.at(-1)], [[130, 0], [20, 80]]);
+});
+
+check('a label with nothing on it leaves every path as it was', () => {
+  const a = labelled(arrow('a', [200, 0], [200, 80]), 'charge');
+  const b = arrow('b', [130, 0], [130, 40], [20, 40], [20, 80]);
+  const before = JSON.stringify(b);
+  spreadParallel([b], new Map([['a', a], ['b', b]]));
+  assert.equal(JSON.stringify(b), before);
+});
+
+check('the stretch a trunk shares is not slid', () => {
+  const a = labelled(arrow('a', [100, 0], [100, 80]), 'charge');
+  const [b, c] = [20, 40].map(x => Object.assign(arrow(`t${x}`, [130, 0], [130, 40], [x, 40], [x, 80]), { customData: { trunk: true } }));
+  const before = JSON.stringify([b, c]);
+  spreadParallel([b, c], new Map([['a', a], ['t20', b], ['t40', c]]));
+  assert.equal(JSON.stringify([b, c]), before);
+});
+
 process.exit(failed ? 1 : 0);

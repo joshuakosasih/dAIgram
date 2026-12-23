@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { CHAR_EM } from './layout-check.js';
+import { CHAR_EM, wrapWords } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
@@ -93,18 +93,6 @@ export const intent = (record: Record<string, string>): { customData: { intent: 
 const widest = (lines: string[]): number => Math.max(0, ...lines.map(l => l.length));
 const linesOf = (text: string): string[] => text.split('\n');
 
-// The words of a text in at most `count` lines of about the same length.
-function wrapWords(text: string, count: number): string[] {
-  const target = Math.ceil(text.length / count);
-  const lines: string[] = [];
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    const last = lines.at(-1);
-    if (last !== undefined && (last.length < target || lines.length === count)) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
-  }
-  return lines;
-}
-
 // Excalidraw has no crow's foot with a zero, so an optional end is drawn as the plain one; the exact value is kept on the arrow.
 const CROWFOOT: Record<Cardinality, string> = { 'one': 'crowfoot_one', 'zero-or-one': 'crowfoot_one', 'one-or-many': 'crowfoot_one_or_many', 'zero-or-many': 'crowfoot_many' };
 
@@ -113,6 +101,18 @@ export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality'>): Record<string
   const { from, to } = edge.cardinality ?? {};
   if (!from && !to) return { endArrowhead: 'arrow' };
   return { startArrowhead: from ? CROWFOOT[from] : null, endArrowhead: to ? CROWFOOT[to] : null, ...intent({ ...(from ? { cardinalityFrom: from } : {}), ...(to ? { cardinalityTo: to } : {}) }) };
+}
+
+/** A decision's label on the lines it is drawn with, and the size of the diamond that holds them. */
+export function wrapDecision(label: string): { text: string; width: number; height: number } {
+  // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
+  const size = (lines: string[]): [number, number] => [Math.max(150, Math.ceil(widest(lines) * FONT * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * FONT * LINE_EM * 2.2 + 30))];
+  // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
+  const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
+  const typed = linesOf(label);
+  const lines = typed.length > 1 ? typed : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
+  const [width, height] = size(lines);
+  return { text: lines.join('\n'), width, height };
 }
 
 export interface Sized { width: number; height: number; build(x: number, y: number): DiagramElement[] }
@@ -179,13 +179,9 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     return { width, height, build: (x, y) => shapeElements({ id, nodeId: node.id, kind, x, y, width, height, label, stroke: color.stroke, fill: color.fill, fontSize: FONT }) };
   }
   if (kind === 'decision') {
-    // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
-    const size = (lines: string[]): [number, number] => [Math.max(150, Math.ceil(widest(lines) * FONT * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * FONT * LINE_EM * 2.2 + 30))];
-    // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
-    const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
-    const lines = labelLines.length > 1 ? labelLines : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
-    const [width, height] = size(lines);
-    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: lines.join('\n'), ...base, ...intent({ id: node.id, kind }) }] };
+    const { text, width, height } = wrapDecision(label);
+    // The label as given is kept beside a wrapped one, so it is read back without the line breaks made here.
+    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text, ...base, ...intent({ id: node.id, kind, ...(text === label ? {} : { label }) }) }] };
   }
   if (kind === 'terminator') {
     const [width, height] = [Math.max(120, Math.ceil(textW / 0.55 + 40)), Math.max(60, Math.ceil(textH / 0.7 + 20))];

@@ -6,7 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
-import { buildNode, edgeHeads, COLOR_NAMES, PALETTE, rowId } from './diagram-layout.js';
+import { buildNode, edgeHeads, wrapDecision, COLOR_NAMES, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
@@ -395,9 +395,33 @@ export async function updateDiagram(args: unknown) {
     await updateElementStrict(bound ? { id: bound.id, text, originalText: text } as never : prepareElementUpdate(target.id, { text }, target.type) as never);
   };
   const fit: string[] = [];
+  const resizedDecisions: ServerElement[] = [];
+  // A decision is wrapped and sized as layout_diagram does it, in one update: left to the text alone, the diamond would only grow taller.
+  const redrawDecision = async (target: ServerElement, label: string): Promise<void> => {
+    const { text, width, height } = wrapDecision(label);
+    const { label: _was, ...intent } = (target.customData?.intent ?? {}) as Record<string, string>;
+    const size = { width: Math.max(target.width ?? 0, width), height: Math.max(target.height ?? 0, height) };
+    // It grows to both sides, so the arrows above and below stay straight; on a frame, not past the frame's left edge.
+    const frame = target.frameId ? byElement.get(target.frameId) : undefined;
+    const x = Math.max(target.x - (size.width - (target.width ?? 0)) / 2, Math.min(target.x, frame?.x ?? -Infinity));
+    const customData = { ...target.customData, intent: { ...intent, ...(text === label ? {} : { label }) } };
+    const bound = boundText.get(target.id);
+    await updateElementStrict({ id: target.id, x, ...size, customData, ...(bound ? {} : { label: { ...target.label, text } }) } as never);
+    // The server leaves a shape's own text element where it was, so it goes along by hand.
+    if (bound) await updateElementStrict({ id: bound.id, x: bound.x + x - target.x + (size.width - (target.width ?? 0)) / 2, y: bound.y + (size.height - (target.height ?? 0)) / 2, text, originalText: text } as never);
+    if (size.width !== target.width || size.height !== target.height) {
+      const [before, after] = [boxOf(target), { x, y: target.y, ...size }];
+      const meets = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      if (solid.some(o => o.id !== target.id && meets(after, boxOf(o)) && !meets(before, boxOf(o)))) warnings.push(`"${label}" is bigger now and is up against another shape`);
+      resizedDecisions.push({ ...target, x, ...size });
+    }
+    // Later changes in this request write customData from this copy.
+    target.customData = customData;
+  };
   for (const { node, label } of labelChanges) {
     if (node.labelElement) { await updateElementStrict({ id: node.labelElement, text: label, originalText: label } as never); continue; }
     const target = byElement.get(node.parts ? node.parts.header ?? node.element : node.element)!;
+    if (target.type === 'diamond') { await redrawDecision(target, label); continue; }
     await retext(target, node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label);
     if (!node.parts) fit.push(target.id);
   }
@@ -479,6 +503,7 @@ export async function updateDiagram(args: unknown) {
     const card = byElement.get(node.element)!;
     if (card.frameId) holds(card.frameId, { ...card, ...plan.box });
   }
+  for (const diamond of resizedDecisions) if (diamond.frameId) holds(diamond.frameId, diamond);
   let frameGrew;
   for (const [frameId, held] of inFrame) frameGrew = await growFrame(scope?.frame.id === frameId ? scope : await frameScope(frameId), held) ?? frameGrew;
 
