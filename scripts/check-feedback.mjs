@@ -2,7 +2,7 @@
 // Feedback is prepared for sending, never sent: a copy on this machine, a GitHub issue link, versions and platform added.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,6 +121,16 @@ await check('the canvas server writes up the page\'s feedback itself: its health
     assert.match(result.issueUrl, /\/issues\/new\?title=Grid&body=/);
     assert.doesNotMatch((await (await post({ text: 'x', diagnostics: false })).json()).body, /Diagnostics/);
     assert.equal((await post({ text: '  ' })).status, 400);
+    assert.equal((await post({ text: 'x'.repeat(60001) })).status, 413);
+    const copies = () => readdirSync(join(home, '.daigram', 'feedback')).length;
+    const before = copies();
+    const long = await (await post({ text: 'a detailed line of feedback '.repeat(400) })).json();
+    assert.equal(copies(), before, 'the server keeps no copy');
+    assert.equal(long.savedTo, undefined);
+    assert.equal(long.truncated, true);
+    const shown = new URL(long.issueUrl).searchParams.get('body');
+    assert.match(shown, /copy the whole report from the Feedback dialog/);
+    assert.ok(!shown.includes('.daigram') && !JSON.stringify(long).includes(home), 'no path of the server');
     assert.equal((await post({ text: 'x' }, { origin: 'https://elsewhere.example' })).status, 403);
   } finally {
     server.kill('SIGTERM');

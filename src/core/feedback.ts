@@ -12,10 +12,10 @@ export interface Feedback {
   title: string;
   /** What the person will read and send: their text and the diagnostics. */
   body: string;
-  /** A copy kept on this machine, or undefined when none could be written. */
+  /** A copy kept on this machine: absent for the page's reports, and when none could be written. */
   savedTo?: string;
   issueUrl?: string;
-  /** Whether the link carries only the start of the body (the whole of it is in the saved copy). */
+  /** Whether the link carries only the start of the body. */
   truncated: boolean;
 }
 
@@ -76,7 +76,8 @@ function saveCopy(dir: string, content: string): string {
 
 /**
  * Writes a report up for sending: the text, the diagnostics, a copy on this machine and a GitHub issue link with both filled
- * in. Nothing is sent: the person opens the link, reads it and decides.
+ * in. Nothing is sent: the person opens the link, reads it and decides. With a `source` no copy is written: the page shows
+ * the whole report, and the server may be another machine than the person's, asked any number of times.
  */
 export async function prepareFeedback(text: string, title?: string, { diagnose = true, source }: { diagnose?: boolean; source?: FeedbackSource } = {}): Promise<Feedback> {
   const clean = wellFormed(text);
@@ -84,12 +85,14 @@ export async function prepareFeedback(text: string, title?: string, { diagnose =
   const body = `${clean.trim()}${diagnose ? `\n\n${await diagnostics(source)}` : ''}\n`;
 
   let savedTo: string | undefined;
-  try {
-    const dir = path.join(os.homedir(), '.daigram', 'feedback');
-    fs.mkdirSync(dir, { recursive: true });
-    savedTo = saveCopy(dir, `# ${heading}\n\n${body}`);
-  } catch {
-    savedTo = undefined;
+  if (!source) {
+    try {
+      const dir = path.join(os.homedir(), '.daigram', 'feedback');
+      fs.mkdirSync(dir, { recursive: true });
+      savedTo = saveCopy(dir, `# ${heading}\n\n${body}`);
+    } catch {
+      savedTo = undefined;
+    }
   }
 
   const base = issuesUrl();
@@ -98,7 +101,9 @@ export async function prepareFeedback(text: string, title?: string, { diagnose =
   const where = savedTo ? `~/.daigram/feedback/${path.basename(savedTo)}` : 'the saved copy';
   const prefix = `${base}/new?title=${encodeURIComponent(heading)}&body=`;
   const whole = prefix.length + encodeURIComponent(body).length <= MAX_URL;
-  const note = `\n\n[…cut: the whole report is in ${where}; paste it here]\n`;
+  const note = source
+    ? '\n\n[…cut: copy the whole report from the Feedback dialog and paste it here]\n'
+    : `\n\n[…cut: the whole report is in ${where}; paste it here]\n`;
   const shown = whole ? body : `${fitInLink(prefix + encodeURIComponent(note), body)}${note}`;
   return { title: heading, body, savedTo, truncated: !whole, issueUrl: `${prefix}${encodeURIComponent(shown)}` };
 }

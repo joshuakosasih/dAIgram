@@ -21,7 +21,7 @@ test('feedback is read before the link that carries it is offered', async ({ pag
 test('on a narrow screen feedback is under More', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Feedback…' }).click();
   await expect(page.getByRole('dialog', { name: 'Feedback' })).toBeVisible();
 });

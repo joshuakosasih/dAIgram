@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 interface Report {
   title: string
   body: string
-  savedTo?: string
   issueUrl?: string
   truncated: boolean
 }
@@ -60,7 +59,6 @@ export function FeedbackDialog({ base, onClose }: { base: string; onClose: () =>
           <div className="dialog-body">
             <p className="dialog-hint">
               Nothing has been sent. {report.issueUrl ? 'Opening the GitHub issue passes this text to GitHub; it is public once you submit it there.' : 'Copy this into an issue at the project’s repository.'}
-              {report.savedTo ? ` A copy is saved in ${report.savedTo}.` : ''}
             </p>
             <strong>{report.title}</strong>
             <pre className="dialog-report" tabIndex={0} aria-label="Report">{report.body}</pre>
@@ -80,7 +78,7 @@ export function FeedbackDialog({ base, onClose }: { base: string; onClose: () =>
             </label>
             <label className="dialog-field">
               What worked, what did not, what would help
-              <textarea rows={8} autoFocus value={text} onChange={(event) => setText(event.target.value)} />
+              <textarea rows={8} maxLength={60000} autoFocus value={text} onChange={(event) => setText(event.target.value)} />
             </label>
             <label><input type="checkbox" checked={diagnostics} onChange={(event) => setDiagnostics(event.target.checked)} /> Add versions, platform and browser (nothing from your diagram)</label>
             <div className="dialog-actions">

@@ -1912,10 +1912,14 @@ app.get('/health', (req: Request, res: Response) => {
   res.json(healthOf(req.canvas));
 });
 
+// A GitHub issue takes 65,536 characters; this leaves room for the diagnostics.
+const MAX_FEEDBACK_CHARS = 60_000;
+
 // The page's Feedback form. It only writes the report up (see core/feedback.ts): the person reads it and sends it from their browser.
 app.post('/api/feedback', async (req: Request, res: Response) => {
   const { text, title, diagnostics } = (req.body ?? {}) as { text?: unknown; title?: unknown; diagnostics?: unknown };
   if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ success: false, error: 'Write the feedback first' });
+  if (text.length > MAX_FEEDBACK_CHARS) return res.status(413).json({ success: false, error: `Feedback is limited to ${MAX_FEEDBACK_CHARS} characters` });
   try {
     const result = await prepareFeedback(text, typeof title === 'string' ? title : undefined, {
       diagnose: diagnostics !== false,
