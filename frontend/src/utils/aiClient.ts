@@ -71,6 +71,7 @@ export async function streamRun(base: string, runId: string, onEvent: (event: Ai
   }
 }
 
-export function stopRun(base: string, runId: string, keepalive = false): Promise<unknown> {
-  return fetch(`${base}/api/ai/runs/${runId}/stop`, { method: 'POST', keepalive }).catch(() => undefined)
+// keepalive: a stop sent as the tab closes must still arrive.
+export function stopRun(base: string, runId: string): Promise<unknown> {
+  return fetch(`${base}/api/ai/runs/${runId}/stop`, { method: 'POST', keepalive: true }).catch(() => undefined)
 }

@@ -78,16 +78,14 @@ const usesOwn = (own: OwnModel | null, source: Source, status: AiStatus | null):
   own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
 
 // A run outlives a switch of canvas, which remounts the drawer, so the runs under way are kept outside it.
-interface LiveRun { base: string; started: Promise<string>; id?: string; stop?: boolean }
+interface LiveRun { base: string; started: Promise<string> }
 const liveRuns = new Map<string, LiveRun>()
 
+// A stop asked for before the server has answered with the run id is carried out as soon as it does.
+const endRun = (run: LiveRun): void => { void run.started.then((id) => stopRun(run.base, id), () => undefined) }
+
 // A closed or reloaded tab must not leave a run spending tokens.
-window.addEventListener('pagehide', () => {
-  for (const run of liveRuns.values()) {
-    if (run.id) void stopRun(run.base, run.id, true)
-    else run.stop = true
-  }
-})
+window.addEventListener('pagehide', () => liveRuns.forEach(endRun))
 
 export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
@@ -166,7 +164,6 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     setItems((all) => [...all, asked])
     saveChat(canvasId, [...items, asked])
     const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, message, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history) }
-    run.started.then((id) => { run.id = id; if (run.stop) void stopRun(base, id, true) }, () => undefined)
     liveRuns.set(canvasId, run)
     await follow(run)
   }
@@ -194,11 +191,9 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     else void send(queued)
   }, [queued])
 
-  // A stop asked for before the server has answered with the run id is carried out as soon as it does.
   const stop = (): void => {
     const run = liveRuns.get(canvasId)
-    if (run?.id) void stopRun(base, run.id)
-    else if (run) run.stop = true
+    if (run) endRun(run)
   }
 
   // Your own key also answers when the server says it has no model, so a saved key is never idle. A failed status request

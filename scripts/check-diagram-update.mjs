@@ -266,6 +266,7 @@ try {
       assert.ok(!overlap(title, cache), `${direction}: the title is clear of the new node`);
     }
   });
+
   await check('a second drawing keeps its group title when the first one grows', async () => {
     await clear();
     const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });
@@ -277,6 +278,7 @@ try {
     const after = await title();
     assert.deepEqual([after.x, after.y], [before.x, before.y]);
   });
+
   await check('a group around another group grows with it', async () => {
     await clear();
     const rect = (id, x, y, w, h, customData) => ({ id, type: 'rectangle', x, y, width: w, height: h, customData });

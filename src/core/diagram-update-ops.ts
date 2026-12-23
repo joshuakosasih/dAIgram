@@ -412,10 +412,10 @@ export async function updateDiagram(args: unknown) {
     const zone = byElement.get(id)!;
     const next = zones.get(id)!;
     await updateElementStrict({ id, ...next } as never);
-    for (const title of remaining) {
-      const intent = title.customData?.intent;
-      // A second drawing on the canvas repeats the group ids, so the title is also the one this zone held.
-      if (title.type !== 'text' || intent?.part !== 'label' || intent.group !== zone.customData!.intent!.group || (title.frameId ?? null) !== (zone.frameId ?? null) || !centreIn(boxOf(title), boxOf(zone))) continue;
+    // A second drawing on the canvas repeats the group ids, so the title is also the one this zone held.
+    const isTitle = (e: ServerElement): boolean => e.type === 'text' && e.customData?.intent?.part === 'label' && e.customData.intent.group === zone.customData!.intent!.group
+      && (e.frameId ?? null) === (zone.frameId ?? null) && centreIn(boxOf(e), boxOf(zone));
+    for (const title of remaining.filter(isTitle)) {
       await updateElementStrict({ id: title.id, x: title.x + next.x - zone.x, y: title.y + next.y - zone.y } as never);
     }
   }
