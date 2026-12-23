@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
 async function check(name, fn) {
@@ -100,6 +101,31 @@ await check('the CLI command reads a report from stdin and prints the same, and 
   assert.equal(result.title, 'From the CLI');
   assert.match(result.issueUrl, /^https:\/\/github\.com\/.*\/issues\/new\?/);
   assert.match(result.next, /Nothing has been sent/);
+});
+
+await check('the canvas server writes up the page\'s feedback itself: its health and the browser, not a server found over HTTP', async () => {
+  const port = await freePort();
+  const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'error' }, stdio: 'ignore' });
+  const exited = new Promise(resolve => server.on('exit', resolve));
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 60; i++) {
+      try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    const post = (body, headers = {}) => fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'TestBrowser/1', ...headers }, body: JSON.stringify(body) });
+    const result = await (await post({ text: 'The grid is off', title: 'Grid' })).json();
+    assert.equal(result.success, true);
+    assert.match(result.body, new RegExp(`daigram server: ${packageVersion().replace(/\./g, '\\.')}`));
+    assert.match(result.body, /browser: TestBrowser\/1/);
+    assert.match(result.issueUrl, /\/issues\/new\?title=Grid&body=/);
+    assert.doesNotMatch((await (await post({ text: 'x', diagnostics: false })).json()).body, /Diagnostics/);
+    assert.equal((await post({ text: '  ' })).status, 400);
+    assert.equal((await post({ text: 'x' }, { origin: 'https://elsewhere.example' })).status, 403);
+  } finally {
+    server.kill('SIGTERM');
+    await exited;
+  }
 });
 
 process.exit(failed ? 1 : 0);

@@ -30,6 +30,7 @@ import { z } from 'zod';
 import WebSocket from 'ws';
 import { isMainModule } from './core/entry.js';
 import { packageVersion } from './core/version.js';
+import { prepareFeedback } from './core/feedback.js';
 import { shapeLibrary } from './core/shape-library.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
@@ -1888,26 +1889,43 @@ app.get('/api/evidence', (_req: Request, res: Response) => {
   res.json({ urlTemplate: process.env.DAIGRAM_EVIDENCE_URL || null });
 });
 
+const healthOf = (canvas: Canvas) => ({
+  status: 'healthy',
+  version: packageVersion(),
+  timestamp: new Date().toISOString(),
+  canvas: canvas.id,
+  elements_count: canvas.elements.size,
+  websocket_clients: clientsOf(canvas).size,
+  // Image renderers available right now: headless (always, in-process) and
+  // the number of browser tabs that can render on request
+  renderers: { node: true, browser: clientsOf(canvas).size },
+  ...(durableStateEnabled() ? { durable_state_enabled: true } : {}),
+  // Identity for `stop`: it must only ever signal a process that both
+  // identifies as this service AND self-reports its pid — never a pid
+  // from a stale pidfile or an unrelated app squatting on the port.
+  service: 'daigram-canvas',
+  pid: process.pid
+});
+
 // Health check endpoint
 app.get('/health', (req: Request, res: Response) => {
-  const canvas = req.canvas;
-  res.json({
-    status: 'healthy',
-    version: packageVersion(),
-    timestamp: new Date().toISOString(),
-    canvas: canvas.id,
-    elements_count: canvas.elements.size,
-    websocket_clients: clientsOf(canvas).size,
-    // Image renderers available right now: headless (always, in-process) and
-    // the number of browser tabs that can render on request
-    renderers: { node: true, browser: clientsOf(canvas).size },
-    ...(durableStateEnabled() ? { durable_state_enabled: true } : {}),
-    // Identity for `stop`: it must only ever signal a process that both
-    // identifies as this service AND self-reports its pid — never a pid
-    // from a stale pidfile or an unrelated app squatting on the port.
-    service: 'daigram-canvas',
-    pid: process.pid
-  });
+  res.json(healthOf(req.canvas));
+});
+
+// The page's Feedback form. It only writes the report up (see core/feedback.ts): the person reads it and sends it from their browser.
+app.post('/api/feedback', async (req: Request, res: Response) => {
+  const { text, title, diagnostics } = (req.body ?? {}) as { text?: unknown; title?: unknown; diagnostics?: unknown };
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ success: false, error: 'Write the feedback first' });
+  try {
+    const result = await prepareFeedback(text, typeof title === 'string' ? title : undefined, {
+      diagnose: diagnostics !== false,
+      source: { health: healthOf(req.canvas), browser: req.get('user-agent') }
+    });
+    res.json({ success: true, ...result });
+  } catch (error) {
+    logger.error('Preparing feedback failed:', error);
+    res.status(500).json({ success: false, error: (error as Error).message });
+  }
 });
 
 // Sync status endpoint
