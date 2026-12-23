@@ -77,6 +77,16 @@ const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
 const usesOwn = (own: OwnModel | null, source: Source, status: AiStatus | null): boolean =>
   own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
 
+// A run outlives a switch of canvas, which remounts the drawer, so the runs under way are kept outside it.
+interface LiveRun { base: string; started: Promise<string> }
+const liveRuns = new Map<string, LiveRun>()
+
+// A stop asked for before the server has answered with the run id is carried out as soon as it does.
+const endRun = (run: LiveRun): void => { void run.started.then((id) => stopRun(run.base, id), () => undefined) }
+
+// A closed or reloaded tab must not leave a run spending tokens.
+window.addEventListener('pagehide', () => liveRuns.forEach(endRun))
+
 export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
   const [status, setStatus] = useState<AiStatus | null>(null)
@@ -85,10 +95,9 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const [source, setSource] = useState<Source>(loadSource)
   const [connecting, setConnecting] = useState(false)
   const [input, setInput] = useState('')
-  const [running, setRunning] = useState(false)
+  const [running, setRunning] = useState(() => liveRuns.has(canvasId))
   const [onlyFrame, setOnlyFrame] = useState(true)
-  const runIdRef = useRef<string | null>(null)
-  const stopRequested = useRef(false)
+  const reading = useRef(new AbortController())
   const nextId = useRef(items.reduce((max, item) => Math.max(max, item.id), 0) + 1)
   const log = useRef<HTMLDivElement>(null)
 
@@ -105,18 +114,8 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   }, [open])
 
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items])
-  // Saved between runs, not per streamed token; a reload mid-run stops the run and drops that unfinished turn.
+  // Saved when a run starts and when it ends, not per streamed token; the server replays a run's events to whoever returns.
   useEffect(() => { if (!running) saveChat(canvasId, items) }, [items, running])
-
-  // A closed tab, or a switch to another canvas, must not leave a run spending tokens.
-  useEffect(() => {
-    const stopOnLeave = (): void => requestStop(true)
-    window.addEventListener('pagehide', stopOnLeave)
-    return () => {
-      window.removeEventListener('pagehide', stopOnLeave)
-      if (runIdRef.current) void stopRun(base, runIdRef.current, true)
-    }
-  }, [])
 
   const onEvent = (event: AiEvent): void => {
     if (event.type === 'text') {
@@ -131,28 +130,42 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     else if (event.stopped) add('note', 'Stopped.')
   }
 
+  const follow = async (run: LiveRun): Promise<void> => {
+    const { signal } = reading.current
+    setRunning(true)
+    try {
+      const runId = await run.started
+      let finished = false
+      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; onEvent(event) }, signal)
+      if (!finished) add('error', 'The connection to the run was lost.')
+    } catch (error) {
+      if (!signal.aborted) add('error', (error as Error).message)
+    }
+    // Left mid-run: the run stays listed, and the drawer that comes back reads it.
+    if (signal.aborted) return
+    liveRuns.delete(canvasId)
+    setRunning(false)
+    refreshStatus()
+  }
+
+  useEffect(() => {
+    reading.current = new AbortController()
+    const run = liveRuns.get(canvasId)
+    if (run) void follow(run)
+    return () => reading.current.abort()
+  }, [])
+
   const send = async (override?: string): Promise<void> => {
     const message = (override ?? input).trim()
     if (!message || running) return
     const history = toTurns(items)
     if (override === undefined) setInput('')
-    add('user', message)
-    setRunning(true)
-    stopRequested.current = false
-    try {
-      const runId = await startRun(base, useOwn ? own : null, message, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history)
-      runIdRef.current = runId
-      if (stopRequested.current) void stopRun(base, runId)
-      let finished = false
-      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; onEvent(event) })
-      if (!finished) add('error', 'The connection to the run was lost.')
-    } catch (error) {
-      add('error', (error as Error).message)
-    } finally {
-      runIdRef.current = null
-      setRunning(false)
-      refreshStatus()
-    }
+    const asked: Item = { id: nextId.current++, kind: 'user', text: message }
+    setItems((all) => [...all, asked])
+    saveChat(canvasId, [...items, asked])
+    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, message, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history) }
+    liveRuns.set(canvasId, run)
+    await follow(run)
   }
 
   // A request is decided on a status asked for now (polling stops while the drawer is closed), and run from the next
@@ -178,13 +191,10 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     else void send(queued)
   }, [queued])
 
-  // A stop asked for before the server has answered with the run id is carried out as soon as it does.
-  const requestStop = (keepalive = false): void => {
-    if (runIdRef.current) void stopRun(base, runIdRef.current, keepalive)
-    else stopRequested.current = true
+  const stop = (): void => {
+    const run = liveRuns.get(canvasId)
+    if (run) endRun(run)
   }
-
-  const stop = (): void => requestStop()
 
   // Your own key also answers when the server says it has no model, so a saved key is never idle. A failed status request
   // says nothing, and must not start spending your key.

@@ -50,7 +50,7 @@ function parseHistory(history: unknown): Message[] | string {
 }
 
 // One run at a time per canvas. Its events are kept, so a late subscriber replays them and then follows the live stream.
-export function createAiRouter(options: AiRouteOptions = {}): Router {
+export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCanvas: (canvasId: string) => void } {
   const router = Router();
   const runs = new Map<string, Run>();
   const active = new Map<string, Run>();
@@ -70,7 +70,9 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
     const toolkit = createToolkit(frame);
     const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), listeners: new Set() };
     runs.set(run.id, run);
-    if (runs.size > KEPT_RUNS) runs.delete(runs.keys().next().value!);
+    // Kept per canvas and never while under way: a run left behind on another canvas must stay readable and stoppable.
+    const done = [...runs.values()].filter(r => r.canvasId === canvasId && r.finished);
+    for (const old of done.slice(0, -KEPT_RUNS)) runs.delete(old.id);
     active.set(canvasId, run);
     const tag = `[ai ${run.id.slice(0, 8)}]`;
     logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} message=${message.length} chars history=${history.length} turns`);
@@ -160,5 +162,5 @@ export function createAiRouter(options: AiRouteOptions = {}): Router {
     res.json({ stopped: true });
   });
 
-  return router;
+  return Object.assign(router, { abortCanvas: (canvasId: string): void => active.get(canvasId)?.abort.abort() });
 }

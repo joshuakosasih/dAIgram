@@ -13,7 +13,7 @@ import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { centreIn, clear, findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
+import { centreIn, clear, findNode, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds, pathOf } from './layout-check.js';
@@ -243,7 +243,8 @@ export async function updateDiagram(args: unknown) {
   const placed = new Map<string, Placed>();
   const grownZones = new Set<string>();
   const around = (zone: Box, inner: Box): Box => {
-    const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), Math.min(zone.y, inner.y - GROUP_PAD)];
+    // Growing upwards leaves room for the title as well, which goes with the top edge.
+    const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), inner.y - GROUP_PAD < zone.y ? Math.min(zone.y, inner.y - ZONE_TITLE) : zone.y];
     return { x: x0, y: y0, width: Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD) - x0, height: Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD) - y0 };
   };
   // The groups that change to hold `box`: the group itself and every group around it, each at its new size.
@@ -407,7 +408,17 @@ export async function updateDiagram(args: unknown) {
   const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
   const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
-  for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
+  for (const id of grownZones) {
+    const zone = byElement.get(id)!;
+    const next = zones.get(id)!;
+    await updateElementStrict({ id, ...next } as never);
+    // A second drawing on the canvas repeats the group ids, so the title is also the one this zone held.
+    const isTitle = (e: ServerElement): boolean => e.type === 'text' && e.customData?.intent?.part === 'label' && e.customData.intent.group === zone.customData!.intent!.group
+      && (e.frameId ?? null) === (zone.frameId ?? null) && centreIn(boxOf(e), boxOf(zone));
+    for (const title of remaining.filter(isTitle)) {
+      await updateElementStrict({ id: title.id, x: title.x + next.x - zone.x, y: title.y + next.y - zone.y } as never);
+    }
+  }
   const inFrame = new Map<string, ServerElement[]>();
   const holds = (frameId: string, element: ServerElement): void => { inFrame.set(frameId, [...(inFrame.get(frameId) ?? []), element]); };
   if (scope) created.filter(e => e.frameId === scope.frame.id).forEach(e => holds(scope.frame.id, e));

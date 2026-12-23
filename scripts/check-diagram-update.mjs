@@ -253,6 +253,32 @@ try {
     assert.ok(after.width < zone.width * 3, 'the group did not stretch across the canvas');
   });
 
+  await check('the title of a group that grows up or left stays in its top corner, clear of the new node', async () => {
+    for (const direction of ['down', 'right']) {
+      await clear();
+      const { shapes } = await tool('layout_diagram', { direction, nodes: [{ id: 'api', label: 'API' }, { id: 'w', label: 'Worker' }], groups: [{ label: 'Backend', nodes: ['api', 'w'] }], edges: [{ from: 'api', to: 'w' }] });
+      const parts = async () => { const els = await scene(); return [els.find(e => e.customData?.intent?.group && e.type === 'rectangle'), els.find(e => e.type === 'text' && e.customData?.intent?.group), els.find(e => e.id === 'cache')]; };
+      const [before, titleBefore] = await parts();
+      await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache', group: 'Backend' }], edges: [{ from: 'cache', to: shapes.api }] } });
+      const [zone, title, cache] = await parts();
+      assert.ok(zone.x < before.x || zone.y < before.y, `${direction}: the group grew up or left`);
+      assert.deepEqual([title.x - zone.x, title.y - zone.y], [titleBefore.x - before.x, titleBefore.y - before.y], direction);
+      assert.ok(!overlap(title, cache), `${direction}: the title is clear of the new node`);
+    }
+  });
+
+  await check('a second drawing keeps its group title when the first one grows', async () => {
+    await clear();
+    const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });
+    await draw('a-');
+    await draw('b-');
+    const title = async () => (await scene()).find(e => e.type === 'text' && e.text === 'Zone b-');
+    const before = await title();
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache', label: 'Cache', group: 'Zone a-' }], edges: [{ from: 'cache', to: 'API a-' }] } });
+    const after = await title();
+    assert.deepEqual([after.x, after.y], [before.x, before.y]);
+  });
+
   await check('a group around another group grows with it', async () => {
     await clear();
     const rect = (id, x, y, w, h, customData) => ({ id, type: 'rectangle', x, y, width: w, height: h, customData });

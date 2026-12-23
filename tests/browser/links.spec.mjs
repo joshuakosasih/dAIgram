@@ -94,6 +94,24 @@ test('a link to another host is not followed, a shape on top hides the link unde
   await on(page, 'Beta');
 });
 
+test('one scroll notch during a glide stops it', async ({ page, request }) => {
+  const RED = [255, 201, 201]; // #ffc9c9
+  await open(page, request);
+  const start = await paintedBox(page, BLUE);
+  await ctrlClick(page, start, 'Control');
+  await page.waitForTimeout(900);
+  const arrived = await paintedBox(page, RED);
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.waitForTimeout(900);
+
+  await ctrlClick(page, start, 'Control');
+  await page.waitForTimeout(100);
+  await page.mouse.wheel(0, 40);
+  await page.waitForTimeout(900);
+  const stopped = await paintedBox(page, RED);
+  expect(stopped === null || Math.abs(stopped.left - arrived.left) > 20, 'the view stayed short of the target').toBe(true);
+});
+
 test('a link glides to its frame, and Back glides back even when pressed while it is still moving', async ({ page, request }) => {
   await open(page, request);
   await page.evaluate(() => {

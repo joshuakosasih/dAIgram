@@ -12,7 +12,7 @@ export interface Anchor { box: Box; after: boolean }
 /** How far a group reaches past the nodes it holds. */
 export const GROUP_PAD = 24;
 // A group's title takes this much of its height.
-const ZONE_TITLE = 44;
+export const ZONE_TITLE = 44;
 const GAP = 60;
 // Shapes are kept this far apart, so an arrow can run between them.
 const CLEARANCE = 30;

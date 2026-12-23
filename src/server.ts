@@ -1720,11 +1720,13 @@ app.post('/api/viewport/result', (req: Request, res: Response) => {
 });
 
 app.use('/api/comments', createCommentRouter(broadcast));
+const aiRouter = createAiRouter();
 app.use('/api/canvases', createCanvasRouter(registry, removed => {
+  aiRouter.abortCanvas(removed.id);
   clientsOf(removed).forEach(client => client.close(4410, 'Canvas deleted'));
   clientsByCanvas.delete(removed.id);
 }));
-app.use('/api/ai', createAiRouter());
+app.use('/api/ai', aiRouter);
 app.use('/mcp', createMcpRouter());
 // A host in front of the canvas may answer this itself with links for the signed-in user.
 app.get('/api/nav', (_req: Request, res: Response) => { res.json({ success: true, links: [] }); });

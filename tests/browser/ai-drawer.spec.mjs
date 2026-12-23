@@ -126,6 +126,31 @@ test('leaving the page stops a run that is still going', async ({ page, request 
   hold.release();
 });
 
+test('a run keeps going across a switch of canvas, and the chat picks it up on the way back', async ({ page, request }) => {
+  const hold = gate();
+  const ai = await mockAi(page, { hold, events: [{ type: 'text', text: 'Added a box.' }, { type: 'done', steps: 1, stopped: false }] });
+  const { canvas } = await (await request.post('/api/canvases', { data: { name: 'Elsewhere' } })).json();
+  await panelOpen(page);
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('long job');
+  await send(page).click();
+  await expect.poll(() => ai.streams.length).toBe(1);
+
+  await page.getByRole('button', { name: 'Elsewhere', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/c/${canvas.id}`));
+  await page.goBack();
+  await chat(page).click();
+  await expect(page.getByRole('log')).toContainText('long job');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  hold.release();
+  await expect(page.getByRole('log')).toContainText('Added a box.');
+  await expect(send(page)).toBeVisible();
+  await expect(page.locator('.ai-item')).toHaveCount(2);
+  expect(ai.stops).toHaveLength(0);
+  await request.delete(`/api/canvases/${canvas.id}`);
+});
+
 test('Chat and Comments do not open on top of each other', async ({ page, request }) => {
   await mockAi(page);
   await open(page, request);

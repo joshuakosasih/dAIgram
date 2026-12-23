@@ -41,8 +41,8 @@ export async function startRun(base: string, own: OwnModel | null, message: stri
 }
 
 // Not EventSource: it reconnects on its own, and a reconnect would replay the whole run into the chat again.
-export async function streamRun(base: string, runId: string, onEvent: (event: AiEvent) => void): Promise<void> {
-  const response = await fetch(`${base}/api/ai/runs/${runId}/events`)
+export async function streamRun(base: string, runId: string, onEvent: (event: AiEvent) => void, signal: AbortSignal): Promise<void> {
+  const response = await fetch(`${base}/api/ai/runs/${runId}/events`, { signal })
   if (!response.ok || !response.body) throw new Error(`The run's events could not be read (${response.status})`)
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
@@ -71,6 +71,7 @@ export async function streamRun(base: string, runId: string, onEvent: (event: Ai
   }
 }
 
-export function stopRun(base: string, runId: string, keepalive = false): Promise<unknown> {
-  return fetch(`${base}/api/ai/runs/${runId}/stop`, { method: 'POST', keepalive }).catch(() => undefined)
+// keepalive: a stop sent as the tab closes must still arrive.
+export function stopRun(base: string, runId: string): Promise<unknown> {
+  return fetch(`${base}/api/ai/runs/${runId}/stop`, { method: 'POST', keepalive: true }).catch(() => undefined)
 }
