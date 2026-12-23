@@ -30,7 +30,7 @@ const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)
 
 // The layout runs in the server's own process and blocks it while it works: the counts below keep that to about a second.
 export const DiagramArgs = z.object({
-  type: z.enum(['flow', 'sequence']).optional(),
+  type: z.enum(['flow', 'sequence', 'mindmap']).optional(),
   nodes: z.array(z.object({
     id: NAME,
     label: z.string().max(MAX_NODE_LABEL).optional(),
@@ -58,7 +58,7 @@ export async function drawDiagram(args: unknown) {
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
   const taken = new Set(existing.map(e => e.id));
-  const laid = type === 'sequence' ? layoutSequence(spec, taken) : await layoutDiagram(spec, taken, linkTargets(existing));
+  const laid = type === 'sequence' ? layoutSequence(spec, taken) : await layoutDiagram({ ...spec, ...(type === 'mindmap' ? { type } : {}) }, taken, linkTargets(existing));
   const right = existing.length ? Math.max(...existing.map(e => e.x + (e.width ?? 0))) + 120 : 0;
   const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
   // An arrow joined to shapes has its position worked out from its ends; any other element is moved.

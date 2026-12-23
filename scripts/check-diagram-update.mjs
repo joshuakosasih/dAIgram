@@ -267,6 +267,65 @@ try {
     }
   });
 
+  await check('a mind map grows outward, in the colour of its branch, with straight lines', async () => {
+    await clear();
+    const { shapes } = await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app', label: 'App' }, { id: 'draw', label: 'Draw' }, { id: 'share', label: 'Share' }, { id: 'png', label: 'PNG' }],
+      edges: [{ from: 'app', to: 'draw' }, { from: 'app', to: 'share' }, { from: 'share', to: 'png' }] });
+    const before = positions(await scene());
+    await tool('update_diagram', { add: { nodes: [{ id: 'svg', label: 'SVG' }, { id: 'ai', label: 'AI' }, { id: 'chat', label: 'Chat' }], edges: [{ from: 'share', to: 'svg', style: 'dashed' }, { from: 'app', to: 'ai' }, { from: 'ai', to: 'chat' }] } });
+    const els = await scene();
+    const at = id => els.find(e => e.id === id);
+    const centre = at(shapes.app);
+    const far = e => Math.hypot(e.x + e.width / 2 - centre.x - centre.width / 2, e.y + e.height / 2 - centre.y - centre.height / 2);
+    assert.equal(at('svg').strokeColor, at(shapes.share).strokeColor);
+    assert.equal(at('svg').strokeStyle, 'dashed');
+    assert.ok(![at(shapes.draw).strokeColor, at(shapes.share).strokeColor].includes(at('ai').strokeColor), 'a new branch takes the next colour');
+    assert.equal(at('chat').strokeColor, at('ai').strokeColor);
+    assert.ok(far(at('svg')) > far(at(shapes.share)) && far(at('chat')) > far(at('ai')), 'further out than the parent');
+    assert.ok(els.filter(e => e.type === 'arrow').every(e => !e.elbowed));
+    const boxes = els.filter(e => ['rectangle', 'ellipse'].includes(e.type));
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(!overlap(a, b), `${a.id} covers ${b.id}`);
+    for (const [id, box] of Object.entries(before)) if (at(id).type !== 'text') assert.deepEqual(positions(els)[id], box, `${id} did not move`);
+  });
+  await check('items added to a full fan cover nothing', async () => {
+    await clear();
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
+    await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app' }, { id: 'big' }, ...many], edges: [{ from: 'app', to: 'big' }, ...many.map(n => ({ from: 'big', to: n.id }))] });
+    const late = ['a', 'b', 'c', 'd'].map(id => ({ id: `late-${id}`, label: `Added later ${id}` }));
+    await tool('update_diagram', { add: { nodes: late, edges: late.map(n => ({ from: 'big', to: n.id })) } });
+    const boxes = (await scene()).filter(e => ['rectangle', 'ellipse'].includes(e.type));
+    for (const [i, one] of boxes.entries()) for (const other of boxes.slice(i + 1)) assert.ok(!overlap(one, other), `${one.id} covers ${other.id}`);
+  });
+  await check('a mind map on the canvas leaves a flow diagram beside it alone', async () => {
+    await clear();
+    await tool('layout_diagram', { direction: 'right', nodes: [{ id: 'web' }, { id: 'api' }], edges: [{ from: 'web', to: 'api' }] });
+    await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'idea' }, { id: 'twig' }], edges: [{ from: 'idea', to: 'twig' }] });
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache' }], edges: [{ from: 'api', to: 'cache', style: 'dashed' }] } });
+    const all = await scene();
+    const at = id => all.find(e => e.id === id);
+    const arrow = all.find(e => e.type === 'arrow' && (e.end?.id ?? e.endBinding?.elementId) === 'cache');
+    assert.ok(at('cache').x > at('api').x + at('api').width, 'the flow goes on to the right');
+    assert.equal(at('cache').strokeStyle ?? 'solid', 'solid');
+    assert.ok(!at('cache').customData?.intent?.mindmap && arrow.elbowed);
+  });
+  await check('a map on a frame grows inside it, and a branch keeps its colour under a database', async () => {
+    await clear();
+    await tool('create_element', { id: 'fr', type: 'frame', x: 0, y: 0, width: 400, height: 300, text: 'Map' });
+    await tool('layout_diagram', { type: 'mindmap', frame: 'fr', nodes: [{ id: 'app' }, { id: 'store', kind: 'database', color: 'purple' }], edges: [{ from: 'app', to: 'store' }] });
+    const branches = Array.from({ length: 8 }, (_, i) => ({ id: `z${i}` }));
+    await tool('update_diagram', { frame: 'fr', add: { nodes: [{ id: 'under' }, ...branches], edges: [{ from: 'store', to: 'under' }, ...branches.map(n => ({ from: 'app', to: n.id }))] } });
+    const all = await scene();
+    const frame = all.find(e => e.id === 'fr');
+    for (const node of all.filter(e => /^z|under/.test(e.id) && e.type === 'rectangle')) assert.ok(node.x >= frame.x && node.y >= frame.y, `${node.id} at ${node.x},${node.y}`);
+    assert.equal(all.find(e => e.id === 'under').strokeColor, all.find(e => e.type === 'arrow' && (e.end?.id ?? e.endBinding?.elementId) === 'store').strokeColor);
+  });
+  await check('a map whose centre was deleted can still be added to', async () => {
+    await clear();
+    await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app' }, { id: 'draw' }, { id: 'pen' }], edges: [{ from: 'app', to: 'draw' }, { from: 'draw', to: 'pen' }] });
+    await tool('update_diagram', { remove: { nodes: ['app'] } });
+    await tool('update_diagram', { add: { nodes: [{ id: 'q' }], edges: [{ from: 'draw', to: 'q' }] } });
+    assert.ok((await scene()).some(e => e.id === 'q'));
+  });
   await check('a second drawing keeps its group title when the first one grows', async () => {
     await clear();
     const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });

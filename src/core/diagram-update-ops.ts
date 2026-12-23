@@ -6,7 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
-import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
+import { buildNode, edgeHeads, COLOR_NAMES, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
@@ -16,6 +16,7 @@ import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-e
 import { centreIn, clear, findNode, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
+import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
 import { arrowEnds, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
 
@@ -173,12 +174,52 @@ export async function updateDiagram(args: unknown) {
   const newIds = new Set(newNodes.map(n => n.id));
   const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(targetOf(n.link))] as const])));
   const built = new Map<string, Sized>();
+  // A mind map is known by its centre. A new node takes its parent's colour, or the next one when it starts a branch there.
+  const centres = all.filter(e => inScope.has(e.id) && e.customData?.intent?.mindmap === 'root');
+  const parentOf = (id: string): string | undefined => add?.edges?.find(e => e.to === id)?.from;
+  const colors = new Map<string, ColorName>();
+  // What belongs to a map is told node by node: another diagram may share the canvas. A new node does when its parent does.
+  const isMapShape = (id: string): boolean => !!byElement.get(id)?.customData?.intent?.mindmap;
+  const inMap = (ref: string, seen = new Set<string>()): boolean => {
+    if (newNodes.some(n => n.id === ref)) {
+      const parent = parentOf(ref);
+      if (parent === undefined || seen.has(ref)) return false;
+      return inMap(parent, seen.add(ref));
+    }
+    return mentions(canvas, ref) && isMapShape(findNode(canvas, ref).element);
+  };
+  // Without its centre there is no outward to grow in, so what is left is drawn on like any diagram.
+  const mapped = new Set(centres.length ? newNodes.filter(n => inMap(n.id)).map(n => n.id) : []);
+  if (centres.length) {
+    const branches = new Map(centres.map(c => [c.id, canvas.edges.filter(e => canvas.nodes.find(n => n.id === e.from)?.element === c.id).length]));
+    const colorOf = (ref: string): ColorName | undefined => {
+      if (colors.has(ref)) return colors.get(ref);
+      const fresh = newNodes.find(n => n.id === ref);
+      if (!fresh) {
+        const found = byElement.get(findNode(canvas, ref).element)!;
+        if (branches.has(found.id)) { const next = branches.get(found.id)!; branches.set(found.id, next + 1); return branchColor(next); }
+        // The box of a cylinder or a cloud is not drawn, so its colour is read off the branch line that ends on it.
+        const line = canvas.edges.find(e => shapeById.get(e.to) === found.id);
+        const strokes = [found.strokeColor, line && byElement.get(line.element)?.strokeColor];
+        return COLOR_NAMES.find(name => strokes.includes(PALETTE[name].stroke));
+      }
+      const color = fresh.color ?? colorOf(parentOf(ref)!);
+      if (color) colors.set(ref, color);
+      return color;
+    };
+    for (const node of newNodes) if (mapped.has(node.id)) colorOf(node.id);
+  }
+  const planned = new Set((add?.edges ?? []).filter(e => e.style && e.style !== 'solid' && mapped.has(e.to)).map(e => e.to));
   for (const node of newNodes) {
     if (built.has(node.id)) throw new Error(`The id "${node.id}" is given to two new nodes`);
     const exists = canvas.nodes.find(n => n.id === node.id)?.label ?? (takenIds.has(node.id) ? node.id : undefined);
     if (exists !== undefined) throw new Error(`The id "${node.id}" is already used on the canvas ("${exists}"): use change to rename it, or pick another id`);
     const { group: _group, ...spec } = node;
-    const sized = buildNode(spec, takenIds);
+    const plain = buildNode({ ...spec, ...(colors.has(node.id) ? { color: colors.get(node.id)! } : {}) }, takenIds);
+    const sized: Sized = !mapped.has(node.id) ? plain : {
+      ...plain,
+      build: (x, y) => plain.build(x, y).map(e => (planned.has(node.id) ? asPlanned(e) : e)).map(e => (e.id === node.id ? asMapNode(e, 'node') : e))
+    };
     built.set(node.id, sized);
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
     summary.push(`Added "${node.label ?? node.id}"${node.kind && node.kind !== 'box' ? ` (${node.kind})` : ''}`);
@@ -315,7 +356,17 @@ export async function updateDiagram(args: unknown) {
       ...placeNode(sized, { anchors: anchors.map(a => a.anchor), direction: canvas.direction, obstacles: taken, ...extra, ...(scope ? { frame: { x: scope.frame.x, y: scope.frame.y, width: scope.frame.width, height: scope.frame.height } } : {}) }),
       width: sized.width, height: sized.height
     });
-    let box = place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {});
+    const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
+    const middle = (b: Box): [number, number] => [b.x + b.width / 2, b.y + b.height / 2];
+    const far = (a: Box, b: Box): number => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
+    let box = parent
+      ? (() => {
+        const shapes = [...solid.map(boxOf), ...[...placed.values()].map(p => p.box)];
+        const far = (a: Box): number => Math.hypot(a.x + a.width / 2 - parent.x - parent.width / 2, a.y + a.height / 2 - parent.y - parent.height / 2);
+        const centre = centres.map(boxOf).sort((a, b) => far(a) - far(b))[0]!;
+        return { ...placeOutward(sized, centre, parent, taken, shapes, scope?.frame), width: sized.width, height: sized.height };
+      })()
+      : place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {});
     const fits = !zoneId || takesNothingIn(zoneId, box);
     if (!fits) {
       warnings.push(`"${node.label ?? node.id}" is not in the group: there is no room to stretch it without taking in other shapes`);
@@ -393,8 +444,10 @@ export async function updateDiagram(args: unknown) {
     }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
     ...newEdges.map(edge => {
       const heads = edgeHeads(edge);
+      const branch = centres.length > 0 && [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : isMapShape(end.node!.element)));
       return {
-        type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: true, ...heads,
+        type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: !branch, ...heads,
+        ...(colors.has(edge.to.id) ? { strokeColor: PALETTE[colors.get(edge.to.id)!].stroke } : {}),
         ...(edge.evidence ? { customData: { ...(heads.customData as object), evidence: edge.evidence } } : {}),
         ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
         ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
@@ -403,7 +456,7 @@ export async function updateDiagram(args: unknown) {
     })
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
-  const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
+  const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
   // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
   const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
   const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
