@@ -270,7 +270,9 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
   }
   const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
   const round = (e: ServerElement): boolean => e.type === 'diamond' || e.type === 'ellipse';
-  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: sidesOf(start), toSides: sidesOf(end), fromRound: round(start), toRound: round(end) });
+  // A layout may say which sides an arrow uses: those of a mind map's list run down the middle and turn into their items.
+  const [from, to] = (arrow.customData?.sides ?? []) as Side[];
+  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: from === undefined ? sidesOf(start) : [from], toSides: to === undefined ? sidesOf(end) : [to], fromRound: round(start), toRound: round(end) });
   if (!path) return false;
   setPath(arrow, path);
   return true;

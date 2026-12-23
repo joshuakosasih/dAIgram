@@ -6,6 +6,12 @@ const BRANCH_COLORS: ColorName[] = ['blue', 'green', 'purple', 'cyan', 'red', 'g
 const STRETCH = 1.6;
 const CLEARANCE = 16;
 const TRIES = 30;
+/** With more leaves than this a node lists them in two columns beyond itself instead of fanning them out. */
+const MAX_FAN = 8;
+// Between the two columns, where their arrows run; between two rows; and from the node to the first row.
+const TRUNK = 80;
+const ROW_GAP = 16;
+const STACK_GAP = 50;
 
 export interface MindTree {
   root: string;
@@ -59,26 +65,63 @@ function crosses(a: Box, b: Box, box: Box): boolean {
   return from < to;
 }
 
+/** Each node that has too many leaves to fan out, with those leaves. */
+export function stacks(tree: Pick<MindTree, 'children'>): Map<string, string[]> {
+  return new Map([...tree.children].flatMap(([id, children]) => {
+    const leaves = children.filter(child => tree.children.get(child)!.length === 0);
+    return leaves.length > MAX_FAN ? [[id, leaves] as const] : [];
+  }));
+}
+
+// A node and its listed leaves as one block, each placed from the node's own top left corner: two columns either side of the
+// middle of the node, going down, or up when `up`.
+function stack(node: Size, leaves: readonly Size[], up: boolean): { box: Box; at: Array<{ x: number; y: number }> } {
+  const at: Array<{ x: number; y: number }> = [];
+  const depth = [STACK_GAP, STACK_GAP];
+  leaves.forEach((leaf, i) => {
+    const column = i % 2;
+    at.push({ x: node.width / 2 + (column ? TRUNK / 2 : -TRUNK / 2 - leaf.width), y: up ? -depth[column]! - leaf.height : node.height + depth[column]! });
+    depth[column]! += leaf.height + ROW_GAP;
+  });
+  const left = Math.min(0, ...at.map(p => p.x));
+  const right = Math.max(node.width, ...at.map((p, i) => p.x + leaves[i]!.width));
+  const tall = Math.max(...depth) - ROW_GAP;
+  return { box: { x: left, y: up ? -tall : 0, width: right - left, height: node.height + tall }, at };
+}
+
 /**
  * The centre in the middle and each level on a ring further out, a branch keeping to a slice of the circle as wide as its leaves.
  * The rings are pushed out until no box covers another and no branch line runs through one. Returns each node's top left corner, from 0,0.
  */
 export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): Map<string, { x: number; y: number }> {
+  const listed = stacks(tree);
+  const inList = new Set([...listed.values()].flat());
+  const fanned = (id: string): string[] => tree.children.get(id)!.filter(child => !inList.has(child));
   const weights = new Map<string, number>();
   const weigh = (id: string): number => {
-    const weight = Math.max(1, tree.children.get(id)!.reduce((sum, child) => sum + weigh(child), 0));
+    // A list is about as wide as three leaves, however long it is.
+    const weight = Math.max(listed.has(id) ? 3 : 1, fanned(id).reduce((sum, child) => sum + weigh(child), listed.has(id) ? 3 : 0));
     weights.set(id, weight);
     return weight;
   };
   weigh(tree.root);
-  const lay = (step: number): Map<string, Box> => {
+  // Each node where it is drawn, and what it takes up: itself, or itself with its list.
+  interface Laid { boxes: Map<string, Box>; taken: Map<string, Box> }
+  const lay = (step: number): Laid => {
     const boxes = new Map<string, Box>();
+    const taken = new Map<string, Box>();
     const put = (id: string, radius: number, angle: number): void => {
       const size = sizes.get(id)!;
-      boxes.set(id, { ...size, x: radius * STRETCH * Math.cos(angle) - size.width / 2, y: radius * Math.sin(angle) - size.height / 2 });
+      const box = { ...size, x: radius * STRETCH * Math.cos(angle) - size.width / 2, y: radius * Math.sin(angle) - size.height / 2 };
+      boxes.set(id, box);
+      const leaves = listed.get(id);
+      if (!leaves) { taken.set(id, box); return; }
+      const list = stack(size, leaves.map(leaf => sizes.get(leaf)!), Math.sin(angle) < 0);
+      leaves.forEach((leaf, i) => boxes.set(leaf, { ...sizes.get(leaf)!, x: box.x + list.at[i]!.x, y: box.y + list.at[i]!.y }));
+      taken.set(id, { ...list.box, x: box.x + list.box.x, y: box.y + list.box.y });
     };
     const spread = (id: string, depth: number, from: number, width: number): void => {
-      const children = tree.children.get(id)!;
+      const children = fanned(id);
       let at = from;
       children.forEach((child, i) => {
         const slice = width * weights.get(child)! / weights.get(id)!;
@@ -91,16 +134,17 @@ export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes
     };
     put(tree.root, 0, 0);
     spread(tree.root, 1, -Math.PI / 2, 2 * Math.PI);
-    return boxes;
+    return { boxes, taken };
   };
-  const clean = (boxes: Map<string, Box>): boolean => {
-    const all = [...boxes];
+  const clean = ({ boxes, taken }: Laid): boolean => {
+    const all = [...taken];
     return all.every(([, a], i) => all.every(([, b], j) => j <= i || !overlap(a, b)))
-      && [...tree.children].every(([parent, children]) => children.every(child => all.every(([id, box]) => id === parent || id === child || !crosses(boxes.get(parent)!, boxes.get(child)!, box))));
+      && [...taken.keys()].every(parent => fanned(parent).every(child => all.every(([id, box]) => id === parent || id === child || !crosses(boxes.get(parent)!, boxes.get(child)!, box))));
   };
   let step = 140;
-  let boxes = lay(step);
-  for (let i = 0; i < TRIES && !clean(boxes); i++) boxes = lay(step *= 1.12);
+  let laid = lay(step);
+  for (let i = 0; i < TRIES && !clean(laid); i++) laid = lay(step *= 1.12);
+  const { boxes } = laid;
   const [left, top] = [Math.min(...[...boxes.values()].map(b => b.x)), Math.min(...[...boxes.values()].map(b => b.y))];
   return new Map([...boxes].map(([id, b]) => [id, { x: Math.round(b.x - left), y: Math.round(b.y - top) }]));
 }
