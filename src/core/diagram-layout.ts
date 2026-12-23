@@ -3,7 +3,7 @@ import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
-import { mindTree, radialPositions, stacks } from './mindmap-layout.js';
+import { mindTree, radialPositions } from './mindmap-layout.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -413,8 +413,6 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     })
   });
 
-  // A listed leaf's arrow runs down between the columns and turns into it, so it is routed like any other.
-  const listed = new Set(tree ? [...stacks(tree).values()].flat() : []);
   const linkOf = new Map<string, string>();
   const evidenceOf = new Map(drawn.nodes.flatMap(n => (n.evidence ? [[`${prefix}${n.id}`, n.evidence] as const] : [])));
   const named = drawn.nodes.map(n => ({ id: n.id, label: n.label, element: `${prefix}${n.id}` }));
@@ -425,7 +423,6 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     else warnings.push(`The link of "${node.id}" was left out: "${node.link}" is not a node of this diagram, a frame or an element on the canvas`);
   }
   const elements: DiagramElement[] = [];
-  const placedAt = new Map((graph.children ?? []).map(c => [c.id, { x: c.x ?? 0, y: c.y ?? 0 }]));
   const shapes: Record<string, string> = {};
   const zones: DiagramElement[] = [];
   const place = (node: ElkNode, ox: number, oy: number): void => {
@@ -458,21 +455,11 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const endOf = (node: string, column: string | undefined): string =>
     column === undefined ? `${prefix}${node}` : rowId(`${prefix}${node}`, drawn.nodes.find(n => n.id === node)!.rows!.findIndex(row => row.name === column));
   const arrows = drawn.edges.map((edge): DiagramElement => ({
-    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: !tree || listed.has(edge.to), ...edgeHeads(edge),
+    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: !tree, ...edgeHeads(edge),
     ...(tree ? { strokeColor: PALETTE[drawn.nodes.find(n => n.id === edge.to)!.color!].stroke } : {}),
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
   // The arrows are in the order of the edges.
-  // The arrows of a list share their trunk instead of being fanned apart.
-  arrows.forEach((arrow, i) => {
-    const edge = drawn.edges[i]!;
-    if (!listed.has(edge.to)) return;
-    const [parent, leaf] = [placedAt.get(`${prefix}${edge.from}`)!, placedAt.get(`${prefix}${edge.to}`)!];
-    // Sides are top 0, right 1, bottom 2, left 3: out of the parent towards the list, into the item from the middle of the list.
-    arrow.customData = { ...(arrow.customData as object), trunk: true, sides: [leaf.y < parent.y ? 0 : 2, leaf.x < parent.x ? 1 : 3] };
-  });
-  arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
-
   return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
 }

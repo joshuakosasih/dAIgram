@@ -287,6 +287,15 @@ try {
     for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(!overlap(a, b), `${a.id} covers ${b.id}`);
     for (const [id, box] of Object.entries(before)) if (at(id).type !== 'text') assert.deepEqual(positions(els)[id], box, `${id} did not move`);
   });
+  await check('items added to a full fan cover nothing', async () => {
+    await clear();
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
+    await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app' }, { id: 'big' }, ...many], edges: [{ from: 'app', to: 'big' }, ...many.map(n => ({ from: 'big', to: n.id }))] });
+    const late = ['a', 'b', 'c', 'd'].map(id => ({ id: `late-${id}`, label: `Added later ${id}` }));
+    await tool('update_diagram', { add: { nodes: late, edges: late.map(n => ({ from: 'big', to: n.id })) } });
+    const boxes = (await scene()).filter(e => ['rectangle', 'ellipse'].includes(e.type));
+    for (const [i, one] of boxes.entries()) for (const other of boxes.slice(i + 1)) assert.ok(!overlap(one, other), `${one.id} covers ${other.id}`);
+  });
   await check('a second drawing keeps its group title when the first one grows', async () => {
     await clear();
     const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });

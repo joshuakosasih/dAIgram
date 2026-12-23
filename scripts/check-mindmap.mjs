@@ -47,14 +47,12 @@ await check('a branch has one colour, straight lines, and what is planned is das
   assert.ok(laid.elements.filter(e => e.type === 'arrow').every(e => e.elbowed === false));
   assert.deepEqual(laid.warnings, []);
 });
-await check('many leaves of one node are listed in two columns beyond it, not spread round the map', async () => {
+await check('many leaves of one node gather round it, not round the whole map', async () => {
   const many = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
   const out = await layoutDiagram({ type: 'mindmap', nodes: [{ id: 'app' }, { id: 'big' }, { id: 'small' }, ...many],
     edges: [{ from: 'app', to: 'big' }, { from: 'app', to: 'small' }, ...many.map(n => ({ from: 'big', to: n.id }))] });
   const at = id => out.elements.find(e => e.id === out.shapes[id]);
-  assert.equal(new Set(many.map(n => Math.sign(at(n.id).x - at('big').x))).size, 2);
-  for (const arrow of out.elements.filter(e => e.type === 'arrow' && e.customData?.trunk)) assert.ok([0, 2].includes(arrow.customData.sides[0]) && [1, 3].includes(arrow.customData.sides[1]));
-  assert.ok(out.width < 900 && out.height < 1800, `${out.width}x${out.height}`);
+  assert.ok(out.width < 3200 && out.height < 2000, `${out.width}x${out.height}`);
   for (const [i, a] of many.entries()) for (const b of many.slice(i + 1)) assert.ok(Math.abs(at(a.id).y - at(b.id).y) >= at(a.id).height || Math.abs(at(a.id).x - at(b.id).x) >= at(a.id).width);
 });
 
