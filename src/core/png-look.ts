@@ -1,5 +1,5 @@
 import { constants, inflateSync } from 'node:zlib';
-import { maxDimension, renderScene, type RenderableScene, type RenderOptions } from './render/index.js';
+import { DEFAULT_PADDING, MAX_SCALE, maxDimension, renderScene, type RenderableScene, type RenderOptions } from './render/index.js';
 
 /** How a picture was drawn: what has to be asked for again to draw the same one. */
 export type Look = Required<Pick<RenderOptions, 'scale' | 'padding' | 'background' | 'dark'>> & { frameId?: string };
@@ -58,8 +58,6 @@ function different(one: Pixels, other: Pixels): number {
   return count;
 }
 
-const DEFAULT_PADDING = 10;
-
 // The scales and paddings that would give a picture of this size.
 function geometries(png: Pixels, width: number, height: number, framed: boolean): Array<{ scale: number; padding: number }> {
   const near = (a: number, b: number, scale: number): boolean => Math.abs(a - b) <= 2 * scale;
@@ -67,11 +65,11 @@ function geometries(png: Pixels, width: number, height: number, framed: boolean)
   if (Math.max(png.width, png.height) >= maxDimension() - 2) { // never over it: findLook refuses those
     const pad = framed ? 0 : 2 * DEFAULT_PADDING;
     const shrunk = png.width / (width + pad);
-    return near(png.height, (height + pad) * shrunk, Math.max(1, shrunk)) ? [{ scale: shrunk > 1 ? 4 : 1, padding: DEFAULT_PADDING }] : [];
+    return near(png.height, (height + pad) * shrunk, Math.max(1, shrunk)) ? [{ scale: shrunk > 1 ? MAX_SCALE : 1, padding: DEFAULT_PADDING }] : [];
   }
   if (framed) {
     const scale = Math.round((png.width / width) * 100) / 100;
-    return scale >= 1 && scale <= 4 && near(png.height, height * scale, scale) ? [{ scale, padding: DEFAULT_PADDING }] : [];
+    return scale >= 1 && scale <= MAX_SCALE && near(png.height, height * scale, scale) ? [{ scale, padding: DEFAULT_PADDING }] : [];
   }
   return [1, 1.5, 2, 2.5, 3, 4]
     .map((scale) => ({ scale, padding: Math.round((png.width / scale - width) / 2) }))

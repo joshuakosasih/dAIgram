@@ -23,14 +23,14 @@ export async function edit(argv: string[]): Promise<void> {
   await ensureCanvasRunning();
   const session = await openPngEdit(input);
   const url = `${EXPRESS_SERVER_URL}/c/${session.canvas.id}`;
-  note(`Editing ${session.file} at ${url}\nChanges are saved into the file as you draw. Press Ctrl+C when done.`);
-  if (!flags['no-open']) openInBrowser(url);
-
   let stopping = false;
   let wake = (): void => undefined;
   const stop = (): void => { stopping = true; wake(); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+
+  note(`Editing ${session.file} at ${url}\nChanges are saved into the file as you draw. Press Ctrl+C when done.`);
+  if (!flags['no-open']) openInBrowser(url);
 
   let problem = '';
   for (let last = false; !last;) {

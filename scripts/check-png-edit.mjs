@@ -233,6 +233,17 @@ await check('a frame\'s picture keeps its crop with no name or a long one, and s
     assert.equal((await finish(session)).code, 0, `${name}: ${session.err}`);
     assert.deepEqual(size(file), was, name);
   }
+  const magic = inside('M');
+  magic.elements[2].type = 'magicframe';
+  for (const recorded of [true, false]) {
+    const cropped = await picture(`magic-${recorded}`, ['--embed-scene', '--frame', 'frame'], magic);
+    if (!recorded) forget(cropped);
+    const cropSize = size(cropped);
+    const editing = await open(cropped);
+    await api(`/c/${editing.canvas}/api/elements/in`, 'PUT', { opacity: 90 });
+    assert.equal((await finish(editing)).code, 0, `magicframe: ${editing.err}`);
+    assert.deepEqual(size(cropped), cropSize, 'magicframe');
+  }
   const file = await picture('dragged', ['--embed-scene', '--frame', 'frame'], inside('F'));
   const was = size(file);
   const session = await open(file);

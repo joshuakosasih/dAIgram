@@ -7,7 +7,7 @@ import { EXPRESS_SERVER_URL } from './config.js';
 import { anchorElbowArrows, canonicalizeKeys } from './expand-elements.js';
 import { extractPngScene, isPng } from './png-scene.js';
 import { findLook, type Look } from './png-look.js';
-import { renderScene } from './render/index.js';
+import { DEFAULT_PADDING, MAX_SCALE, renderScene } from './render/index.js';
 
 type Element = Record<string, any>;
 
@@ -36,6 +36,7 @@ const SETTLE_LIMIT_MS = 15_000;
 const BOOKKEEPING = new Set(['createdAt', 'updatedAt', 'syncedAt', 'source', 'syncTimestamp', 'version', 'versionNonce', 'updated']);
 
 const digest = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
+const isFrame = (e: Element): boolean => e.type === 'frame' || e.type === 'magicframe';
 const live = (elements: readonly Element[]): Element[] => elements.filter((e) => e && !e.isDeleted);
 const fileIds = (elements: readonly Element[]): string[] => elements.filter((e) => e.type === 'image' && e.fileId).map((e) => e.fileId as string);
 
@@ -53,7 +54,7 @@ const invisible = (e: Element): boolean =>
 // What daigram recorded in the picture, when it did.
 function recordedLook(value: unknown): Look | undefined {
   const { scale, padding, background, dark, frameId } = (value ?? {}) as Partial<Look>;
-  return typeof scale === 'number' && scale >= 1 && scale <= 4 && typeof padding === 'number' && padding >= 0 && padding <= 2000 && typeof background === 'boolean' && typeof dark === 'boolean'
+  return typeof scale === 'number' && scale >= 1 && scale <= MAX_SCALE && typeof padding === 'number' && padding >= 0 && typeof background === 'boolean' && typeof dark === 'boolean'
     ? { scale, padding, background, dark, ...(typeof frameId === 'string' ? { frameId } : {}) } : undefined;
 }
 
@@ -61,14 +62,16 @@ function recordedLook(value: unknown): Look | undefined {
 function replaceFile(file: string, data: Buffer): void {
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
   const mode = fs.statSync(file).mode;
-  const handle = fs.openSync(temporary, 'wx', mode);
+  let handle: number | undefined = fs.openSync(temporary, 'wx', mode);
   try {
     fs.fchmodSync(handle, mode); // open() takes the umask off the mode
     fs.writeFileSync(handle, data);
     fs.fsyncSync(handle);
     fs.closeSync(handle);
+    handle = undefined;
     fs.renameSync(temporary, file);
   } catch (error) {
+    if (handle !== undefined) fs.closeSync(handle);
     fs.rmSync(temporary, { force: true });
     throw error;
   }
@@ -102,13 +105,13 @@ export async function openPngEdit(input: string): Promise<PngEdit> {
   // Found before anything is created: it also proves the scene can be drawn again.
   const recorded = recordedLook(scene.daigram?.picture);
   // Without a record, a frame's picture is known by the name kept with it (cut to 80 characters), if it had one.
-  const frames = elements.filter((e) => e.type === 'frame');
+  const frames = elements.filter(isFrame);
   const named = frames.find((e) => typeof e.name === 'string' && e.name.slice(0, 80) === scene.daigram?.frame);
   // Else it may show the whole canvas or any one frame; beyond a few frames, trying each costs too much.
   const guessed = [undefined, ...(frames.length <= 8 ? frames.map((e) => e.id as string) : [])];
   const look: Look = recorded ? recorded
     : elements.length ? await findLook(original, renderable(elements, files), named ? [named.id as string] : guessed)
-      : { scale: 1, padding: 10, background: true, dark: false };
+      : { scale: 1, padding: DEFAULT_PADDING, background: true, dark: false };
 
   // The random part comes first, to survive the id's length limit: a later session must never get this canvas's address.
   const canvas = await createCanvas(`edit ${randomBytes(3).toString('hex')} ${path.basename(file)}`.slice(0, 80));
@@ -197,7 +200,7 @@ export async function openPngEdit(input: string): Promise<PngEdit> {
         const written = new Set((JSON.parse(extractPngScene(data)) as { elements: Element[] }).elements.map((e) => e.id));
         return { data, lost: shown.filter((e) => !written.has(e.id) && !invisible(e)).length };
       };
-      const frameId = shown.some((e) => e.id === look.frameId && e.type === 'frame') ? look.frameId : undefined;
+      const frameId = shown.some((e) => e.id === look.frameId && isFrame(e)) ? look.frameId : undefined;
       let { data, lost } = await draw(frameId);
       if (lost && frameId) ({ data, lost } = await draw());
       if (lost) throw new Error(`The new picture would lose ${lost} element(s), so the file was not written`);
