@@ -54,7 +54,7 @@ try {
   await check('the same diagram has nothing to report, and nothing in it is coloured', () => {
     const { comparison, scenes } = compareDiagrams(before, before);
     assert.equal(comparison.same, true);
-    assert.ok(scenes.after.every(e => e.opacity === 35));
+    assert.ok(scenes.after.every(e => e.opacity === 55));
   });
 
   await check('added, removed and changed are named, rows included', () => {
@@ -77,8 +77,15 @@ try {
     const is = [...ends, arrow('r', 'a', 'b', 'reads'), arrow('w', 'a', 'b', 'deletes'), arrow('k', 'b', 'a', 'back'), arrow('one', 'b', 'c', '', { startArrowhead: 'arrow' }), ...zone('Payments', 540)];
     const { comparison, scenes } = compareDiagrams(was, is);
     assert.deepEqual(comparison.changed.map(c => [c.name, c.what]), [['a → b', 'label'], ['b → c', 'heads'], ['Backend', 'label'], ['Backend', 'members']]);
-    for (const id of ['r', 'k']) assert.equal(scenes.after.find(e => e.id === id).opacity, 35, id);
+    for (const id of ['r', 'k']) assert.equal(scenes.after.find(e => e.id === id).opacity, 55, id);
     assert.equal(scenes.after.find(e => e.id === 'zone-label').strokeColor, '#e8590c', 'the title of a changed group');
+  });
+
+  await check('a colour and the evidence of a node are changes, a new commit for the same lines is not', () => {
+    const box = (stroke, commit, lines = [1, 2]) => [{ id: 'n', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, strokeColor: stroke, label: { text: 'N' }, customData: { evidence: { grade: 'parsed', file: 'a.sql', lines, commit } } }];
+    assert.deepEqual(compareDiagrams(box('#1971c2', 'abcdef1'), box('#1971c2', 'abcdef2')).comparison.changed, []);
+    const changed = compareDiagrams(box('#1971c2', 'abcdef1'), box('#e03131', 'abcdef1', [3, 4])).comparison.changed;
+    assert.deepEqual(changed.map(c => [c.what, c.before, c.after]), [['colour', 'blue', 'red'], ['evidence', 'parsed a.sql 1-2', 'parsed a.sql 3-4']]);
   });
 
   await check('a label that only wraps, and two groups with one id, are not changes', () => {
@@ -103,7 +110,14 @@ try {
     assert.equal(stroke(scenes.after, 'orders:row-3').strokeColor, '#2f9e44', 'new');
     assert.equal(stroke(scenes.before, 'orders:row-3').strokeColor, '#e03131', 'gone');
     assert.equal(stroke(scenes.before, 'mail').strokeColor, '#e03131');
-    assert.equal(stroke(scenes.after, 'users:row-1').opacity, 35);
+    assert.equal(stroke(scenes.after, 'users:row-1').opacity, 55);
+  });
+
+  await check('a frame narrows both sides to what is on it', async () => {
+    const box = (id, x, frameId) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...(frameId ? { frameId } : {}) });
+    const frame = { id: 'f', type: 'frame', x: -20, y: -20, width: 200, height: 120, name: 'Core' };
+    const res = await fetch(`${base}/api/compare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ frame: 'Core', before: [frame, box('a', 0, 'f')], after: [frame, box('a', 0, 'f'), box('b', 90, 'f'), box('outside', 900)] }) });
+    assert.deepEqual((await res.json()).added.nodes, ['b']);
   });
 
   await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
@@ -114,6 +128,7 @@ try {
     writeFileSync(join(dir, 'old.excalidraw'), JSON.stringify({ type: 'excalidraw', elements: before }));
     assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);
     assert.equal(cli(['compare', 'v1', '--to', 'v1']).same, true);
+    assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /There is no frame/);
   });
 } finally {
   child.kill();

@@ -177,7 +177,7 @@ try {
     assert.equal((await tool('move_elements_to_frame', { ids: ['mv1'], frame: 'F1' })).reassigned, 1);
   });
 
-  await check('moving a whole diagram moves an arrow bound as Excalidraw binds it (a converted Mermaid diagram), but not one with a shape left behind', async () => {
+  await check('moving a whole diagram moves an arrow bound as Excalidraw binds it (a converted Mermaid diagram), and follows the one shape that moves', async () => {
     const bound = { id: 'nat', type: 'arrow', x: 6120, y: 30, width: 180, height: 0, points: [[0, 0], [180, 0]], startBinding: { elementId: 'nb1', focus: 0, gap: 1 }, endBinding: { elementId: 'nb2', focus: 0, gap: 1 }, boundElements: [{ id: 'nat-label', type: 'text' }] };
     const tag = { id: 'nat-label', type: 'text', x: 6190, y: 20, width: 40, height: 20, text: 'yes', originalText: 'yes', containerId: 'nat' };
     await seed([box('nb1', 6000, 0), box('nb2', 6300, 0), bound, tag]);
@@ -189,8 +189,22 @@ try {
     await tool('move_elements', { ids: ['nb1', 'nb2'], dx: -10, dy: 0 });
     assert.deepEqual([(await find('nat')).x, (await find('nat')).y], [6160, 55], 'it moved with its two shapes');
     await tool('move_elements', { ids: ['nb1'], dx: 10, dy: 0 });
-    assert.deepEqual([(await find('nat')).x, (await find('nat')).y], [6160, 55], 'with one shape left behind it stays');
-    assert.deepEqual([(await find('nat-label')).x, (await find('nat-label')).y], [6230, 45], 'and so does its label');
+    assert.equal(Math.round((await find('nat')).x), 6170, 'with one shape left behind, the end on the other goes with it');
+    assert.equal(Math.round((await find('nat')).x + (await find('nat')).points[1][0]), 6340, 'and the other end stays');
+    assert.deepEqual([(await find('nat-label')).x, (await find('nat-label')).y], [6230, 45], 'the editor places its label again when it opens');
+  });
+
+  await check('a browser-saved arrow follows a shape moved by a plain update too, and an elbow one stays at right angles', async () => {
+    const binding = id => ({ elementId: id, focus: 0, gap: 1 });
+    await seed([box('s1', 7000, 0), box('s2', 7300, 0),
+      { id: 'bent', type: 'arrow', x: 7120, y: 30, width: 180, height: 0, elbowed: true, points: [[0, 0], [180, 0]], startBinding: binding('s1'), endBinding: null },
+      { id: 'curve', type: 'arrow', x: 7120, y: 40, width: 180, height: 0, points: [[0, 0], [90, -50], [180, 0]], roundness: { type: 2 }, startBinding: binding('s1'), endBinding: null }]);
+    await tool('move_elements', { ids: ['s1'], dx: 0, dy: 100 });
+    const at = async id => { const a = await find(id); return a.points.map(([x, y]) => [Math.round(a.x + x), Math.round(a.y + y)]); };
+    assert.deepEqual(await at('curve'), [[7120, 140], [7210, -10], [7300, 40]]);
+    const bent = await at('bent');
+    assert.deepEqual([bent[0], bent.at(-1)], [[7120, 130], [7300, 30]]);
+    bent.slice(1).forEach((p, i) => assert.ok(p[0] === bent[i][0] || p[1] === bent[i][1], JSON.stringify(bent)));
   });
 
   await check('query_elements pages and narrows what it returns; without options it is the plain list', async () => {

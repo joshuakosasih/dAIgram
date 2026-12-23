@@ -25,6 +25,7 @@ const MAX_ROW_VALUE = 120;
 const MAX_MARKER = 8;
 export const COLUMN_REFS = { fromColumn: z.string().max(MAX_ROW_NAME).optional(), toColumn: z.string().max(MAX_ROW_NAME).optional() };
 const MAX_EDGE_LABEL = 60;
+export const RowSchema = z.object({ name: z.string().max(MAX_ROW_NAME), value: z.string().max(MAX_ROW_VALUE).optional(), marker: z.string().max(MAX_MARKER).optional() });
 const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)));
 
 // The layout runs in the server's own process and blocks it while it works: the counts below keep that to about a second.
@@ -34,7 +35,7 @@ export const DiagramArgs = z.object({
     id: NAME,
     label: z.string().max(MAX_NODE_LABEL).optional(),
     kind: z.enum(['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json']).optional(),
-    rows: z.array(z.object({ name: z.string().max(MAX_ROW_NAME), value: z.string().max(MAX_ROW_VALUE).optional(), marker: z.string().max(MAX_MARKER).optional() })).max(MAX_ROWS).optional(),
+    rows: z.array(RowSchema).max(MAX_ROWS).optional(),
     json: z.unknown().optional(),
     color: COLORS.optional(),
     number: z.union([z.number(), z.string().max(10)]).optional(),

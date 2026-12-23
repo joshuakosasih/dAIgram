@@ -74,3 +74,47 @@ export function reconcileBindings(elements: Map<string, ServerElement>, scope?: 
   }
   return [...changed];
 }
+
+type Box = { x: number; y: number; width: number; height: number };
+const boxed = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
+
+/**
+ * Moves the end of an arrow joined to a shape that moved or was resized, leaving its bends and its other end where they are; an
+ * elbow arrow stays at right angles. For an arrow with no `start` or `end` to rebuild it from. False when nothing has to move.
+ */
+export function followShape(arrow: ServerElement, before: ServerElement, after: ServerElement): boolean {
+  const points = (arrow as { points?: Array<[number, number]> }).points;
+  if (!points || points.length < 2) return false;
+  const [was, now] = [boxed(before), boxed(after)];
+  const at: Array<[number, number]> = points.map(([x, y]) => [arrow.x + x, arrow.y + y]);
+  let moved = false;
+  for (const [side, first] of [['startBinding', true], ['endBinding', false]] as const) {
+    if ((arrow as Arrow)[side]?.elementId !== after.id) continue;
+    const i = first ? 0 : at.length - 1;
+    const j = first ? 1 : at.length - 2;
+    const point = at[i]!;
+    // Each coordinate goes with the side of the shape it is nearer to.
+    const dx = point[0] > was.x + was.width / 2 ? now.x + now.width - was.x - was.width : now.x - was.x;
+    const dy = point[1] > was.y + was.height / 2 ? now.y + now.height - was.y - was.height : now.y - was.y;
+    // A shape that shrank a lot can leave the edge the end went by: an end on its side stays on it.
+    const x = point[0] >= was.x && point[0] <= was.x + was.width ? Math.min(Math.max(point[0] + dx, now.x), now.x + now.width) : point[0] + dx;
+    const y = point[1] >= was.y && point[1] <= was.y + was.height ? Math.min(Math.max(point[1] + dy, now.y), now.y + now.height) : point[1] + dy;
+    if (x === point[0] && y === point[1]) continue;
+    moved = true;
+    const next = at[j]!;
+    const level = Math.abs(next[1] - point[1]) < 0.5;
+    at[i] = [x, y];
+    if (!(arrow as { elbowed?: boolean }).elbowed) continue;
+    // The segment at this end keeps its direction. With only the two ends, a step half way does that.
+    if (at.length === 2) {
+      const bend: Array<[number, number]> = level ? [[(x + next[0]) / 2, y], [(x + next[0]) / 2, next[1]]] : [[x, (y + next[1]) / 2], [next[0], (y + next[1]) / 2]];
+      at.splice(1, 0, ...(first ? bend : bend.reverse()));
+    } else at[j] = level ? [next[0], y] : [x, next[1]];
+  }
+  if (!moved) return false;
+  const [x, y] = at[0]!;
+  const next = at.map(p => [p[0] - x, p[1] - y] as [number, number]);
+  const span = (axis: 0 | 1): number => Math.max(...next.map(p => p[axis])) - Math.min(...next.map(p => p[axis]));
+  Object.assign(arrow, { x, y, points: next, width: span(0), height: span(1) });
+  return true;
+}

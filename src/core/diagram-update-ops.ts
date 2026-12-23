@@ -4,12 +4,12 @@ import {
   batchCreateElementsStrict, getElements, routeArrowsStrict, saveSnapshot, selectElements, updateElementStrict
 } from './canvas-client.js';
 import { deleteElements, fitToText } from './bulk-ops.js';
-import { DiagramArgs } from './diagram-ops.js';
+import { DiagramArgs, RowSchema } from './diagram-ops.js';
 import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
-import { followShapes, planRows, shiftTable, type TablePlan } from './diagram-table.js';
+import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
@@ -24,24 +24,26 @@ const ARROW_ROOM = 12;
 const REF = z.string().min(1).max(80);
 const STYLE = z.enum(['solid', 'dashed', 'dotted']);
 // A new node is described as layout_diagram describes one, plus the group it belongs to.
-const NewNode = DiagramArgs.shape.nodes.element.extend({ group: z.string().max(80).optional() });
+// An unknown key is refused, not dropped: a misspelt field would otherwise do nothing and report success.
+const ROWS = z.array(RowSchema.strict()).max(60);
+const NewNode = DiagramArgs.shape.nodes.element.extend({ rows: ROWS.optional(), group: z.string().max(80).optional() }).strict();
 
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(60).optional()
-  }).optional(),
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.strict().optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() }).strict()).max(60).optional()
+  }).strict().optional(),
   change: z.object({
-    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), rows: DiagramArgs.shape.nodes.element.shape.rows, link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() })).max(60).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional(), evidence: EvidenceSchema.optional() })).max(60).optional()
-  }).optional(),
+    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), rows: ROWS.optional(), link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() }).strict()).max(60).optional(),
+    edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional(), evidence: EvidenceSchema.optional() }).strict()).max(60).optional()
+  }).strict().optional(),
   remove: z.object({
     nodes: z.array(REF).max(60).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional() })).max(60).optional()
-  }).optional(),
+    edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional() }).strict()).max(60).optional()
+  }).strict().optional(),
   dryRun: z.boolean().optional(),
   frame: z.string().optional()
-}).refine(args => [args.add?.nodes, args.add?.edges, args.change?.nodes, args.change?.edges, args.remove?.nodes, args.remove?.edges].some(list => list?.length), 'Nothing to do: give add, change or remove');
+}).strict().refine(args => [args.add?.nodes, args.add?.edges, args.change?.nodes, args.change?.edges, args.remove?.nodes, args.remove?.edges].some(list => list?.length), 'Nothing to do: give add, change or remove');
 
 // What an arrow or a node is called in a message.
 const named = (node: ExtractedNode): string => `"${node.label || node.id}"`;
@@ -138,6 +140,10 @@ export async function updateDiagram(args: unknown) {
     if (!edit.rows) continue;
     const node = live(edit.node);
     if (tables.some(t => t.node.id === node.id)) throw new Error(`The rows of ${named(node)} are given twice`);
+    // Rows are matched by name, so two of one name cannot be told apart.
+    const names = edit.rows.map(row => row.name);
+    const again = names.find((name, i) => names.indexOf(name) !== i);
+    if (again !== undefined) throw new Error(`The table "${node.label || node.id}" has two columns named "${again}"`);
     const plan = planRows(all, node, edit.rows, edit.label ?? node.label, takenIds);
     tables.push({ node, plan });
     // New arrows are joined to the columns as they will be.
@@ -398,17 +404,9 @@ export async function updateDiagram(args: unknown) {
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
-  // The server follows a row only for an arrow with start and end, and reroutes it while other rows are still in their old places.
-  // So every elbow arrow on a table is routed again once all is written; a straight or curved one a browser saved, which has
-  // only bindings, has its joined ends moved, so its bends and a free end stay where they are.
-  const resized = new Map(tables.flatMap(t => t.plan.moved.map(m => [m.id, m.box] as const)));
-  const followers = all.filter(e => e.type === 'arrow' && !gone.has(e.id) && arrowEnds(e).some(end => end && resized.has(end)));
-  const elbows = followers.filter(e => (e as { elbowed?: boolean }).elbowed).map(e => e.id);
-  for (const arrow of followers) {
-    const { start, end } = arrow as { start?: unknown; end?: unknown };
-    const update = elbows.includes(arrow.id) || start || end ? undefined : followShapes(arrow, id => (resized.has(id) ? { was: boxOf(byElement.get(id)!), now: resized.get(id)! } : undefined));
-    if (update) await updateElementStrict({ id: arrow.id, ...update } as never);
-  }
+  // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
+  const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
+  const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
   const inFrame = new Map<string, ServerElement[]>();

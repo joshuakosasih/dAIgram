@@ -38,7 +38,7 @@ import { withCanvas } from './core/canvas-client.js';
 import { importScene } from './core/scene-io.js';
 import { decodeSceneInput } from './core/scene-input.js';
 import { routeArrowAround, spreadParallel } from './core/arrow-routing.js';
-import { bindingsOf, followEnds, reconcileBindings } from './core/binding-integrity.js';
+import { bindingsOf, followEnds, followShape, reconcileBindings } from './core/binding-integrity.js';
 import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
@@ -625,7 +625,7 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
         }
       }
       return geometryChanged && updatedElement.type !== 'arrow' && updatedElement.type !== 'line'
-        ? rerouteBoundArrows(canvas, id)
+        ? rerouteBoundArrows(canvas, existingElement, updatedElement)
         : [];
     });
 
@@ -955,18 +955,23 @@ function resolveArrowBindings(canvas: Canvas, batchElements: ServerElement[], in
   spreadParallel(routed, elementMap);
 }
 
-// After a shape's geometry changes, recompute every arrow bound to it so the
-// visual connection follows the shape — bindings are otherwise only resolved
-// at creation time, which left arrows floating at stale coordinates when
-// update/align/distribute moved their endpoints. Returns the re-routed arrows.
-function rerouteBoundArrows(canvas: Canvas, movedId: string): ServerElement[] {
+// After a shape's geometry changes, every arrow joined to it follows: one with `start` and `end` is rebuilt from them, and one
+// a browser saved, which has only bindings, has its joined end moved. An elbow one between two shapes is routed again.
+// Returns the arrows that changed.
+function rerouteBoundArrows(canvas: Canvas, before: ServerElement, after: ServerElement): ServerElement[] {
   const rerouted: ServerElement[] = [];
   canvas.elements.forEach(el => {
     if (el.type !== 'arrow' && el.type !== 'line') return;
-    const startRef = (el as any).start as { id: string } | undefined;
-    const endRef = (el as any).end as { id: string } | undefined;
-    if (startRef?.id !== movedId && endRef?.id !== movedId) return;
-    resolveArrowBindings(canvas, [el]);
+    const arrow = el as any;
+    if (arrow.start || arrow.end) {
+      if (arrow.start?.id !== after.id && arrow.end?.id !== after.id) return;
+      resolveArrowBindings(canvas, [el]);
+    } else {
+      if (!bindingsOf(el).includes(after.id)) return;
+      const [start, end] = [arrow.startBinding?.elementId, arrow.endBinding?.elementId].map((id: string | undefined) => (id ? canvas.elements.get(id) : undefined));
+      const routed = arrow.elbowed && start && end && routeArrowAround(el, start, end, canvas.elements.values());
+      if (!routed && !followShape(el, before, after)) return;
+    }
     el.updatedAt = new Date().toISOString();
     el.version = (el.version || 0) + 1;
     rerouted.push(el);
@@ -1768,19 +1773,27 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
 
 // A scene to compare: a snapshot by name, or elements the caller holds.
 const sceneRefSchema = z.union([z.string().min(1), z.array(z.object({ id: z.string(), type: z.string() }).passthrough()).max(10_000)]);
-const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional() });
+const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), frame: z.string().optional() });
 
 // What changed between two diagrams; `after` is the canvas as it is when not given.
 app.post('/api/compare', async (req: Request, res: Response) => {
   const canvas = req.canvas;
   const parsed = compareSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ success: false, error: 'give "before" (and optionally "after"): a snapshot name or a list of elements' });
-  const { before, after = Array.from(canvas.elements.values()), pictures } = parsed.data;
+  const { before, after = Array.from(canvas.elements.values()), pictures, frame } = parsed.data;
   const sceneOf = (ref: string | object[]): ServerElement[] | undefined => (typeof ref === 'string' ? canvas.snapshots.get(ref)?.elements : ref as ServerElement[]);
   const [was, is] = [sceneOf(before), sceneOf(after)];
   if (!was || !is) return res.status(404).json({ success: false, error: `Snapshot "${String(was ? after : before)}" not found` });
+  // With a frame, only what is on it, in each scene; a scene without it has nothing there.
+  const frameIn = (scene: ServerElement[]): ServerElement | undefined => scene.find(e => e.type === 'frame' && (e.id === frame || (e as { name?: string }).name === frame));
+  const on = (scene: ServerElement[]): ServerElement[] => {
+    if (frame === undefined) return scene;
+    const found = frameIn(scene);
+    return found ? scene.filter(e => e.id === found.id || e.frameId === found.id) : [];
+  };
+  if (frame !== undefined && !frameIn(was) && !frameIn(is)) return res.status(404).json({ success: false, error: `There is no frame "${frame}"` });
   try {
-    const { comparison, scenes } = compareDiagrams(was, is);
+    const { comparison, scenes } = compareDiagrams(on(was), on(is));
     if (!pictures) return res.json({ success: true, ...comparison });
     const draw = async (elements: ServerElement[]) => (await renderScene({ elements, files: Object.fromEntries(canvas.files) }, { format: 'png', scale: 2 })).data;
     res.json({ success: true, ...comparison, pictures: { before: await draw(scenes.before), after: await draw(scenes.after) } });

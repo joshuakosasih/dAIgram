@@ -103,19 +103,18 @@ export async function moveElements(ids: readonly string[], dx: number, dy: numbe
   const all = await getElements();
   const named = withCompanions(all, ids);
   const going = new Set(named.map(e => e.id));
-  // The server follows an arrow joined by start/end when its shapes move. One bound as Excalidraw binds it (a converted Mermaid
-  // diagram) is not followed: it moves, even if it was not named, when both its shapes do, and so does its label.
-  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: unknown; end?: unknown };
-  const nativeArrows = (all as Joins[]).filter(e => e.type === 'arrow' && !e.start && !e.end && [e.startBinding, e.endBinding].every(b => b?.elementId && going.has(b.elementId)));
-  const unnamed = nativeArrows.filter(a => !going.has(a.id));
-  const unnamedIds = new Set(unnamed.map(a => a.id));
-  const labels = all.filter(e => e.type === 'text' && e.containerId && unnamedIds.has(e.containerId) && !going.has(e.id));
-  const native = new Set(nativeArrows.map(a => a.id));
+  // The server follows a joined arrow when its shapes move. One a browser saved whose two shapes both go is moved whole, after
+  // them, so that its bends go too; it goes even if it was not named, and so does its label.
+  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: unknown; end?: unknown; points?: unknown };
+  const whole = (all as Joins[]).filter(e => e.type === 'arrow' && !e.start && !e.end && [e.startBinding, e.endBinding].every(b => b?.elementId && going.has(b.elementId)));
+  const unnamed = new Set(whole.filter(a => !going.has(a.id)).map(a => a.id));
+  const labels = all.filter(e => e.type === 'text' && e.containerId && unnamed.has(e.containerId) && !going.has(e.id));
   const moved: string[] = [];
-  for (const e of [...named, ...unnamed, ...labels] as Joins[]) {
-    if ((e.type === 'arrow' || e.type === 'line') && (e.startBinding || e.endBinding || e.start || e.end) && !native.has(e.id)) continue;
+  for (const e of [...named, ...labels] as Joins[]) {
+    if ((e.type === 'arrow' || e.type === 'line') && (e.startBinding || e.endBinding || e.start || e.end)) continue;
     await step(() => updateElementStrict({ id: e.id, x: e.x + dx, y: e.y + dy }), moved, e.id);
   }
+  for (const e of whole) await step(() => updateElementStrict({ id: e.id, x: e.x + dx, y: e.y + dy, points: e.points } as never), moved, e.id);
   return moved;
 }
 
