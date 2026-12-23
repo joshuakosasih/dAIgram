@@ -216,6 +216,34 @@ await check('how a picture was drawn is taken from its record, or found by drawi
   }
 });
 
+await check('a frame\'s picture keeps its crop with no name or a long one, and shows everything once a shape leaves the frame', async () => {
+  const inside = (name) => ({
+    elements: [
+      { id: 'in', type: 'rectangle', x: 10, y: 10, width: 60, height: 40, frameId: 'frame' },
+      { id: 'other', type: 'rectangle', x: 90, y: 10, width: 300, height: 40, frameId: 'frame' },
+      { id: 'frame', type: 'frame', name, x: 0, y: 0, width: 200, height: 100 }
+    ]
+  });
+  for (const [name, frame, recorded] of [['unnamed', null, true], ['unnamed-old', null, false], ['long', 'n'.repeat(90), true], ['long-old', 'n'.repeat(90), false]]) {
+    const file = await picture(`frame-${name}`, ['--embed-scene', '--frame', 'frame'], inside(frame));
+    if (!recorded) forget(file);
+    const was = size(file);
+    const session = await open(file);
+    await api(`/c/${session.canvas}/api/elements/in`, 'PUT', { opacity: 90 });
+    assert.equal((await finish(session)).code, 0, `${name}: ${session.err}`);
+    assert.deepEqual(size(file), was, name);
+  }
+  const file = await picture('dragged', ['--embed-scene', '--frame', 'frame'], inside('F'));
+  const was = size(file);
+  const session = await open(file);
+  await api(`/c/${session.canvas}/api/elements/in`, 'PUT', { x: 500, frameId: null });
+  const { code, result } = await finish(session);
+  assert.equal(code, 0, session.err);
+  assert.equal(result.saves, 1);
+  assert.ok(size(file)[0] > was[0], 'the whole canvas');
+  assert.deepEqual(sceneOf(file).elements.map(e => e.id).sort(), ['frame', 'in', 'other']);
+});
+
 await check('a picture that does not look like its scene drawn any way is refused and left alone', async () => {
   const file = await picture('odd', ['--embed-scene']);
   const other = await picture('other', ['--embed-scene'], framed);

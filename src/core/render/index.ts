@@ -198,7 +198,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
       gridSize: scene.appState?.gridSize ?? null
     }, exportingFrame, scene.elements);
     // Excalidraw keeps none of the export options in a scene: recorded here, `edit` can draw the same picture again.
-    const picture = { scale: options.scale, padding: options.padding, background: options.background, dark: options.dark };
+    const picture = { scale: options.scale, padding: options.padding, background: options.background, dark: options.dark, ...(exportingFrame ? { frameId: exportingFrame.id } : {}) };
     const frame = typeof exportingFrame?.name === 'string' && exportingFrame.name ? { frame: exportingFrame.name.slice(0, 80) } : {};
     embedded = JSON.stringify({ ...JSON.parse(embedded), daigram: { ...(scene.origin ? { canvas: scene.origin.canvas } : {}), ...frame, picture } });
   }

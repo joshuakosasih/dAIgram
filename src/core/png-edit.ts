@@ -51,10 +51,10 @@ const invisible = (e: Element): boolean =>
   (e.type === 'text' && !e.text) || (Array.isArray(e.points) ? e.points.length < 2 : !e.width && !e.height);
 
 // What daigram recorded in the picture, when it did.
-function recordedLook(value: unknown): Omit<Look, 'frameId'> | undefined {
-  const { scale, padding, background, dark } = (value ?? {}) as Partial<Look>;
+function recordedLook(value: unknown): Look | undefined {
+  const { scale, padding, background, dark, frameId } = (value ?? {}) as Partial<Look>;
   return typeof scale === 'number' && scale >= 1 && scale <= 4 && typeof padding === 'number' && padding >= 0 && padding <= 2000 && typeof background === 'boolean' && typeof dark === 'boolean'
-    ? { scale, padding, background, dark } : undefined;
+    ? { scale, padding, background, dark, ...(typeof frameId === 'string' ? { frameId } : {}) } : undefined;
 }
 
 // Never a half-written file: the new one is complete beside the old before it takes its name.
@@ -100,15 +100,15 @@ export async function openPngEdit(input: string): Promise<PngEdit> {
   const renderable = (drawn: Element[], drawnFiles: Record<string, any>) => ({ elements: drawn, files: drawnFiles, appState: scene.appState, origin });
 
   // Found before anything is created: it also proves the scene can be drawn again.
-  const frames = elements.filter((e) => e.type === 'frame');
-  const named = frames.find((e) => e.name === scene.daigram?.frame);
-  // A picture of one frame, made elsewhere, does not say so: a lone frame may be what it shows.
-  const guessed = frames.length === 1 ? [undefined, frames[0]!.id as string] : [undefined];
   const recorded = recordedLook(scene.daigram?.picture);
-  const look: Look = recorded ? { ...recorded, frameId: named?.id as string | undefined }
+  // Without a record, a frame's picture is known by the name kept with it (cut to 80 characters), if it had one.
+  const frames = elements.filter((e) => e.type === 'frame');
+  const named = frames.find((e) => typeof e.name === 'string' && e.name.slice(0, 80) === scene.daigram?.frame);
+  // Else it may show the whole canvas or any one frame; beyond a few frames, trying each costs too much.
+  const guessed = [undefined, ...(frames.length <= 8 ? frames.map((e) => e.id as string) : [])];
+  const look: Look = recorded ? recorded
     : elements.length ? await findLook(original, renderable(elements, files), named ? [named.id as string] : guessed)
       : { scale: 1, padding: 10, background: true, dark: false };
-  const startIds = new Set(elements.map((e) => e.id));
 
   // The random part comes first, to survive the id's length limit: a later session must never get this canvas's address.
   const canvas = await createCanvas(`edit ${randomBytes(3).toString('hex')} ${path.basename(file)}`.slice(0, 80));
@@ -190,14 +190,17 @@ export async function openPngEdit(input: string): Promise<PngEdit> {
       const shown = live(drawn);
       if (shown.length === 0) throw new Error('The canvas is empty: the file keeps its last picture');
 
-      // A picture of one frame stays one, as long as nothing was drawn outside it.
-      const frame = shown.find((e) => e.id === look.frameId);
-      const clipped = frame !== undefined && shown.every((e) => e === frame || e.frameId === frame.id || (!e.frameId && startIds.has(e.id)));
-      const picture = await renderScene(renderable(shown, drawnFiles), { format: 'png', embedScene: true, ...look, frameId: clipped ? look.frameId : undefined });
-      const data = Buffer.from(picture.data, 'base64');
-      const written = new Set((JSON.parse(extractPngScene(data)) as { elements: Element[] }).elements.map((e) => e.id));
-      const lost = shown.filter((e) => !written.has(e.id) && !invisible(e));
-      if (lost.length) throw new Error(`The new picture would lose ${lost.length} element(s), so the file was not written`);
+      // A picture of one frame stays one, as long as that leaves nothing out; else it shows the whole canvas.
+      const draw = async (frameId?: string): Promise<{ data: Buffer; lost: number }> => {
+        const picture = await renderScene(renderable(shown, drawnFiles), { format: 'png', embedScene: true, ...look, frameId });
+        const data = Buffer.from(picture.data, 'base64');
+        const written = new Set((JSON.parse(extractPngScene(data)) as { elements: Element[] }).elements.map((e) => e.id));
+        return { data, lost: shown.filter((e) => !written.has(e.id) && !invisible(e)).length };
+      };
+      const frameId = shown.some((e) => e.id === look.frameId && e.type === 'frame') ? look.frameId : undefined;
+      let { data, lost } = await draw(frameId);
+      if (lost && frameId) ({ data, lost } = await draw());
+      if (lost) throw new Error(`The new picture would lose ${lost} element(s), so the file was not written`);
 
       if (digest(fs.readFileSync(file)) !== onDisk) throw new Error(`${file} was changed by something else, so it was not overwritten`);
       edit.backup ??= keepBackup(file, original);
