@@ -168,6 +168,31 @@ await check('a viewer that stops reading is cut off once too much is waiting for
   editor.ws.close();
 });
 
+await check('a viewer still reading a scene larger than the backlog limit is not cut off by an edit', async () => {
+  for (let b = 0; b < 8; b++) {
+    const elements = Array.from({ length: 2000 }, (_, i) => ({ ...rect, id: `big${b}-${i}`, customData: { note: 'n'.repeat(2000) } }));
+    assert.equal((await request('/c/other/api/elements/batch', 'POST', { elements })).status, 200);
+  }
+  const viewer = new WebSocket(`${base.replace('http', 'ws')}/c/other`, { headers: RO });
+  const types = [];
+  viewer.on('message', raw => types.push(JSON.parse(raw.toString()).type));
+  await new Promise((resolve, reject) => { viewer.once('open', resolve); viewer.once('error', reject); });
+  viewer._socket.pause();
+  await sleep(300);
+  for (const x of [1, 2]) await request('/c/other/api/elements/big0-0', 'PUT', { x });
+  // A little at a time, with an edit while most of the scene is still to come.
+  for (let i = 0; i < 1000 && types.filter(type => type === 'element_updated').length < 3; i++) {
+    viewer._socket.resume();
+    await sleep(5);
+    viewer._socket.pause();
+    await sleep(20);
+    if (i === 3) await request('/c/other/api/elements/big0-0', 'PUT', { x: 3 });
+    assert.equal(viewer.readyState, WebSocket.OPEN);
+  }
+  assert.deepEqual(types, ['initial_elements', 'sync_status', 'element_updated', 'element_updated', 'element_updated']);
+  viewer.terminate();
+});
+
 child.kill('SIGTERM');
 await exited;
 if (failures.length) {

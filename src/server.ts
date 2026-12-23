@@ -159,7 +159,8 @@ const clientsOf = (canvas: Canvas): Set<WebSocket> => {
   if (!clients) clientsByCanvas.set(canvas.id, clients = new Set());
   return clients;
 };
-const viewers = new WeakSet<WebSocket>();
+// Each with how much may wait for it unread: the scene it was first sent, which is still on its way, and the backlog limit.
+const viewers = new WeakMap<WebSocket, number>();
 // What a viewer has not read is held in memory, and anyone may be a viewer: past this it is cut off, and its page reconnects.
 const VIEWER_BACKLOG_BYTES = 16 * 1024 * 1024;
 // The tabs that can be asked for something: a read-only one can answer neither an export nor a viewport request.
@@ -199,7 +200,7 @@ function broadcast(canvas: Canvas, message: WebSocketMessage, only?: (client: We
     try {
       if (client.readyState === WebSocket.OPEN) {
         if (!viewers.has(client)) return client.send(data);
-        if (client.bufferedAmount > VIEWER_BACKLOG_BYTES) return client.terminate();
+        if (client.bufferedAmount > viewers.get(client)!) return client.terminate();
         seen ??= viewerMessages(message, canvas.elements, canvas.files).map(m => JSON.stringify(m));
         seen.forEach(m => client.send(m));
       }
@@ -292,7 +293,6 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   const clients = clientsOf(canvas);
   clients.add(ws);
   const viewer = isReadOnly(request.headers);
-  if (viewer) viewers.add(ws);
   logger.info('New WebSocket connection established');
 
   // Send current elements to new client
@@ -302,7 +302,9 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
     elements: elementsFor(canvas, viewer),
     ...(Object.keys(filesObj).length > 0 ? { files: filesObj } : {})
   };
-  ws.send(JSON.stringify(initialMessage));
+  const initial = JSON.stringify(initialMessage);
+  if (viewer) viewers.set(ws, VIEWER_BACKLOG_BYTES + Buffer.byteLength(initial));
+  ws.send(initial);
 
   // Send sync status to new client
   const syncMessage: SyncStatusMessage = {
