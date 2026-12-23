@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchAiStatus, startRun, stopRun, streamRun } from '../utils/aiClient'
+import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
 import type { AiEvent, AiStatus, Turn } from '../utils/aiClient'
 import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
 import type { OwnModel, Source } from '../utils/aiSettings'
@@ -94,7 +95,8 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const [own, setOwn] = useState<OwnModel | null>(loadOwn)
   const [source, setSource] = useState<Source>(loadSource)
   const [connecting, setConnecting] = useState(false)
-  const [input, setInput] = useState('')
+  const [handed, setHanded] = useState(() => handedMessage(canvasId))
+  const [input, setInput] = useState(handed ?? '')
   const [running, setRunning] = useState(() => liveRuns.has(canvasId))
   const [onlyFrame, setOnlyFrame] = useState(true)
   const reading = useRef(new AbortController())
@@ -155,11 +157,18 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     return () => reading.current.abort()
   }, [])
 
+  // A handed message stops being one as soon as the user edits or sends what is in the box.
+  const forgetHanded = (): void => {
+    if (handed === null) return
+    setHanded(null)
+    dropHandedMessage()
+  }
+
   const send = async (override?: string): Promise<void> => {
     const message = (override ?? input).trim()
     if (!message || running) return
     const history = toTurns(items)
-    if (override === undefined) setInput('')
+    if (override === undefined) { setInput(''); forgetHanded() }
     const asked: Item = { id: nextId.current++, kind: 'user', text: message }
     setItems((all) => [...all, asked])
     saveChat(canvasId, [...items, asked])
@@ -201,6 +210,13 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const useOwn = usesOwn(own, source, status)
   const ready = useOwn || status?.enabled === true
   const busyElsewhere = status?.busy === true && !running
+  // A message handed to this canvas goes, on the whole canvas, as soon as something can answer it.
+  useEffect(() => {
+    if (handed === null || status === null || !ready || status.busy || running || queued !== null) return
+    forgetHanded()
+    setInput('')
+    void send(handed)
+  }, [handed, status, ready, running, queued])
   const changeOwn = (next: OwnModel | null): void => { saveOwn(next); setOwn(next) }
   const changeSource = (next: Source): void => { saveSource(next); setSource(next) }
   // With nothing to answer the chat, the way to connect something is the whole panel.
@@ -239,7 +255,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
           maxLength={MAX_TURN_CHARS}
           placeholder="Draw, change or tidy something"
           disabled={!ready}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => { setInput(event.target.value); forgetHanded() }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }}
         />
         {running

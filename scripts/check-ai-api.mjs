@@ -128,6 +128,10 @@ await check('a server with no model configured runs on the request\'s own', asyn
     const { runId } = await (await post(bare.base, '/api/ai/runs', { message: 'hello' }, ownHeaders())).json();
     assert.equal((await events(bare.base, runId)).at(-1).type, 'done');
     assert.equal((await fetch(`${bare.base}/api/ai/status`).then(r => r.json())).enabled, false);
+    // Busy is told even with no model of its own: a caller with its own key waits on it.
+    const slow = (await (await post(bare.base, '/api/ai/runs', { message: 'slow' }, ownHeaders({ 'x-ai-base-url': mock.url }))).json()).runId;
+    assert.equal((await fetch(`${bare.base}/api/ai/status`).then(r => r.json())).busy, true);
+    await post(bare.base, `/api/ai/runs/${slow}/stop`, {});
   } finally { bare.stop(); }
 });
 
