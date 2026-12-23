@@ -97,3 +97,20 @@ test('the narrow layout of a read-only page has no editing controls either', asy
   await view.screenshot({ path: test.info().outputPath('read-only-narrow.png') });
   await context.close();
 });
+
+test('an element that brings back a stored picture shows it on an open read-only page', async ({ browser, request }) => {
+  const GREEN = [47, 158, 68];
+  const dataURL = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#2f9e44"/></svg>').toString('base64')}`;
+  const picture = { ...base, id: 'picture', type: 'image', x: 200, y: 150, width: 200, height: 200, fileId: 'kept-file', status: 'saved', scale: [1, 1] };
+  await request.post('/api/files', { data: { files: [{ id: 'kept-file', mimeType: 'image/svg+xml', dataURL }] } });
+  await request.post('/api/elements/sync', { data: { elements: [{ ...base, id: 'marker', type: 'rectangle', backgroundColor: '#a5d8ff', width: 100, height: 100 }] } });
+  const context = await viewer(browser);
+  const view = await context.newPage();
+  await view.goto('/');
+  await expect(view.locator('canvas.static')).toBeVisible();
+  await settled(view, BLUE);
+  // As a snapshot restore does: the file is already stored, so no tab uploads it.
+  await request.post('/api/elements/batch', { data: { elements: [picture] } });
+  await settled(view, GREEN);
+  await context.close();
+});

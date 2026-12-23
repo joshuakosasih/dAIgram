@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'http';
-import type { ServerElement, ExcalidrawFile } from '../types.js';
+import type { ServerElement, ExcalidrawFile, WebSocketMessage } from '../types.js';
 
 // A request carrying this header may only look; a proxy in front adds it. Any value counts, so it can restrict but never grant.
 export const READ_ONLY_HEADER = 'x-daigram-read-only';
@@ -20,10 +20,36 @@ const ALLOWED = new Set([
 export const readOnlyAllows = (method: string, path: string): boolean => ALLOWED.has(`${method === 'HEAD' ? 'GET' : method} ${path}`);
 
 // The WebSocket messages a read-only tab is sent: the scene, and nothing about comments, selection or what an agent asks of a tab.
-export const VIEWER_MESSAGES = new Set([
+const VIEWER_MESSAGES = new Set([
   'initial_elements', 'sync_status', 'scene_replaced', 'element_created', 'element_updated', 'element_deleted',
   'elements_batch_created', 'canvas_cleared', 'files_added', 'file_deleted',
 ]);
+
+export const liveElements = (elements: Iterable<ServerElement>): ServerElement[] => [...elements].filter(element => !element.isDeleted);
+
+const removal = (element: ServerElement): WebSocketMessage => ({ type: 'element_deleted', elementId: element.id });
+
+// What a viewer is sent in place of a message to the tabs: nothing deleted, though one that just was is still taken off its page,
+// and no picture the scene does not show.
+export function viewerMessages(message: WebSocketMessage, elements: ReadonlyMap<string, ServerElement>, files: ReadonlyMap<string, ExcalidrawFile>): WebSocketMessage[] {
+  if (!VIEWER_MESSAGES.has(message.type) || message.forExport) return [];
+  switch (message.type) {
+    case 'element_created':
+    case 'element_updated':
+      return [message.element.isDeleted ? removal(message.element) : message];
+    case 'elements_batch_created':
+      return [{ ...message, elements: liveElements(message.elements) }, ...(message.elements as ServerElement[]).filter(e => e.isDeleted).map(removal)];
+    case 'scene_replaced':
+      return [{ ...message, elements: liveElements(message.elements) }];
+    case 'files_added': {
+      const shown = shownFiles(elements.values(), files);
+      const wanted = (message.files as Array<{ id?: string } | null>).map(file => shown[file?.id ?? '']).filter(Boolean);
+      return wanted.length > 0 ? [{ ...message, files: wanted }] : [];
+    }
+    default:
+      return [message];
+  }
+}
 
 // A removed picture stays in the canvas's files, so a viewer is given only those still on the canvas.
 export function shownFiles(elements: Iterable<ServerElement>, files: ReadonlyMap<string, ExcalidrawFile>): Record<string, ExcalidrawFile> {

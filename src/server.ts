@@ -43,7 +43,7 @@ import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
-import { isReadOnly, readOnlyAllows, shownFiles, VIEWER_MESSAGES } from './core/read-only.js';
+import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { renderScene, RenderError, MAX_SCALE } from './core/render/index.js';
 import { compareDiagrams } from './core/diagram-compare.js';
 import { findFrame, inFrame, listFrames } from './core/frames.js';
@@ -185,12 +185,14 @@ function getActiveSelection(canvas: Canvas): string[] {
 function broadcast(canvas: Canvas, message: WebSocketMessage, only?: (client: WebSocket) => boolean): void {
   const data = JSON.stringify(message);
   const clients = clientsOf(canvas);
-  const forViewers = VIEWER_MESSAGES.has(message.type) && !message.forExport;
+  let seen: string[] | undefined;
   clients.forEach(client => {
-    if ((!forViewers && viewers.has(client)) || (only && !only(client))) return;
+    if (only && !only(client)) return;
     try {
       if (client.readyState === WebSocket.OPEN) {
-        client.send(data);
+        if (!viewers.has(client)) return client.send(data);
+        seen ??= viewerMessages(message, canvas.elements, canvas.files).map(m => JSON.stringify(m));
+        seen.forEach(m => client.send(m));
       }
     } catch (err) {
       logger.warn('Failed to send to client, removing');
@@ -288,7 +290,7 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   const filesObj = viewer ? shownFiles(canvas.elements.values(), canvas.files) : Object.fromEntries(canvas.files);
   const initialMessage: InitialElementsMessage & { files?: Record<string, ExcalidrawFile> } = {
     type: 'initial_elements',
-    elements: Array.from(canvas.elements.values()),
+    elements: viewer ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values()),
     ...(Object.keys(filesObj).length > 0 ? { files: filesObj } : {})
   };
   ws.send(JSON.stringify(initialMessage));
@@ -491,7 +493,7 @@ app.get('/api/selection', (req: Request, res: Response) => {
 app.get('/api/elements', (req: Request, res: Response) => {
   const canvas = req.canvas;
   try {
-    const elementsArray = Array.from(canvas.elements.values());
+    const elementsArray = isReadOnly(req.headers) ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values());
     res.json({
       success: true,
       elements: elementsArray,
@@ -1518,7 +1520,8 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
 
   try {
     const { renderer: _renderer, ...renderOptions } = options;
-    const scene = { elements: Array.from(canvas.elements.values()), files: Object.fromEntries(canvas.files), origin: { canvas: canvas.uid } };
+    const elements = isReadOnly(req.headers) ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values());
+    const scene = { elements, files: Object.fromEntries(canvas.files), origin: { canvas: canvas.uid } };
     const result = await renderScene(scene, renderOptions);
     res.json({
       success: true,

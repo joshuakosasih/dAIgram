@@ -129,6 +129,32 @@ await check('a read-only tab follows the scene, edits synced by another tab incl
   viewer.ws.close();
 });
 
+await check('a viewer is given nothing deleted, and a deletion by update still takes the element off its page', async () => {
+  await request('/api/elements', 'POST', { ...rect, id: 'gone', isDeleted: true });
+  const viewer = await socket('/', RO);
+  const ids = list => list.map(e => e.id);
+  assert.ok(!ids(viewer.messages[0].elements).includes('gone'));
+  assert.ok(!ids((await json('/api/elements', 'GET', undefined, RO)).elements).includes('gone'));
+  assert.ok(ids((await json('/api/elements')).elements).includes('gone'));
+  viewer.messages.length = 0;
+  await request('/api/elements/batch', 'POST', { elements: [{ ...rect, id: 'kept' }, { ...rect, id: 'gone', isDeleted: true }] });
+  await request('/api/elements/kept', 'PUT', { isDeleted: true });
+  await sleep(200);
+  assert.deepEqual(viewer.messages.map(m => [m.type, m.elementId ?? ids(m.elements)]), [['elements_batch_created', ['kept']], ['element_deleted', 'gone'], ['element_deleted', 'kept']]);
+  viewer.ws.close();
+});
+
+await check('a viewer is sent an added file only while the scene shows it', async () => {
+  const viewer = await socket('/', RO);
+  await request('/api/elements', 'POST', { id: 'late', type: 'image', x: 0, y: 100, width: 10, height: 10, fileId: 'later' });
+  viewer.messages.length = 0;
+  await request('/api/files', 'POST', { files: [{ id: 'unused', dataURL }] });
+  await request('/api/files', 'POST', { files: [{ id: 'later', dataURL }, { id: 'spare', dataURL }] });
+  await sleep(200);
+  assert.deepEqual(viewer.messages.map(m => [m.type, m.files.map(f => f.id)]), [['files_added', ['later']]]);
+  viewer.ws.close();
+});
+
 child.kill('SIGTERM');
 await exited;
 if (failures.length) {

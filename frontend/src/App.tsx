@@ -988,15 +988,9 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
 
         case 'scene_replaced':
           {
-            // Another tab's edits, which only a read-only page is sent. A picture it uploaded before this page opened is fetched.
+            // Another tab's edits, which only a read-only page is sent.
             if (!Array.isArray(data.elements)) throw new Error('Invalid replaced scene')
             applyServerScene(data.elements.map(cleanElementForExcalidraw), pauseSceneSync())
-            const held = excalidrawAPI.getFiles()
-            if (data.elements.some((e) => typeof e.fileId === 'string' && !held[e.fileId])) {
-              const response = await fetch(`${canvasBase}/api/files`, { signal: AbortSignal.timeout(10000) })
-              const { files } = await response.json() as ApiResponse
-              if (files) excalidrawAPI.addFiles(Object.values(files) as Parameters<typeof excalidrawAPI.addFiles>[0])
-            }
           }
           break
 
@@ -1272,11 +1266,25 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
         default:
           console.log('Unknown WebSocket message type:', data.type)
       }
+      if (readOnly && SCENE_MUTATIONS.has(data.type)) void fetchMissingFiles(excalidrawAPI)
     } catch (error) {
       console.error('Error processing WebSocket message:', error, data)
       if (data.type === 'initial_elements' || data.type === 'canvas_cleared' || SCENE_MUTATIONS.has(data.type)) {
         failSceneLoad(error)
       }
+    }
+  }
+
+  // A viewer is sent only the pictures on the canvas, so an element can bring back a stored one this page never had.
+  const fetchMissingFiles = async (api: ExcalidrawImperativeAPI): Promise<void> => {
+    const held = api.getFiles()
+    if (!api.getSceneElements().some((e) => e.type === 'image' && e.fileId && !held[e.fileId])) return
+    try {
+      const response = await fetch(`${canvasBase}/api/files`, { signal: AbortSignal.timeout(10000) })
+      const { files } = await response.json() as ApiResponse
+      if (files) api.addFiles(Object.values(files) as Parameters<typeof api.addFiles>[0])
+    } catch (error) {
+      console.warn('Could not fetch the pictures:', error)
     }
   }
 
