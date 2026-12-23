@@ -300,3 +300,19 @@ test('a comment can be left outside every frame while the current frame is in fo
   await expect(pin(page, 1)).toBeVisible();
   expect((await comments(request))[0].anchorElementId).toBeUndefined();
 });
+
+test('with "Right-click to comment" on, a right-click on a frame\'s name comments, and one on the name being typed does not', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('daigram-right-click', 'comment'));
+  await openCanvas(page, request, [{ ...base, id: 'f', type: 'frame', name: 'Payments', x: 300, y: 250, width: 500, height: 400, index: 'a1' }, target]);
+  const name = page.locator('[id*="-frame-name-"]');
+  const draft = page.getByRole('dialog', { name: 'New comment' });
+  await name.click({ button: 'right' });
+  await expect(draft).toBeVisible();
+  await expect(page.locator('.context-menu')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(draft).toHaveCount(0);
+
+  await name.dblclick();
+  await name.locator('input').click({ button: 'right' });
+  await expect(draft).toHaveCount(0);
+});

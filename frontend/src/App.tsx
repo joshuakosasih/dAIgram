@@ -1713,7 +1713,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             // A comment is Ctrl+right-click (Cmd on a Mac) and a plain right-click is Excalidraw's menu, or the other way round by the
             // setting. The menu key and a touch long-press are always the menu, as is a right-click on a text being typed.
             if ((event.ctrlKey || event.metaKey) === rightClickComments || event.button !== 2) return
-            if (rightClickComments && !(event.target instanceof Element && event.target.matches('canvas.interactive'))) return
+            if (rightClickComments && !(event.target instanceof Element && event.target.matches('canvas.interactive, [id*="-frame-name-"]'))) return
             event.preventDefault()
             event.stopPropagation()
             // Excalidraw's own handler clears the pressed state; without it the canvas stays busy and holds agent updates.
