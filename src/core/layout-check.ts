@@ -84,36 +84,24 @@ function textNeeds(text: string, fontSize: number, width: number): { w: number; 
   return { w: widest, h: lines * fontSize * LINE_EM };
 }
 
-/** The words of a text in at most `count` lines of about the same length. */
-export function wrapWords(text: string, count: number): string[] {
-  const target = Math.ceil(text.length / count);
+// The lines of a paragraph wrapped at its spaces, as the editor wraps it: a word longer than a line is broken.
+function wrapAt(paragraph: string, length: number): string[] {
   const lines: string[] = [];
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    const last = lines.at(-1);
-    if (last !== undefined && (last.length < target || lines.length === count)) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
+  for (const word of paragraph.split(' ')) {
+    for (let at = 0; at === 0 || at < word.length; at += length) {
+      const part = word.slice(at, at + length);
+      const last = lines.at(-1);
+      if (last !== undefined && last.length + 1 + part.length <= length) lines[lines.length - 1] = `${last} ${part}`;
+      else lines.push(part);
+    }
   }
   return lines;
 }
 
-// The size of a text wrapped at its spaces to a width, as the editor wraps it: a word longer than a line is broken.
 function wrappedNeeds(text: string, fontSize: number, width: number): { w: number; h: number } {
   const perLine = Math.max(1, Math.floor(width / (fontSize * CHAR_EM)));
-  let [count, widest] = [0, 0];
-  for (const paragraph of text.split('\n')) {
-    let line = 0;
-    count++;
-    for (const word of paragraph.split(' ')) {
-      if (line && line + 1 + word.length <= perLine) line += 1 + word.length;
-      else {
-        if (line) count++;
-        count += Math.max(0, Math.ceil(word.length / perLine) - 1);
-        line = word.length % perLine || Math.min(word.length, perLine);
-      }
-      widest = Math.max(widest, Math.min(word.length, perLine), line);
-    }
-  }
-  return { w: widest * fontSize * CHAR_EM, h: count * fontSize * LINE_EM };
+  const lines = text.split('\n').flatMap(paragraph => wrapAt(paragraph, perLine));
+  return { w: Math.max(...lines.map(line => line.length)) * fontSize * CHAR_EM, h: lines.length * fontSize * LINE_EM };
 }
 
 /** The size of a text that has just been changed, before the browser measures it again; `width` is that of a text kept to one. */
@@ -155,7 +143,9 @@ export function arrowLabel(arrow: ServerElement, bound?: ServerElement): { text:
 }
 
 // The blank above and below the letters in a line box: a line that only grazes it hides nothing.
-export const LEADING = 2;
+const LEADING = 2;
+/** A label's box trimmed to its letters. */
+export const lettersOf = (box: Box): Box => ({ ...box, y: box.y + LEADING, h: box.h - 2 * LEADING });
 
 // Where an arrow's label is drawn: where its text element is, or else where the editor would put it on this path.
 function labelBoxOf(arrow: ServerElement, path: readonly Pt[], text?: ServerElement): { box: Box; text: string } | null {
@@ -224,17 +214,6 @@ export function fittedSize(shape: ServerElement, bound?: ServerElement): { width
     const wrapped = grown(w, h);
     return needs.measured ? { width: Math.max(wrapped.width, size.width), height: Math.max(wrapped.height, size.height) } : wrapped;
   });
-}
-
-// The lines of a paragraph wrapped at its spaces; a word longer than a line keeps one to itself.
-function wrapAt(paragraph: string, length: number): string[] {
-  const lines: string[] = [];
-  for (const word of paragraph.split(' ')) {
-    const last = lines.at(-1);
-    if (last !== undefined && last.length + 1 + word.length <= length) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
-  }
-  return lines;
 }
 
 // Text has only half of a diamond's width, so growing to the lines it wraps to now would make a tall sliver: the line length
@@ -320,7 +299,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     }
     const drawn = labelBoxOf(arrow, path, boundText.get(arrow.id));
     if (drawn) {
-      const letters = { ...drawn.box, y: drawn.box.y + LEADING, h: drawn.box.h - 2 * LEADING };
+      const letters = lettersOf(drawn.box);
       for (const other of arrows) {
         if (other.id === arrow.id) continue;
         const line = paths.get(other.id)!;

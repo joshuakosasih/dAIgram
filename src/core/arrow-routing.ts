@@ -1,5 +1,5 @@
 import type { ServerElement } from '../types.js';
-import { LEADING, arrowEnds, arrowLabel, cross, labelAnchor, pathOf, segmentCrosses, type Box } from './layout-check.js';
+import { arrowEnds, arrowLabel, cross, labelAnchor, lettersOf, pathOf, segmentCrosses, type Box } from './layout-check.js';
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export type Point = [number, number];
@@ -485,7 +485,7 @@ interface Drawn { path: Point[]; size: { w: number; h: number } | null }
 const labelAt = ({ path, size }: Drawn): Box | null => {
   if (!size) return null;
   const [x, y] = labelAnchor(path);
-  return { x: x - size.w / 2, y: y - size.h / 2 + LEADING, w: size.w, h: size.h - 2 * LEADING };
+  return lettersOf({ x: x - size.w / 2, y: y - size.h / 2, w: size.w, h: size.h });
 };
 const through = (path: readonly Point[], box: Box): boolean => path.slice(1).some((p, i) => segmentCrosses(path[i]!, p, box));
 const meets = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
