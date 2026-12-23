@@ -113,7 +113,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
   const zipped = scope === 'canvas' && eachFrame && frames.length > 0
   const request = (): Record<string, unknown> => ({
     format, background, dark, scale: 2,
-    ...(embedded ? { embedScene: true } : {}),
+    embedScene: embedded,
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
   })
   const filename = zipped ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
