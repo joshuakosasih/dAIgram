@@ -13,9 +13,8 @@ const TURN = Math.PI / 90;
 const STEP = 12;
 // The two layers of a fan, as multiples of its radius.
 const LAYERS = [1, 1.5];
-// The least length of line to a leaf of a cluster, and the extra room between its leaves tried in turn.
+// The least length of line to a leaf of a cluster.
 const STALK = 40;
-const GAPS = [0, 24, 56];
 
 export interface MindTree {
   root: string;
@@ -84,27 +83,32 @@ function blooming(tree: Pick<MindTree, 'root' | 'children'>): Map<string, string
   return new Map([...tree.children].filter(([id, children]) => id !== tree.root && children.length > MAX_FAN && children.every(child => tree.children.get(child)!.length === 0)));
 }
 
+const bounds = (boxes: readonly Box[]): Box => {
+  const [x, y] = [Math.min(...boxes.map(b => b.x)), Math.min(...boxes.map(b => b.y))];
+  return { x, y, width: Math.max(...boxes.map(b => b.x + b.width)) - x, height: Math.max(...boxes.map(b => b.y + b.height)) - y };
+};
+const areaOf = (box: Box): number => box.width * box.height;
+
 // A node with its many leaves round it, on every side but where its own line comes in. Places are from the node's own top left
 // corner. A cluster is the tighter picture, but its late leaves can be boxed out by the need for a clear line, or end up far
 // flung: the fan in two layers takes any number, so the smaller of the two is used.
-function bloom(node: Size, leaves: readonly Size[], out: number, parent: { x: number; y: number }): Array<{ x: number; y: number }> {
+function bloom(node: Size, leaves: readonly Size[], out: number, parent: Box): Array<{ x: number; y: number }> {
   const middle: Box = { x: 0, y: 0, ...node };
-  // Where the line from the centre arrives: no leaf may sit on it.
-  const stem: Box = { width: 0, height: 0, ...parent };
   const grown = (box: Box, by: number): Box => ({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
   const at = (leaf: Size, distance: number, turn: number): Box => ({ ...leaf, x: node.width / 2 + distance * STRETCH * Math.cos(out + turn) - leaf.width / 2, y: node.height / 2 + distance * Math.sin(out + turn) - leaf.height / 2 });
-  const fits = (box: Box, room: Box, placed: readonly Box[], gap: number): boolean =>
-    !overlap(box, room) && !crosses(middle, stem, grown(box, CLEARANCE)) && placed.every(other => !overlap(box, grown(other, gap)) && !crosses(middle, box, other) && !crosses(middle, other, box));
+  // No leaf may sit on the line from the parent.
+  const fits = (box: Box, room: Box, placed: readonly Box[]): boolean =>
+    !overlap(box, room) && !crosses(middle, parent, grown(box, CLEARANCE)) && placed.every(other => !overlap(box, other) && !crosses(middle, box, other) && !crosses(middle, other, box));
 
-  // Each leaf in the nearest free spot, straight outward first among equals; tried again with more room if one finds none.
+  // Each leaf in the nearest free spot, straight outward first among equals.
   const turns = Array.from({ length: 2 * Math.round(Math.PI / TURN) }, (_, k) => TURN * Math.ceil(k / 2) * (k % 2 ? 1 : -1));
-  const cluster = (gap: number): Box[] | undefined => {
+  const cluster = (): Box[] | undefined => {
     const placed: Box[] = [];
     const room = grown(middle, STALK - CLEARANCE);
     for (const leaf of leaves) {
       let found: Box | undefined;
       for (let distance = 100; !found && distance <= 900; distance += STEP) {
-        const turn = turns.find(t => fits(at(leaf, distance, t), room, placed, gap));
+        const turn = turns.find(t => fits(at(leaf, distance, t), room, placed));
         if (turn !== undefined) found = at(leaf, distance, turn);
       }
       if (!found) return undefined;
@@ -121,7 +125,7 @@ function bloom(node: Size, leaves: readonly Size[], out: number, parent: { x: nu
         // The inner layer first, then the outer one, whose lines pass between the inner boxes.
         for (const layer of LAYERS) {
           const box = at(leaf, radius * layer, turn);
-          if (fits(box, middle, placed, 0)) { placed.push(box); break search; }
+          if (fits(box, middle, placed)) { placed.push(box); break search; }
         }
       }
     }
@@ -134,10 +138,8 @@ function bloom(node: Size, leaves: readonly Size[], out: number, parent: { x: nu
   const centred = fan(radius, -Math.PI + fanned.spare / 2);
   if (centred.placed.length === leaves.length) fanned = centred;
 
-  const area = (boxes: readonly Box[]): number =>
-    (Math.max(...boxes.map(b => b.x + b.width), node.width) - Math.min(...boxes.map(b => b.x), 0)) * (Math.max(...boxes.map(b => b.y + b.height), node.height) - Math.min(...boxes.map(b => b.y), 0));
-  let tight: Box[] | undefined;
-  for (const gap of GAPS) if ((tight = cluster(gap))) break;
+  const area = (boxes: readonly Box[]): number => areaOf(bounds([middle, ...boxes]));
+  const tight = cluster();
   return tight && area(tight) <= area(fanned.placed) ? tight : fanned.placed;
 }
 
@@ -173,7 +175,7 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
   const lay = (step: number): Laid => {
     const boxes = new Map<string, Box>();
     const taken = new Map<string, Box[]>();
-    const put = (id: string, radius: number, angle: number, parent?: Box): void => {
+    const put = (id: string, radius: number, angle: number, parent: Box): void => {
       const size = sizes.get(id)!;
       const box = { ...size, x: radius * STRETCH * Math.cos(angle) - size.width / 2, y: radius * Math.sin(angle) - size.height / 2 };
       boxes.set(id, box);
@@ -182,8 +184,8 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
       const petal = (at: { x: number; y: number }, i: number): Box => ({ ...sizes.get(leaves[i]!)!, x: box.x + at.x, y: box.y + at.y });
       // A bloom is kept as the rings grow, and made again only if the line from its parent has come to cross it.
       let petals = bloomed.get(id);
-      if (!petals || petals.map(petal).some(leaf => crosses(parent!, box, leaf))) {
-        petals = bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle, { x: parent!.x + parent!.width / 2 - box.x, y: parent!.y + parent!.height / 2 - box.y });
+      if (!petals || petals.map(petal).some(leaf => crosses(parent, box, leaf))) {
+        petals = bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle, { ...parent, x: parent.x - box.x, y: parent.y - box.y });
         bloomed.set(id, petals);
       }
       petals.forEach((at, i) => boxes.set(leaves[i]!, petal(at, i)));
@@ -202,11 +204,14 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
         at += slice;
       });
     };
-    put(tree.root, 0, 0);
+    // The centre never blooms, so it needs none of what put does.
+    const centre = sizes.get(tree.root)!;
+    boxes.set(tree.root, { ...centre, x: -centre.width / 2, y: -centre.height / 2 });
+    taken.set(tree.root, [boxes.get(tree.root)!]);
     spread(tree.root, 1, -Math.PI / 2, 2 * Math.PI);
     return { boxes, taken };
   };
-  // The clusters of the first box that covers another, or line that runs through one; none when the map is clear.
+  // The nodes whose boxes or blooms are in each other's way, or in a line's; none when the map is clear.
   const conflict = ({ boxes, taken }: Laid): string[] | undefined => {
     const all = [...taken];
     for (const [i, [a, ones]] of all.entries()) {
@@ -231,13 +236,11 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
     if (!crowded.length) step *= 1.12;
     laid = lay(step);
   }
-  const { boxes } = laid;
-  const [left, top] = [Math.min(...[...boxes.values()].map(b => b.x)), Math.min(...[...boxes.values()].map(b => b.y))];
-  const [right, bottom] = [Math.max(...[...boxes.values()].map(b => b.x + b.width)), Math.max(...[...boxes.values()].map(b => b.y + b.height))];
+  const all = bounds([...laid.boxes.values()]);
   return {
-    at: new Map([...boxes].map(([id, b]) => [id, { x: Math.round(b.x - left), y: Math.round(b.y - top) }])),
+    at: new Map([...laid.boxes].map(([id, b]) => [id, { x: Math.round(b.x - all.x), y: Math.round(b.y - all.y) }])),
     clear: !conflict(laid),
-    area: (right - left) * (bottom - top)
+    area: areaOf(all)
   };
 }
 
