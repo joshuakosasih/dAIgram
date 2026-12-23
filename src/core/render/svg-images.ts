@@ -55,13 +55,9 @@ export function localImagesOnly(svg: string): string {
 
 function checkedSvg(source: string, depth: number): string | null {
   const win = getDomWindow();
-  let root: any;
-  try {
-    root = new win.DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
-  } catch {
-    return null;
-  }
-  if (!root || root.localName === 'parsererror' || root.namespaceURI !== SVG_NS) return null;
+  const root: any = new win.DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
+  // A parse error comes back as a document in another namespace.
+  if (root.namespaceURI !== SVG_NS) return null;
   // Sibling by sibling: indexing jsdom's live collections is quadratic. Only SVG elements stay (the rasterizer draws no
   // others): an XHTML <template> keeps children the walk does not reach, yet the serializer writes them out.
   const pending = [root];
