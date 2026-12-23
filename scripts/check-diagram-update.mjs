@@ -267,6 +267,26 @@ try {
     }
   });
 
+  await check('a mind map grows outward, in the colour of its branch, with straight lines', async () => {
+    await clear();
+    const { shapes } = await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app', label: 'App' }, { id: 'draw', label: 'Draw' }, { id: 'share', label: 'Share' }, { id: 'png', label: 'PNG' }],
+      edges: [{ from: 'app', to: 'draw' }, { from: 'app', to: 'share' }, { from: 'share', to: 'png' }] });
+    const before = positions(await scene());
+    await tool('update_diagram', { add: { nodes: [{ id: 'svg', label: 'SVG' }, { id: 'ai', label: 'AI' }, { id: 'chat', label: 'Chat' }], edges: [{ from: 'share', to: 'svg', style: 'dashed' }, { from: 'app', to: 'ai' }, { from: 'ai', to: 'chat' }] } });
+    const els = await scene();
+    const at = id => els.find(e => e.id === id);
+    const centre = at(shapes.app);
+    const far = e => Math.hypot(e.x + e.width / 2 - centre.x - centre.width / 2, e.y + e.height / 2 - centre.y - centre.height / 2);
+    assert.equal(at('svg').strokeColor, at(shapes.share).strokeColor);
+    assert.equal(at('svg').strokeStyle, 'dashed');
+    assert.ok(![at(shapes.draw).strokeColor, at(shapes.share).strokeColor].includes(at('ai').strokeColor), 'a new branch takes the next colour');
+    assert.equal(at('chat').strokeColor, at('ai').strokeColor);
+    assert.ok(far(at('svg')) > far(at(shapes.share)) && far(at('chat')) > far(at('ai')), 'further out than the parent');
+    assert.ok(els.filter(e => e.type === 'arrow').every(e => !e.elbowed));
+    const boxes = els.filter(e => ['rectangle', 'ellipse'].includes(e.type));
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(!overlap(a, b), `${a.id} covers ${b.id}`);
+    for (const [id, box] of Object.entries(before)) if (at(id).type !== 'text') assert.deepEqual(positions(els)[id], box, `${id} did not move`);
+  });
   await check('a second drawing keeps its group title when the first one grows', async () => {
     await clear();
     const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });

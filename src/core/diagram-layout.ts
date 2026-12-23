@@ -3,6 +3,7 @@ import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
+import { mindTree, radialPositions } from './mindmap-layout.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -36,6 +37,8 @@ export interface DiagramEdge {
 }
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
+  /** A mind map: a tree drawn round its centre instead of in layers. */
+  type?: 'mindmap';
   nodes: DiagramNode[];
   edges?: DiagramEdge[];
   groups?: DiagramGroup[];
@@ -353,13 +356,25 @@ function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, 0
   return sides.size ? sides : undefined;
 }
 
+// The positions of a mind map, in the shape the engine answers in.
+function radialGraph(at: ReadonlyMap<string, { x: number; y: number }>, sized: ReadonlyMap<string, Sized>, prefix: string): ElkNode {
+  const children = [...at].map(([id, point]): ElkNode => ({ id: `${prefix}${id}`, ...point, width: sized.get(id)!.width, height: sized.get(id)!.height }));
+  return { id: 'root', children, width: Math.max(...children.map(c => c.x! + c.width!)), height: Math.max(...children.map(c => c.y! + c.height!)) };
+}
+
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
-  const drawn = plan(spec);
+  const mindmap = spec.type === 'mindmap';
+  const drawn = plan(mindmap ? { ...spec, groups: [] } : spec);
   const warnings = [...drawn.warnings];
+  if (mindmap && spec.groups?.length) warnings.push('A mind map has no groups: they were left out');
+  const tree = mindmap ? mindTree(drawn.nodes, drawn.edges, warnings) : undefined;
+  if (tree) drawn.nodes = tree.nodes;
+  // A dashed branch leads to something planned or uncertain: its node is drawn dashed and unfilled too.
+  const planned = new Set(tree ? drawn.edges.filter(e => tree.branches.has(e) && e.style && e.style !== 'solid').map(e => e.to) : []);
   const prefix = choosePrefix(drawn.ids, taken, spec.idPrefix, warnings);
   const grouped = new Map<string, string>();
   for (const group of drawn.groups) for (const member of group.nodes) grouped.set(member, group.zone);
@@ -379,7 +394,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     })),
     ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
-  const graph = await engine().layout({
+  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
@@ -424,6 +439,11 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     }
     const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
     const shape = parts.find(e => e.id === node.id)!;
+    if (tree) {
+      const own = node.id.slice(prefix.length);
+      shape.customData = { ...(shape.customData as { intent?: object }), intent: { ...(shape.customData as { intent?: object }).intent, mindmap: own === tree.root ? 'root' : 'node' } };
+      if (planned.has(own)) Object.assign(shape, { strokeStyle: 'dashed', backgroundColor: 'transparent' });
+    }
     if (linkOf.has(node.id)) shape.link = linkOf.get(node.id);
     if (evidenceOf.has(node.id)) shape.customData = { ...(shape.customData as object), evidence: evidenceOf.get(node.id) };
     elements.push(...parts);
@@ -435,7 +455,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const endOf = (node: string, column: string | undefined): string =>
     column === undefined ? `${prefix}${node}` : rowId(`${prefix}${node}`, drawn.nodes.find(n => n.id === node)!.rows!.findIndex(row => row.name === column));
   const arrows = drawn.edges.map((edge): DiagramElement => ({
-    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: true, ...edgeHeads(edge),
+    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: !tree, ...edgeHeads(edge),
+    ...(tree ? { strokeColor: PALETTE[drawn.nodes.find(n => n.id === edge.to)!.color!].stroke } : {}),
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
