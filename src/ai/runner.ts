@@ -31,10 +31,9 @@ async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: 
 }
 
 // Servers word a refused picture differently ("does not support image input", "unknown variant `image_url`"), with no code to go by.
-const explain = (message: string, picture: boolean): string =>
-  picture && / answered 4\d\d\b.*(image|vision|multi-?modal)/is.test(message)
-    ? `The model did not accept the picture; it may not be able to see images. Choose a model with vision, or describe the diagram in words. (${message})`
-    : message;
+// The model's name is left out of the match ("llama-vision" in a rate limit says nothing about the picture).
+const refusedPicture = (message: string, model: string): boolean =>
+  / answered (?!401|403|408|429)4\d\d\b/.test(message) && /image|vision|multi-?modal/i.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
 
 export async function* runConversation(userMessage: string, options: RunOptions): AsyncGenerator<RunEvent> {
   const { provider, model, signal } = options;
@@ -88,6 +87,11 @@ export async function* runConversation(userMessage: string, options: RunOptions)
     else yield { type: 'error', message: `Stopped after ${options.maxSteps} steps; raise AI_MAX_STEPS to allow more` };
   } catch (error) {
     if (signal?.aborted) yield { type: 'done', steps, stopped: true };
-    else yield { type: 'error', message: explain((error as Error).message, !!options.picture) };
+    else {
+      const { message } = error as Error;
+      // Past the first step the model has already taken the picture.
+      const blind = options.picture && steps === 1 && refusedPicture(message, model);
+      yield { type: 'error', message: blind ? `The model did not accept the picture; it may not be able to see images. Choose a model with vision, or describe the diagram in words. (${message})` : message };
+    }
   }
 }

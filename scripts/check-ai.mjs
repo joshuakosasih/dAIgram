@@ -119,6 +119,18 @@ await check('each provider sends a picture in its own format, on every step, and
   const plain = await all(run('go', { ...options(openaiCompatible(blind.url)), picture: undefined }));
   assert.doesNotMatch(plain.at(-1).message, /see images/);
   blind.close();
+  for (const [status, text] of [[429, 'image quota exceeded'], [401, 'no access to vision'], [403, 'no access to vision'], [408, 'image upload timed out'], [400, 'context too long for `Llama-Vision`']]) {
+    const mock = await mockModel('openai', () => ({ status, body: JSON.stringify({ error: { message: text } }) }));
+    const failed = await all(run('go', { ...options(openaiCompatible(mock.url)), model: 'llama-vision' }));
+    mock.close();
+    assert.match(failed.at(-1).message, new RegExp(String(status)));
+    assert.doesNotMatch(failed.at(-1).message, /see images/, `${status} ${text}`);
+  }
+  const later = await mockModel('openai', n => (n === 1 ? { tool: { name: 't', input: {} } } : { status: 400, body: 'image too old' }));
+  const failed = await all(run('go', options(openaiCompatible(later.url))));
+  later.close();
+  assert.match(failed.at(-1).message, /400.*image too old/s);
+  assert.doesNotMatch(failed.at(-1).message, /see images/);
 });
 
 await check('without configuration the command says what to set', async () => {

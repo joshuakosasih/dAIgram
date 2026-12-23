@@ -674,3 +674,19 @@ test('a file that is not a picture is refused, and a run that does not start kee
   await expect(page.getByRole('log')).toContainText('A run is already in progress');
   await expect(page.getByRole('img', { name: 'Attached picture' })).toBeVisible();
 });
+
+test('pasting text that carries a picture of itself, as spreadsheet cells do, pastes the text', async ({ page, request, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 20, height: 20 });
+    const picture = await new Promise(resolve => canvas.toBlob(resolve));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob(['Orders\tCustomers'], { type: 'text/plain' }), 'image/png': picture })]);
+  });
+  await message(page).click();
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(message(page)).toHaveValue('Orders\tCustomers');
+  await expect(page.getByRole('img', { name: 'Attached picture' })).toBeHidden();
+});

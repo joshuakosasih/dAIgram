@@ -258,7 +258,8 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
 
   return (
     <aside className="ai-drawer" aria-label="AI chat" hidden={!open}
-      onPaste={(event) => take(event, event.clipboardData.files)}
+      // Text that carries a picture of itself, such as spreadsheet cells, is pasted as text.
+      onPaste={(event) => { if (!event.clipboardData.getData('text/plain')) take(event, event.clipboardData.files) }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
       onDrop={(event) => take(event, event.dataTransfer.files)}>
       <div className="ai-head">
