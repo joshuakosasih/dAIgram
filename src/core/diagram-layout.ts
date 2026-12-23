@@ -104,14 +104,15 @@ export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality'>): Record<string
 }
 
 /** A decision's label on the lines it is drawn with, and the size of the diamond that holds them. */
-export function wrapDecision(label: string): { text: string; width: number; height: number } {
+export function wrapDecision(label: string, fontSize = FONT): { text: string; width: number; height: number } {
   // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
-  const size = (lines: string[]): [number, number] => [Math.max(150, Math.ceil(widest(lines) * FONT * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * FONT * LINE_EM * 2.2 + 30))];
+  const size = (lines: string[], font = FONT): [number, number] => [Math.max(150, Math.ceil(widest(lines) * font * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * font * LINE_EM * 2.2 + 30))];
+  // The lines are picked at the layout's own font size, so a label wraps the same whatever size it is drawn at.
   // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
   const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
   const typed = linesOf(label);
   const lines = typed.length > 1 ? typed : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
-  const [width, height] = size(lines);
+  const [width, height] = size(lines, fontSize);
   return { text: lines.join('\n'), width, height };
 }
 

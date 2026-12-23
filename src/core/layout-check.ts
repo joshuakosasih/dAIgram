@@ -218,16 +218,34 @@ export function fittedSize(shape: ServerElement, bound?: ServerElement): { width
   });
   const size = grown(needs.w, needs.h, needs.measured);
   if (size.width <= (shape.width ?? 0) + 2 && size.height <= (shape.height ?? 0) + 2) return null;
-  return shape.type === 'diamond' ? widenedDiamond(shape, bound, grown) : size;
+  if (shape.type !== 'diamond') return size;
+  // A measured label stays as it is until a browser wraps it again, so the shape must hold it that way too.
+  return widenedDiamond(shape, bound, (w, h) => {
+    const wrapped = grown(w, h);
+    return needs.measured ? { width: Math.max(wrapped.width, size.width), height: Math.max(wrapped.height, size.height) } : wrapped;
+  });
 }
 
-// Text has only half of a diamond's width, so growing to the lines it wraps to now would make a tall sliver: the number of
-// lines is picked that brings the diamond nearest to twice as wide as it is high.
+// The lines of a paragraph wrapped at its spaces; a word longer than a line keeps one to itself.
+function wrapAt(paragraph: string, length: number): string[] {
+  const lines: string[] = [];
+  for (const word of paragraph.split(' ')) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + 1 + word.length <= length) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// Text has only half of a diamond's width, so growing to the lines it wraps to now would make a tall sliver: the line length
+// is picked that brings the diamond nearest to twice as wide as it is high.
 function widenedDiamond(shape: ServerElement, bound: ServerElement | undefined, grown: (w: number, h: number) => { width: number; height: number }): { width: number; height: number } {
   const text = String(bound?.originalText ?? bound?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').trim();
   const fontSize = Number(bound?.fontSize ?? shape.fontSize ?? 20);
   const typed = text.split('\n');
-  const wrapped = typed.length > 1 ? [typed] : Array.from({ length: 8 }, (_, i) => wrapWords(text, i + 1));
+  const longest = Math.max(...typed.map(line => line.length));
+  const word = Math.max(...text.split(/\s/).map(part => part.length));
+  const wrapped = Array.from({ length: longest - word + 1 }, (_, i) => typed.flatMap(line => wrapAt(line, word + i)));
   const off = (size: { width: number; height: number }): number => Math.abs(Math.log(size.width / size.height / 2));
   return wrapped
     .map(lines => grown(Math.max(...lines.map(line => line.length)) * fontSize * CHAR_EM, lines.length * fontSize * LINE_EM))

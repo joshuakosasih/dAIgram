@@ -210,6 +210,16 @@ check('a label with nothing on it leaves every path as it was', () => {
   assert.equal(JSON.stringify(b), before);
 });
 
+check('a run is not slid into a shape, whatever that shape holds', () => {
+  const a = labelled(arrow('a', [100, 0], [100, 80]), 'charge');
+  const b = arrow('b', [130, 0], [130, 40], [20, 40], [20, 80]);
+  // Without them the run goes 8 px down, or up, into one of these.
+  const titled = (id, y) => [[id, { id, type: 'rectangle', x: 40, y, width: 40, height: 20 }], [`${id}t`, { id: `${id}t`, type: 'text', x: 45, y: y + 2, width: 20, height: 10 }]];
+  spreadParallel([b], new Map([['a', a], ['b', b], ...titled('over', 14), ...titled('under', 46)]));
+  const y = absolute(b)[1][1];
+  assert.ok(y >= 34 && y <= 46, `the run went to ${y}`);
+});
+
 check('the stretch a trunk shares is not slid', () => {
   const a = labelled(arrow('a', [100, 0], [100, 80]), 'charge');
   const [b, c] = [20, 40].map(x => Object.assign(arrow(`t${x}`, [130, 0], [130, 40], [x, 40], [x, 80]), { customData: { trunk: true } }));

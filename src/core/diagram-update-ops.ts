@@ -398,14 +398,16 @@ export async function updateDiagram(args: unknown) {
   const resizedDecisions: ServerElement[] = [];
   // A decision is wrapped and sized as layout_diagram does it, in one update: left to the text alone, the diamond would only grow taller.
   const redrawDecision = async (target: ServerElement, label: string): Promise<void> => {
-    const { text, width, height } = wrapDecision(label);
+    const bound = boundText.get(target.id);
+    // A shape with no font size of its own is drawn at the editor's 20.
+    const drawnAt = bound?.fontSize ?? target.fontSize ?? (target as { label?: { fontSize?: number } }).label?.fontSize ?? 20;
+    const { text, width, height } = wrapDecision(label, Number(drawnAt));
     const { label: _was, ...intent } = (target.customData?.intent ?? {}) as Record<string, string>;
     const size = { width: Math.max(target.width ?? 0, width), height: Math.max(target.height ?? 0, height) };
     // It grows to both sides, so the arrows above and below stay straight; on a frame, not past the frame's left edge.
     const frame = target.frameId ? byElement.get(target.frameId) : undefined;
     const x = Math.max(target.x - (size.width - (target.width ?? 0)) / 2, Math.min(target.x, frame?.x ?? -Infinity));
     const customData = { ...target.customData, intent: { ...intent, ...(text === label ? {} : { label }) } };
-    const bound = boundText.get(target.id);
     await updateElementStrict({ id: target.id, x, ...size, customData, ...(bound ? {} : { label: { ...target.label, text } }) } as never);
     // The server leaves a shape's own text element where it was, so it goes along by hand.
     if (bound) await updateElementStrict({ id: bound.id, x: bound.x + x - target.x + (size.width - (target.width ?? 0)) / 2, y: bound.y + (size.height - (target.height ?? 0)) / 2, text, originalText: text } as never);

@@ -474,7 +474,7 @@ export function spreadParallel(routed: readonly ServerElement[], shapes: Readonl
 // the arrows involved is then slid sideways, by the least that leaves fewer such clashes; the ends stay where they are.
 const LABEL_STEPS = [8, 16, 24, 32, 40, 48, 64].flatMap(step => [step, -step]);
 const LABEL_PASSES = 3;
-// What a slid run keeps between itself and a shape, and what the run at an end keeps for its arrowhead.
+// What a slid run does not newly come within of a shape, and what the run at an end keeps for its arrowhead.
 const LABEL_CLEARANCE = 8;
 const LABEL_END_RUN = 16;
 // Two runs this close that overlap read as one line.
@@ -489,13 +489,11 @@ const labelAt = ({ path, size }: Drawn): Box | null => {
 };
 const through = (path: readonly Point[], box: Box): boolean => path.slice(1).some((p, i) => segmentCrosses(path[i]!, p, box));
 const meets = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const within = (inner: Box, outer: Box): boolean => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
 
 // What one arrow and its label run into, and what of that is another arrow's doing.
 function clashes(one: Drawn, others: readonly Drawn[], solid: readonly Box[]): number {
   const box = labelAt(one);
-  // A shape that holds the whole label is a zone behind it.
-  let count = box ? solid.filter(s => meets(box, s) && !within(box, s)).length : 0;
+  let count = box ? solid.filter(s => meets(box, s)).length : 0;
   for (const other of others) {
     const theirs = labelAt(other);
     if (box && through(other.path, box)) count++;
@@ -531,17 +529,20 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
     return [e.id, drawing] as const;
   }));
   if (![...drawn.values()].some(d => d.size)) return;
-  const boxes = all.filter(e => SHAPE_TYPES.has(e.type) || e.type === 'image' || (e.type === 'text' && !e.containerId)).map((e): Box => ({ x: e.x, y: e.y, w: e.width ?? 0, h: e.height ?? 0 }));
-  // A zone is drawn behind what it holds: a label or a run on it is fine.
-  const solid = boxes.filter(zone => !boxes.some(other => other !== zone && within(other, zone)));
-  const near = (path: readonly Point[]): number => solid.filter(s => through(path, { x: s.x - LABEL_CLEARANCE, y: s.y - LABEL_CLEARANCE, w: s.w + 2 * LABEL_CLEARANCE, h: s.h + 2 * LABEL_CLEARANCE })).length;
+  const shapes = all.filter(e => SHAPE_TYPES.has(e.type) || e.type === 'image' || (e.type === 'text' && !e.containerId));
   const mine = new Map(movable.filter(a => drawn.has(a.id)).map(a => [a.id, a]));
 
   // Slides one run of one arrow when that leaves fewer clashes and no more crossings.
   const slide = (id: string): boolean => {
     const one = drawn.get(id)!;
     const others = [...drawn].filter(([other]) => other !== id).map(([, d]) => d);
-    const [clashed, tangled, close] = [clashes(one, others, solid), tangles(one.path, others), near(one.path)];
+    const ends = arrowEnds(mine.get(id)!).flatMap(end => (end && elements.has(end) ? [elements.get(end)!] : []));
+    // A zone holding one of the arrow's own shapes is behind it; any other shape is in the way, whatever it holds.
+    const solid = shapes.filter(s => !ends.some(end => end.id !== s.id && contains(rectOf(s), rectOf(end)))).map((s): Box => ({ x: s.x, y: s.y, w: s.width ?? 0, h: s.height ?? 0 }));
+    const grown = solid.map(s => ({ x: s.x - LABEL_CLEARANCE, y: s.y - LABEL_CLEARANCE, w: s.w + 2 * LABEL_CLEARANCE, h: s.h + 2 * LABEL_CLEARANCE }));
+    // Shape by shape: clearing one is no excuse for running into another.
+    const barred = [...solid, ...grown].filter(box => !through(one.path, box));
+    const [clashed, tangled] = [clashes(one, others, solid), tangles(one.path, others)];
     if (!clashed) return false;
     for (const step of LABEL_STEPS) {
       for (let k = 1; k < one.path.length - 2; k++) {
@@ -552,7 +553,7 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
         path[k]![axis] += step;
         path[k + 1]![axis] += step;
         const shortened = [[0, 1], [path.length - 2, path.length - 1]].some(([i, j]) => length([path[i!]!, path[j!]!]) < Math.min(LABEL_END_RUN, length([one.path[i!]!, one.path[j!]!])));
-        if (shortened || !keepsShape(one.path, path) || near(path) > close || tangles(path, others) > tangled) continue;
+        if (shortened || !keepsShape(one.path, path) || barred.some(box => through(path, box)) || tangles(path, others) > tangled) continue;
         if (clashes({ ...one, path }, others, solid) >= clashed) continue;
         one.path = path;
         setPath(mine.get(id)!, path);

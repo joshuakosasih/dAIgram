@@ -64,6 +64,16 @@ await check('a diamond grows in width as well as height for a long label', () =>
   assert.deepEqual(checkLayout([{ ...diamond, ...size }]).issues, []);
 });
 
+await check('each paragraph of a diamond label is wrapped, and a measured label still fits what it grows to', () => {
+  const label = { text: 'Valid order?\nCheck the payment status and the delivery address', fontSize: 20 };
+  const diamond = box('d', 0, 0, 200, 100, { type: 'diamond', label, fontSize: 20 });
+  const size = fittedSize(diamond);
+  assert.ok(size.width < size.height * 3, JSON.stringify(size));
+  const measured = { id: 't', type: 'text', containerId: 'd', fontSize: 20, text: 'WWWWW WWWWW', x: 0, y: 0, width: 190, height: 25 };
+  const wide = box('d', 0, 0, 300, 150, { type: 'diamond' });
+  assert.deepEqual(checkLayout([{ ...wide, ...fittedSize(wide, measured) }, measured]).issues, []);
+});
+
 await check('a long arrow label is wrapped as the editor wraps it before it is weighed', () => {
   const labelled = { id: 'l', type: 'arrow', x: 0, y: 0, width: 0, height: 300, points: [[0, 0], [0, 300]], label: { text: 'retries the payment up to three times', fontSize: 14 } };
   const beside = { id: 'b', type: 'arrow', x: 120, y: 0, width: 0, height: 300, points: [[0, 0], [0, 300]] };
