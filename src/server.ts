@@ -1915,8 +1915,8 @@ app.get('/health', (req: Request, res: Response) => {
 // A GitHub issue takes 65,536 characters; this leaves room for the diagnostics.
 const MAX_FEEDBACK_CHARS = 60_000;
 
-// The page's Feedback form. It only writes the report up (see core/feedback.ts): the person reads it and sends it from their browser,
-// which also POSTs it to DAIGRAM_FEEDBACK_URL when whoever runs the server set one.
+// The page's Feedback form. This only writes the report up (see core/feedback.ts). The person reads it and sends it from their browser:
+// by the GitHub link, or with Send, which POSTs it to DAIGRAM_FEEDBACK_URL when that is set.
 app.post('/api/feedback', async (req: Request, res: Response) => {
   const { text, title, diagnostics } = (req.body ?? {}) as { text?: unknown; title?: unknown; diagnostics?: unknown };
   if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ success: false, error: 'Write the feedback first' });

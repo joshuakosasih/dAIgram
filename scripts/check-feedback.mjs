@@ -103,9 +103,10 @@ await check('the CLI command reads a report from stdin and prints the same, and 
   assert.match(result.next, /Nothing has been sent/);
 });
 
-await check('the canvas server writes up the page\'s feedback itself: its health and the browser, not a server found over HTTP', async () => {
+// Runs `use` against a canvas server of its own, and stops it afterwards.
+async function withServer(env, use) {
   const port = await freePort();
-  const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'error' }, stdio: 'ignore' });
+  const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'error', ...env }, stdio: 'ignore' });
   const exited = new Promise(resolve => server.on('exit', resolve));
   try {
     const base = `http://127.0.0.1:${port}`;
@@ -113,6 +114,14 @@ await check('the canvas server writes up the page\'s feedback itself: its health
       try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
       await new Promise(resolve => setTimeout(resolve, 250));
     }
+    await use(base);
+  } finally {
+    server.kill('SIGTERM');
+    await exited;
+  }
+}
+
+await check('the canvas server writes up the page\'s feedback itself: its health and the browser, not a server found over HTTP', () => withServer({}, async base => {
     const post = (body, headers = {}) => fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'TestBrowser/1', ...headers }, body: JSON.stringify(body) });
     const result = await (await post({ text: 'The grid is off', title: 'Grid' })).json();
     assert.equal(result.success, true);
@@ -133,28 +142,11 @@ await check('the canvas server writes up the page\'s feedback itself: its health
     assert.match(shown, /copy the whole report from the Feedback dialog/);
     assert.ok(!shown.includes('.daigram') && !JSON.stringify(long).includes(home), 'no path of the server');
     assert.equal((await post({ text: 'x' }, { origin: 'https://elsewhere.example' })).status, 403);
-  } finally {
-    server.kill('SIGTERM');
-    await exited;
-  }
-});
+}));
 
-await check('the page is told where to send a report only when the server was given an address', async () => {
-  const port = await freePort();
-  const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'error', DAIGRAM_FEEDBACK_URL: '/reports' }, stdio: 'ignore' });
-  const exited = new Promise(resolve => server.on('exit', resolve));
-  try {
-    const base = `http://127.0.0.1:${port}`;
-    for (let i = 0; i < 60; i++) {
-      try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
-      await new Promise(resolve => setTimeout(resolve, 250));
-    }
+await check('the page is told where to send a report only when the server was given an address', () => withServer({ DAIGRAM_FEEDBACK_URL: '/reports' }, async base => {
     const result = await (await fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x' }) })).json();
     assert.equal(result.sendUrl, '/reports');
-  } finally {
-    server.kill('SIGTERM');
-    await exited;
-  }
-});
+}));
 
 process.exit(failed ? 1 : 0);
