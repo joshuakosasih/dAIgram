@@ -314,3 +314,22 @@ test('the main canvas is opened at its own address, and works there', async ({ p
     await request.delete('/c/main/api/elements/on-main');
   }
 });
+
+test('an image dropped on an untouched page is saved', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await page.goto('/');
+  await ready(page);
+  await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 50;
+    const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], 'a.png', { type: 'image/png' }));
+    const target = document.querySelector('.excalidraw');
+    for (const type of ['dragover', 'drop']) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: 600, clientY: 500 }));
+    }
+  });
+  await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.map(e => e.type)).toEqual(['image']);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
