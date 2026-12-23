@@ -87,10 +87,10 @@ function blooming(tree: Pick<MindTree, 'root' | 'children'>): Map<string, string
 // A node with its many leaves round it, on every side but where its own line comes in. Places are from the node's own top left
 // corner. A cluster is the tighter picture, but its late leaves can be boxed out by the need for a clear line, or end up far
 // flung: the fan in two layers takes any number, so the smaller of the two is used.
-function bloom(node: Size, leaves: readonly Size[], out: number): Array<{ x: number; y: number }> {
+function bloom(node: Size, leaves: readonly Size[], out: number, parent: { x: number; y: number }): Array<{ x: number; y: number }> {
   const middle: Box = { x: 0, y: 0, ...node };
   // Where the line from the centre arrives: no leaf may sit on it.
-  const stem: Box = { width: 0, height: 0, x: node.width / 2 - 2000 * STRETCH * Math.cos(out), y: node.height / 2 - 2000 * Math.sin(out) };
+  const stem: Box = { width: 0, height: 0, ...parent };
   const grown = (box: Box, by: number): Box => ({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
   const at = (leaf: Size, distance: number, turn: number): Box => ({ ...leaf, x: node.width / 2 + distance * STRETCH * Math.cos(out + turn) - leaf.width / 2, y: node.height / 2 + distance * Math.sin(out + turn) - leaf.height / 2 });
   const fits = (box: Box, room: Box, placed: readonly Box[], gap: number): boolean =>
@@ -173,15 +173,20 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
   const lay = (step: number): Laid => {
     const boxes = new Map<string, Box>();
     const taken = new Map<string, Box[]>();
-    const put = (id: string, radius: number, angle: number): void => {
+    const put = (id: string, radius: number, angle: number, parent?: Box): void => {
       const size = sizes.get(id)!;
       const box = { ...size, x: radius * STRETCH * Math.cos(angle) - size.width / 2, y: radius * Math.sin(angle) - size.height / 2 };
       boxes.set(id, box);
       const leaves = blooms.get(id);
       if (!leaves) { taken.set(id, [box]); return; }
-      const petals = bloomed.get(id) ?? bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle);
-      bloomed.set(id, petals);
-      leaves.forEach((leaf, i) => boxes.set(leaf, { ...sizes.get(leaf)!, x: box.x + petals[i]!.x, y: box.y + petals[i]!.y }));
+      const petal = (at: { x: number; y: number }, i: number): Box => ({ ...sizes.get(leaves[i]!)!, x: box.x + at.x, y: box.y + at.y });
+      // A bloom is kept as the rings grow, and made again only if the line from its parent has come to cross it.
+      let petals = bloomed.get(id);
+      if (!petals || petals.map(petal).some(leaf => crosses(parent!, box, leaf))) {
+        petals = bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle, { x: parent!.x + parent!.width / 2 - box.x, y: parent!.y + parent!.height / 2 - box.y });
+        bloomed.set(id, petals);
+      }
+      petals.forEach((at, i) => boxes.set(leaves[i]!, petal(at, i)));
       taken.set(id, [box, ...leaves.map(leaf => boxes.get(leaf)!)]);
     };
     const spread = (id: string, depth: number, from: number, width: number): void => {
@@ -192,7 +197,7 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
         // The centre's many leaves take two staggered rings instead of one very large one. Only there: further out, a leaf on the
         // far ring lines up behind its neighbour and no size of ring clears it.
         const out = id === tree.root && children.length > 4 && i % 2 === 1 && tree.children.get(child)!.length === 0 ? 0.5 : 0;
-        put(child, (depth + out) * step + (longer.get(child) ?? 0), at + slice / 2);
+        put(child, (depth + out) * step + (longer.get(child) ?? 0), at + slice / 2, boxes.get(id)!);
         spread(child, depth + 1, at, slice);
         at += slice;
       });

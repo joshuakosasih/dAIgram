@@ -72,6 +72,25 @@ await check('several heavy branches, or a crowded centre, still give a clean map
   }
 });
 
+await check('no line runs through a box, with blooms on the second level too', async () => {
+  const names = ['Search', 'Export to PNG', 'Comments', 'Keep chat across canvases', 'Undo'];
+  for (const [areas, topics, leaves] of [[1, 2, 6], [3, 2, 6], [2, 3, 9]]) {
+    const nodes = [{ id: 'app' }], edges = [];
+    const add = (id, from) => { nodes.push({ id, label: names[nodes.length % names.length] }); edges.push({ from, to: id }); };
+    for (let a = 0; a < areas; a++) { add(`a${a}`, 'app'); for (let t = 0; t < topics; t++) { add(`a${a}t${t}`, `a${a}`); for (let l = 0; l < leaves; l++) add(`a${a}t${t}l${l}`, `a${a}t${t}`); } }
+    const out = await layoutDiagram({ type: 'mindmap', nodes, edges });
+    const at = id => out.elements.find(e => e.id === out.shapes[id]);
+    const mid = b => [b.x + b.width / 2, b.y + b.height / 2];
+    for (const edge of edges) for (const other of nodes.filter(n => n.id !== edge.from && n.id !== edge.to)) {
+      const [p, q, box] = [mid(at(edge.from)), mid(at(edge.to)), at(other.id)];
+      // Points along the line, a pixel inside the box counting.
+      const inside = Array.from({ length: 2000 }, (_, i) => [p[0] + (q[0] - p[0]) * i / 2000, p[1] + (q[1] - p[1]) * i / 2000])
+        .some(([x, y]) => x > box.x + 2 && x < box.x + box.width - 2 && y > box.y + 2 && y < box.y + box.height - 2);
+      assert.ok(!inside, `${edge.from}->${edge.to} runs through ${other.id} (${areas}x${topics}x${leaves})`);
+    }
+  }
+});
+
 await check('a planned database is dashed in every piece of it', async () => {
   const out = await layoutDiagram({ type: 'mindmap', nodes: [{ id: 'app' }, { id: 'db', kind: 'database' }], edges: [{ from: 'app', to: 'db', style: 'dashed' }] });
   const pieces = out.elements.filter(e => e.type !== 'arrow' && e.type !== 'text' && e.id !== out.shapes.app);
