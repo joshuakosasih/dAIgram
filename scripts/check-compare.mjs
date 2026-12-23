@@ -121,9 +121,9 @@ try {
   });
 
   await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
-    const out = cli(['compare', 'v1', '--out', 'diff']);
+    const out = cli(['compare', 'v1', '--out', 'new/diff']);
     assert.equal(out.same, false);
-    assert.deepEqual(out.pictures, ['diff-before.png', 'diff-after.png']);
+    assert.deepEqual(out.pictures, ['new/diff-before.png', 'new/diff-after.png']);
     assert.ok(out.pictures.every(file => existsSync(join(dir, file))));
     writeFileSync(join(dir, 'old.excalidraw'), JSON.stringify({ type: 'excalidraw', elements: before }));
     assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);

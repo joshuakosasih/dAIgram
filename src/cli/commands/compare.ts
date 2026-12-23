@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { CliUsageError, parseArgs } from '../args.js';
 import { printJson } from '../util.js';
 import { ensureCanvasRunning } from '../../core/spawn.js';
@@ -22,6 +23,7 @@ export async function compare(argv: string[]): Promise<void> {
   const { pictures, ...comparison } = await compareScenes({ before: sceneRef(positionals[0]!), ...(typeof flags.to === 'string' ? { after: sceneRef(flags.to) } : {}), ...(out ? { pictures: true } : {}), ...(typeof flags.frame === 'string' ? { frame: flags.frame } : {}) });
   const written = pictures && (['before', 'after'] as const).map(side => {
     const file = `${out}-${side}.png`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, Buffer.from(pictures[side], 'base64'));
     return file;
   });

@@ -66,6 +66,7 @@ export async function screenshot(argv: string[]): Promise<void> {
   }
 
   const resolved = path.resolve(outPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
   if (format === 'svg') {
     fs.writeFileSync(resolved, result.data, 'utf-8');
   } else {
@@ -103,6 +104,7 @@ export async function exportCmd(argv: string[]): Promise<void> {
 
   if (outPath) {
     const resolved = path.resolve(outPath);
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
     fs.writeFileSync(resolved, output, 'utf-8');
     printJson({ success: true, file: resolved, elements: elementCount, format });
     return;
