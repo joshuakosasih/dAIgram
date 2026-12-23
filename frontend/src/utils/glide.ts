@@ -38,10 +38,22 @@ export function glideTo(api: ExcalidrawImperativeAPI, to: View, onEnd: () => voi
   const started = performance.now()
   let frame = 0
   let last = from
+  const stop = (): void => {
+    cancelAnimationFrame(frame)
+    window.removeEventListener('wheel', taken, true)
+    window.removeEventListener('pointerdown', taken, true)
+  }
+  const finish = (): void => { stop(); onEnd() }
+  // The view alone is not enough: a step overwrites a scroll that is not applied yet. A Ctrl or Cmd press follows a link, which leaves from where this glide is heading.
+  const taken = (event: WheelEvent | PointerEvent): void => {
+    if (event.target instanceof HTMLCanvasElement && (event.type === 'wheel' || !(event.ctrlKey || event.metaKey))) finish()
+  }
+  window.addEventListener('wheel', taken, true)
+  window.addEventListener('pointerdown', taken, true)
   const step = (now: number): void => {
     const shown = current(api)
     // Something else moved the view since the last step: the user, who now has it.
-    if (Math.abs(shown.scrollX - last.scrollX) > 1 || Math.abs(shown.scrollY - last.scrollY) > 1 || Math.abs(shown.zoom - last.zoom) > 0.001) { onEnd(); return }
+    if (Math.abs(shown.scrollX - last.scrollX) > 1 || Math.abs(shown.scrollY - last.scrollY) > 1 || Math.abs(shown.zoom - last.zoom) > 0.001) { finish(); return }
     const t = Math.min(1, (now - started) / DURATION_MS)
     const e = ease(t)
     const zoom = from.zoom * (to.zoom / from.zoom) ** e
@@ -50,8 +62,8 @@ export function glideTo(api: ExcalidrawImperativeAPI, to: View, onEnd: () => voi
     // Applied at once: a step that runs before the last one is applied would take it for the user's hand and stop the glide.
     flushSync(() => place(api, last))
     if (t < 1) frame = requestAnimationFrame(step)
-    else onEnd()
+    else finish()
   }
   frame = requestAnimationFrame(step)
-  return () => cancelAnimationFrame(frame)
+  return stop
 }
