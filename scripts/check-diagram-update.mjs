@@ -319,6 +319,13 @@ try {
     for (const node of all.filter(e => /^z|under/.test(e.id) && e.type === 'rectangle')) assert.ok(node.x >= frame.x && node.y >= frame.y, `${node.id} at ${node.x},${node.y}`);
     assert.equal(all.find(e => e.id === 'under').strokeColor, all.find(e => e.type === 'arrow' && (e.end?.id ?? e.endBinding?.elementId) === 'store').strokeColor);
   });
+  await check('a map whose centre was deleted can still be added to', async () => {
+    await clear();
+    await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'app' }, { id: 'draw' }, { id: 'pen' }], edges: [{ from: 'app', to: 'draw' }, { from: 'draw', to: 'pen' }] });
+    await tool('update_diagram', { remove: { nodes: ['app'] } });
+    await tool('update_diagram', { add: { nodes: [{ id: 'q' }], edges: [{ from: 'draw', to: 'q' }] } });
+    assert.ok((await scene()).some(e => e.id === 'q'));
+  });
   await check('a second drawing keeps its group title when the first one grows', async () => {
     await clear();
     const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });

@@ -187,7 +187,8 @@ export async function updateDiagram(args: unknown) {
     }
     return mentions(canvas, ref) && !!byElement.get(findNode(canvas, ref).element)?.customData?.intent?.mindmap;
   };
-  const mapped = new Set(newNodes.filter(n => inMap(n.id)).map(n => n.id));
+  // Without its centre there is no outward to grow in, so what is left is drawn on like any diagram.
+  const mapped = new Set(centres.length ? newNodes.filter(n => inMap(n.id)).map(n => n.id) : []);
   if (centres.length) {
     const branches = new Map(centres.map(c => [c.id, canvas.edges.filter(e => canvas.nodes.find(n => n.id === e.from)?.element === c.id).length]));
     const colorOf = (ref: string, seen: Set<string>): ColorName | undefined => {
@@ -446,7 +447,7 @@ export async function updateDiagram(args: unknown) {
     }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
     ...newEdges.map(edge => {
       const heads = edgeHeads(edge);
-      const branch = [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : !!byElement.get(end.node!.element)?.customData?.intent?.mindmap));
+      const branch = centres.length > 0 && [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : !!byElement.get(end.node!.element)?.customData?.intent?.mindmap));
       return {
         type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: !branch, ...heads,
         ...(colors.has(edge.to.id) ? { strokeColor: PALETTE[colors.get(edge.to.id)!].stroke } : {}),

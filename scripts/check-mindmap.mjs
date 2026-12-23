@@ -64,7 +64,7 @@ await check('several heavy branches, or a crowded centre, still give a clean map
     for (let d = 0; d < direct; d++) add(`d${d}`, 'r');
     return { type: 'mindmap', nodes, edges };
   };
-  for (const [name, spec] of Object.entries({ 'crowded centre': tree(1, 1, 9), '4x9': tree(4, 9), '9x10': tree(9, 10), '1x12 beside 3x2': { ...tree(3, 2), nodes: [...tree(3, 2).nodes, ...tree(1, 12).nodes.slice(1).map(n => ({ id: `x${n.id}` }))], edges: [...tree(3, 2).edges, ...tree(1, 12).edges.map(e => ({ from: e.from === 'r' ? 'r' : `x${e.from}`, to: `x${e.to}` }))] } })) {
+  for (const [name, spec] of Object.entries({ 'crowded centre': tree(1, 1, 9), '4x9': tree(4, 9), '9x10': tree(9, 10), '4x15': tree(4, 15), '5x18': tree(5, 18), '30 at the centre': tree(1, 1, 30), '1x12 beside 3x2': { ...tree(3, 2), nodes: [...tree(3, 2).nodes, ...tree(1, 12).nodes.slice(1).map(n => ({ id: `x${n.id}` }))], edges: [...tree(3, 2).edges, ...tree(1, 12).edges.map(e => ({ from: e.from === 'r' ? 'r' : `x${e.from}`, to: `x${e.to}` }))] } })) {
     const out = await layoutDiagram(spec);
     assert.ok(out.width < 12000 && out.height < 12000, `${name}: ${out.width}x${out.height}`);
     const boxes = out.elements.filter(e => ['rectangle', 'ellipse'].includes(e.type));

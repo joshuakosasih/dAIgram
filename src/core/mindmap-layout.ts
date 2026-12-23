@@ -144,8 +144,9 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
       let at = from;
       children.forEach((child, i) => {
         const slice = width * weights.get(child)! / weights.get(id)!;
-        // Many leaves side by side take two staggered rings instead of one very large one.
-        const out = children.length > 4 && i % 2 === 1 && tree.children.get(child)!.length === 0 ? 0.5 : 0;
+        // The centre's many leaves take two staggered rings instead of one very large one. Only there: further out, a leaf on the
+        // far ring lines up behind its neighbour and no size of ring clears it.
+        const out = id === tree.root && children.length > 4 && i % 2 === 1 && tree.children.get(child)!.length === 0 ? 0.5 : 0;
         put(child, (depth + out) * step + (longer.get(child) ?? 0), at + slice / 2);
         spread(child, depth + 1, at, slice);
         at += slice;
