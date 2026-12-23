@@ -96,7 +96,6 @@ test('a link to another host is not followed, a shape on top hides the link unde
 
 test('one scroll notch during a glide stops it', async ({ page, request }) => {
   const RED = [255, 201, 201]; // #ffc9c9
-  await page.clock.install();
   await open(page, request);
   const start = await paintedBox(page, BLUE);
   await ctrlClick(page, start, 'Control');
@@ -105,14 +104,20 @@ test('one scroll notch during a glide stops it', async ({ page, request }) => {
   await page.getByRole('button', { name: '← Back' }).click();
   await page.waitForTimeout(900);
 
-  // The glide runs on the page's clock: held, a busy machine cannot let it arrive before the wheel does.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  // The glide's time stands halfway until the wheel arrives, so a busy machine cannot let it finish first; frames stay real, as a
+  // step racing the scroll is what is tested.
+  await page.evaluate(() => {
+    const now = performance.now.bind(performance), raf = window.requestAnimationFrame.bind(window), held = now();
+    let wheeled = null;
+    performance.now = () => held;
+    window.requestAnimationFrame = callback => raf(() => callback(held + 250 + (wheeled === null ? 0 : now() - wheeled)));
+    window.__wheeled = new Promise(done => window.addEventListener('wheel', () => { wheeled = now(); done(); }, { once: true }));
+  });
   await ctrlClick(page, start, 'Control');
-  await page.clock.runFor(250);
-  await page.evaluate(() => { window.__wheeled = new Promise(done => window.addEventListener('wheel', done, { once: true })); });
+  await page.waitForTimeout(100);
   await page.mouse.wheel(0, 40);
   await page.evaluate(() => window.__wheeled);
-  await page.clock.runFor(900);
+  await page.waitForTimeout(900);
   const stopped = await paintedBox(page, RED);
   expect(stopped === null || Math.abs(stopped.left - arrived.left) > 20, 'the view stayed short of the target').toBe(true);
 });
