@@ -97,9 +97,9 @@ function framed(elements: readonly ServerElement[], group: ExtractedDiagram['gro
   return [group.element, ...title.map(e => e.id)];
 }
 
-/** A node's colour, by name: the box of a cylinder or a cloud is not drawn, and a card's colour is in its title bar. */
+/** A node's colour, by name. */
 function colourOf(node: ExtractedNode, elements: readonly ServerElement[]): string {
-  // A cylinder or a cloud is painted on its pieces; what another node holds is not its colour.
+  // A cylinder or a cloud is painted on its pieces and a card on its title bar; what another node holds is not its colour.
   const painted = elements.find(e => e.id === (node.parts?.header ?? (isShapeKind(node.kind) ? node.contents?.[0] : undefined) ?? node.element));
   const stroke = String(painted?.strokeColor ?? '');
   return Object.entries(PALETTE).find(([, colour]) => colour.stroke === stroke)?.[0] ?? stroke;

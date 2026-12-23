@@ -134,7 +134,7 @@ try {
     writeFileSync(join(dir, 'old.excalidraw'), JSON.stringify({ type: 'excalidraw', elements: before }));
     assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);
     assert.equal(cli(['compare', 'v1', '--to', 'v1']).same, true);
-    assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /There is no frame/);
+    assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /No frame/);
   });
 } finally {
   child.kill();

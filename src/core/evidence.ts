@@ -15,7 +15,7 @@ export const EvidenceSchema = z.object({
   symbol: z.string().max(200).optional(),
   commit: z.string().regex(/^[0-9a-f]{7,64}$/).optional(),
   quote: z.string().min(1).max(400).optional()
-}).superRefine((e, ctx) => {
+}).strict().superRefine((e, ctx) => {
   if (e.grade !== 'inferred' && !e.file) ctx.addIssue({ code: 'custom', message: `${e.grade} evidence names a file`, path: ['file'] });
   if (e.grade === 'cited' && !e.quote) ctx.addIssue({ code: 'custom', message: 'cited evidence quotes the text it points at', path: ['quote'] });
   if (e.grade === 'cited' && !e.lines) ctx.addIssue({ code: 'custom', message: 'cited evidence gives the lines it points at', path: ['lines'] });

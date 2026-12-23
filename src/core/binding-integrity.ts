@@ -1,4 +1,5 @@
 import type { ServerElement } from '../types.js';
+import type { Box } from './diagram-update.js';
 
 // An arrow joined to a shape is recorded twice: in the arrow's startBinding/endBinding, and in the shape's boundElements. The
 // editor drops an arrow that one side does not confirm, so the two must agree.
@@ -75,7 +76,6 @@ export function reconcileBindings(elements: Map<string, ServerElement>, scope?: 
   return [...changed];
 }
 
-type Box = { x: number; y: number; width: number; height: number };
 const boxed = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
 
 /**

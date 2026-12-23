@@ -4,8 +4,7 @@ import {
   batchCreateElementsStrict, getElements, routeArrowsStrict, saveSnapshot, selectElements, updateElementStrict
 } from './canvas-client.js';
 import { deleteElements, fitToText } from './bulk-ops.js';
-import { DiagramArgs, RowSchema } from './diagram-ops.js';
-import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
+import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
@@ -25,7 +24,7 @@ const REF = z.string().min(1).max(80);
 const STYLE = z.enum(['solid', 'dashed', 'dotted']);
 // A new node is described as layout_diagram describes one, plus the group it belongs to.
 // An unknown key is refused, not dropped: a misspelt field would otherwise do nothing and report success.
-const ROWS = z.array(RowSchema.strict()).max(60);
+const ROWS = z.array(RowSchema.strict()).max(MAX_ROWS);
 const NewNode = DiagramArgs.shape.nodes.element.extend({ rows: ROWS.optional(), group: z.string().max(80).optional() }).strict();
 
 const UpdateArgs = z.object({

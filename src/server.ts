@@ -45,6 +45,7 @@ import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
 import { renderScene, RenderError, MAX_SCALE } from './core/render/index.js';
 import { compareDiagrams } from './core/diagram-compare.js';
+import { findFrame, inFrame, listFrames } from './core/frames.js';
 import { convertMermaid, MermaidInputError } from './core/render/excalidraw-node/mermaid.js';
 import { parseMermaidConfig, describeConfigError } from './core/mermaid-config.js';
 import {
@@ -1788,16 +1789,25 @@ app.post('/api/compare', async (req: Request, res: Response) => {
   const sceneOf = (ref: string | object[]): ServerElement[] | undefined => (typeof ref === 'string' ? canvas.snapshots.get(ref)?.elements : ref as ServerElement[]);
   const [was, is] = [sceneOf(before), sceneOf(after)];
   if (!was || !is) return res.status(404).json({ success: false, error: `Snapshot "${String(was ? after : before)}" not found` });
-  // With a frame, only what is on it, in each scene; a scene without it has nothing there.
-  const frameIn = (scene: ServerElement[]): ServerElement | undefined => scene.find(e => e.type === 'frame' && (e.id === frame || (e as { name?: string }).name === frame));
-  const on = (scene: ServerElement[]): ServerElement[] => {
-    if (frame === undefined) return scene;
-    const found = frameIn(scene);
-    return found ? scene.filter(e => e.id === found.id || e.frameId === found.id) : [];
-  };
-  if (frame !== undefined && !frameIn(was) && !frameIn(is)) return res.status(404).json({ success: false, error: `There is no frame "${frame}"` });
+  let [left, right] = [was, is];
+  if (frame !== undefined) {
+    // Only what is on the frame, in each scene; a scene without it has nothing there.
+    const onFrame = (scene: ServerElement[]): ServerElement[] | undefined => {
+      const frames = listFrames(scene);
+      if (!frames.some(f => f.id === frame || f.name.toLowerCase() === frame.toLowerCase())) return undefined;
+      const found = findFrame(frames, frame);
+      return scene.filter(e => inFrame(e, found));
+    };
+    try {
+      const [before, after] = [onFrame(was), onFrame(is)];
+      if (!before && !after) return res.status(404).json({ success: false, error: `No frame "${frame}"` });
+      [left, right] = [before ?? [], after ?? []];
+    } catch (error) {
+      return res.status(400).json({ success: false, error: (error as Error).message });
+    }
+  }
   try {
-    const { comparison, scenes } = compareDiagrams(on(was), on(is));
+    const { comparison, scenes } = compareDiagrams(left, right);
     if (!pictures) return res.json({ success: true, ...comparison });
     const draw = async (elements: ServerElement[]) => (await renderScene({ elements, files: Object.fromEntries(canvas.files) }, { format: 'png', scale: 2 })).data;
     res.json({ success: true, ...comparison, pictures: { before: await draw(scenes.before), after: await draw(scenes.after) } });
