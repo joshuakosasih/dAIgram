@@ -4,6 +4,7 @@ import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
+import { layoutPacked, type LayoutEdge } from './layout-pack.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -395,7 +396,14 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     })),
     ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
-  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await engine().layout({
+  // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
+  const joins: LayoutEdge[] = drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
+    // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
+    const [a, b] = [star?.get(e.from), star?.get(e.to)];
+    const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
+    return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
+  });
+  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await layoutPacked(children, joins, (some, edges) => engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
@@ -404,15 +412,9 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       ...spacingOptions,
       'elk.edgeRouting': 'ORTHOGONAL'
     },
-    children,
-    // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
-    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
-      // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
-      const [a, b] = [star?.get(e.from), star?.get(e.to)];
-      const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
-      return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
-    })
-  });
+    children: some,
+    edges
+  }), spacing, GROUP_PAD);
 
   const linkOf = new Map<string, string>();
   const evidenceOf = new Map(drawn.nodes.flatMap(n => (n.evidence ? [[`${prefix}${n.id}`, n.evidence] as const] : [])));

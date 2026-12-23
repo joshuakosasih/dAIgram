@@ -56,6 +56,28 @@ await check('what cannot be drawn is left out and reported, and the rest is draw
   for (const word of ['listed twice', '"zzz"', 'to itself', 'two groups', 'no nodes', 'drawn once']) assert.ok(laid.warnings.some(w => w.includes(word)), word);
 });
 
+await check('shapes with no arrows are wrapped into rows, at the top and inside a group, and a joined diagram keeps its layout', async () => {
+  const nodes = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, kind: 'table', label: `table_${i}`, rows: [{ name: 'id', value: 'uuid' }] }));
+  const ids = nodes.map(n => n.id);
+  const screenLike = laid => assert.ok(laid.width / laid.height > 1 && laid.width / laid.height < 2.5, `${laid.width}x${laid.height}`);
+  for (const direction of [undefined, 'right']) screenLike(await layoutDiagram({ nodes, direction }));
+
+  const grouped = await layoutDiagram({ nodes: [...nodes, { id: 'x' }], groups: [{ id: 'g', label: 'G', nodes: ids }], edges: [{ from: 'x', to: 'g' }] });
+  const zone = grouped.elements.find(e => e.id === 'g');
+  assert.ok(zone.width / zone.height > 1 && zone.width / zone.height < 2.5, `${zone.width}x${zone.height}`);
+  for (const id of ids) {
+    const e = grouped.elements.find(x => x.id === id);
+    assert.ok(e.x > zone.x && e.y > zone.y + 30 && e.x + e.width < zone.x + zone.width && e.y + e.height < zone.y + zone.height, `${id} is inside the group`);
+  }
+
+  const chain = { nodes: ['a', 'b', 'c'].map(id => ({ id })), edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }] };
+  const alone = await layoutDiagram(chain);
+  const mixed = await layoutDiagram({ ...chain, nodes: [...chain.nodes, ...nodes] });
+  screenLike(mixed);
+  for (const id of ['a', 'b', 'c']) assert.deepEqual(centre(mixed, id), centre(alone, id), `${id} has not moved`);
+  assert.deepEqual(checkLayout(mixed.elements.filter(e => e.type !== 'arrow')).issues.filter(i => i.kind === 'overlap' || i.kind === 'cramped'), []);
+});
+
 await check('ids that would clash get a number added, whatever builds them', async () => {
   const laid = await layoutDiagram({ nodes: [{ id: 'a', kind: 'table', rows: [] }, { id: 'a-header' }, { id: 'group-1' }, { id: 'b' }], groups: [{ label: 'Z', nodes: ['b'] }] });
   const ids = laid.elements.map(e => e.id);
