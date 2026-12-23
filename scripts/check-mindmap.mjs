@@ -32,11 +32,11 @@ await check('no node covers another', () => {
     assert.ok(a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height, `${a.id} and ${b.id}`);
   }
 });
-await check('the centre is in the middle and every level is further out', () => {
+await check('the centre is in the middle, and every item is nearer its own branch than any other', () => {
   const [cx, cy] = middle(boxes[0]);
-  const far = id => { const [x, y] = middle(byId.get(laid.shapes[id])); return Math.hypot((x - cx) / 1.6, y - cy); };
-  for (const edge of edges) assert.ok(far(edge.to) > far(edge.from), `${edge.to} is beyond ${edge.from}`);
   assert.ok(Math.abs(cx - laid.width / 2) < laid.width / 4 && Math.abs(cy - laid.height / 2) < laid.height / 4);
+  const near = (a, b) => { const [p, q] = [middle(byId.get(laid.shapes[a])), middle(byId.get(laid.shapes[b]))]; return Math.hypot((p[0] - q[0]) / 1.6, p[1] - q[1]); };
+  for (const edge of edges.filter(e => e.from !== 'app')) for (const other of Object.keys(branches)) if (other !== edge.from) assert.ok(near(edge.to, edge.from) < near(edge.to, other), `${edge.to} is nearer ${other}`);
 });
 await check('a branch has one colour, straight lines, and what is planned is dashed', () => {
   const colour = id => byId.get(laid.shapes[id]).strokeColor;

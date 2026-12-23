@@ -8,12 +8,14 @@ const CLEARANCE = 16;
 const TRIES = 60;
 /** With more leaves than this, and no other children, a branch gathers them round itself instead of spreading them on the next ring. */
 const MAX_FAN = 4;
-// How far to either side of the way out the leaves of such a node reach, and the finest turn and step tried.
-const SPREAD = (Math.PI * 2) / 3;
+// The finest turn and step tried when placing the leaves round such a node.
 const TURN = Math.PI / 90;
 const STEP = 12;
-// The two layers of a bloom, as multiples of its radius.
+// The two layers of a fan, as multiples of its radius.
 const LAYERS = [1, 1.5];
+// The least length of line to a leaf of a cluster, and the extra room between its leaves tried in turn.
+const STALK = 40;
+const GAPS = [0, 24, 56];
 
 export interface MindTree {
   root: string;
@@ -82,31 +84,61 @@ function blooming(tree: Pick<MindTree, 'root' | 'children'>): Map<string, string
   return new Map([...tree.children].filter(([id, children]) => id !== tree.root && children.length > MAX_FAN && children.every(child => tree.children.get(child)!.length === 0)));
 }
 
-// A node with its many leaves round it, as petals: one open fan facing away from the centre in two layers, each as close to the
-// one before as their boxes and lines allow, the whole fan opened wider until they fit. Places are from the node's own top left corner.
+// A node with its many leaves round it, on every side but where its own line comes in. Places are from the node's own top left
+// corner. A cluster is the tighter picture, but its late leaves can be boxed out by the need for a clear line, or end up far
+// flung: the fan in two layers takes any number, so the smaller of the two is used.
 function bloom(node: Size, leaves: readonly Size[], out: number): Array<{ x: number; y: number }> {
   const middle: Box = { x: 0, y: 0, ...node };
-  const petals = (radius: number, start: number): { placed: Box[]; spare: number } => {
+  // Where the line from the centre arrives: no leaf may sit on it.
+  const stem: Box = { width: 0, height: 0, x: node.width / 2 - 2000 * STRETCH * Math.cos(out), y: node.height / 2 - 2000 * Math.sin(out) };
+  const grown = (box: Box, by: number): Box => ({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
+  const at = (leaf: Size, distance: number, turn: number): Box => ({ ...leaf, x: node.width / 2 + distance * STRETCH * Math.cos(out + turn) - leaf.width / 2, y: node.height / 2 + distance * Math.sin(out + turn) - leaf.height / 2 });
+  const fits = (box: Box, room: Box, placed: readonly Box[], gap: number): boolean =>
+    !overlap(box, room) && !crosses(middle, stem, grown(box, CLEARANCE)) && placed.every(other => !overlap(box, grown(other, gap)) && !crosses(middle, box, other) && !crosses(middle, other, box));
+
+  // Each leaf in the nearest free spot, straight outward first among equals; tried again with more room if one finds none.
+  const turns = Array.from({ length: 2 * Math.round(Math.PI / TURN) }, (_, k) => TURN * Math.ceil(k / 2) * (k % 2 ? 1 : -1));
+  const cluster = (gap: number): Box[] | undefined => {
+    const placed: Box[] = [];
+    const room = grown(middle, STALK - CLEARANCE);
+    for (const leaf of leaves) {
+      let found: Box | undefined;
+      for (let distance = 100; !found && distance <= 900; distance += STEP) {
+        const turn = turns.find(t => fits(at(leaf, distance, t), room, placed, gap));
+        if (turn !== undefined) found = at(leaf, distance, turn);
+      }
+      if (!found) return undefined;
+      placed.push(found);
+    }
+    return placed;
+  };
+
+  const fan = (radius: number, start: number): { placed: Box[]; spare: number } => {
     const placed: Box[] = [];
     let turn = start;
     for (const leaf of leaves) {
-      search: for (; turn <= SPREAD; turn += TURN) {
+      search: for (; turn <= Math.PI; turn += TURN) {
         // The inner layer first, then the outer one, whose lines pass between the inner boxes.
-        for (const r of LAYERS.map(layer => radius * layer)) {
-          const box = { ...leaf, x: node.width / 2 + r * STRETCH * Math.cos(out + turn) - leaf.width / 2, y: node.height / 2 + r * Math.sin(out + turn) - leaf.height / 2 };
-          if (!overlap(box, middle) && placed.every(other => !overlap(box, other) && !crosses(middle, box, other) && !crosses(middle, other, box))) { placed.push(box); break search; }
+        for (const layer of LAYERS) {
+          const box = at(leaf, radius * layer, turn);
+          if (fits(box, middle, placed, 0)) { placed.push(box); break search; }
         }
       }
     }
-    return { placed, spare: SPREAD - turn };
+    return { placed, spare: Math.PI - turn };
   };
   let radius = 160;
-  let fan = petals(radius, -SPREAD);
-  while (fan.placed.length < leaves.length) fan = petals(radius *= 1.08, -SPREAD);
-  // What is left of the sector is shared between its two ends.
-  const centred = petals(radius, -SPREAD + fan.spare / 2);
-  if (centred.placed.length === leaves.length) fan = centred;
-  return fan.placed;
+  let fanned = fan(radius, -Math.PI);
+  while (fanned.placed.length < leaves.length) fanned = fan(radius *= 1.08, -Math.PI);
+  // What is left of the circle is shared between its two ends.
+  const centred = fan(radius, -Math.PI + fanned.spare / 2);
+  if (centred.placed.length === leaves.length) fanned = centred;
+
+  const area = (boxes: readonly Box[]): number =>
+    (Math.max(...boxes.map(b => b.x + b.width), node.width) - Math.min(...boxes.map(b => b.x), 0)) * (Math.max(...boxes.map(b => b.y + b.height), node.height) - Math.min(...boxes.map(b => b.y), 0));
+  let tight: Box[] | undefined;
+  for (const gap of GAPS) if ((tight = cluster(gap))) break;
+  return tight && area(tight) <= area(fanned.placed) ? tight : fanned.placed;
 }
 
 /**
@@ -137,6 +169,7 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
   interface Laid { boxes: Map<string, Box>; taken: Map<string, Box[]> }
   // A node with a bloom that is in the way goes further out on its own, so the other branches stay short.
   const longer = new Map<string, number>();
+  const bloomed = new Map<string, Array<{ x: number; y: number }>>();
   const lay = (step: number): Laid => {
     const boxes = new Map<string, Box>();
     const taken = new Map<string, Box[]>();
@@ -146,7 +179,8 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
       boxes.set(id, box);
       const leaves = blooms.get(id);
       if (!leaves) { taken.set(id, [box]); return; }
-      const petals = bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle);
+      const petals = bloomed.get(id) ?? bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle);
+      bloomed.set(id, petals);
       leaves.forEach((leaf, i) => boxes.set(leaf, { ...sizes.get(leaf)!, x: box.x + petals[i]!.x, y: box.y + petals[i]!.y }));
       taken.set(id, [box, ...leaves.map(leaf => boxes.get(leaf)!)]);
     };
