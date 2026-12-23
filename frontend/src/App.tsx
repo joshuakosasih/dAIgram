@@ -23,6 +23,7 @@ import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
 import { CommentLayer } from './components/CommentLayer'
 import { AiDrawer } from './components/AiDrawer'
+import { handedMessage } from './utils/chatHandoff'
 import { TableControls } from './components/TableControls'
 import { ElementActions } from './components/ElementActions'
 import { evidenceOf, evidenceUrl, openSource } from './utils/evidence'
@@ -259,7 +260,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const [openCommentId, setOpenCommentId] = useState<string | null>(null)
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null)
   const [commentsPanelOpen, setCommentsPanelOpen] = useState<boolean>(false)
-  const [aiOpen, setAiOpen] = useState<boolean>(false)
+  const [aiOpen, setAiOpen] = useState<boolean>(() => handedMessage(canvasId) !== null)
   const [aiRequest, setAiRequest] = useState<{ id: number; text: string } | null>(null)
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {

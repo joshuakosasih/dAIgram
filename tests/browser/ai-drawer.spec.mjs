@@ -542,3 +542,35 @@ test('a reply is drawn as Markdown, nothing in it becomes HTML, and a failed too
   await expect(log).toContainText('failed update_diagram: No node called "invitation"');
   await expect(log).toContainText('ran check_layout');
 });
+
+test('a message a page of this origin left is sent as the canvas opens, once, on the whole canvas', async ({ page, request }) => {
+  const ai = await mockAi(page);
+  await open(page, request);
+  await page.evaluate(() => sessionStorage.setItem('daigram-chat-message', JSON.stringify({ canvas: 'main', message: 'draw the features' })));
+  await page.reload();
+  await expect(page.getByRole('log')).toContainText('draw the features');
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runs[0]).toEqual({ message: 'draw the features', history: [] });
+  await expect(message(page)).toHaveValue('');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await chat(page).click();
+  expect(ai.runs.length).toBe(1);
+});
+
+test('a left message waits for a model to be connected, and one for another canvas is not taken', async ({ page, request }) => {
+  const ai = await mockAi(page, { status: { enabled: false, reason: 'Set AI_PROVIDER.', busy: false } });
+  await open(page, request);
+  await page.evaluate(() => sessionStorage.setItem('daigram-chat-message', JSON.stringify({ canvas: 'other', message: 'not here' })));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Connect an AI' })).toBeHidden();
+
+  await page.evaluate(() => sessionStorage.setItem('daigram-chat-message', JSON.stringify({ canvas: 'main', message: 'draw the features' })));
+  await page.reload();
+  await expect(message(page)).toHaveValue('draw the features');
+  expect(ai.runs.length).toBe(0);
+  await saveOwnKey(page);
+  await expect.poll(() => ai.runs.length).toBe(1);
+  expect(ai.runHeaders[0]['x-ai-key']).toBe('sk-browser-key');
+});
