@@ -47,7 +47,8 @@ export function glideTo(api: ExcalidrawImperativeAPI, to: View, onEnd: () => voi
     const zoom = from.zoom * (to.zoom / from.zoom) ** e
     const [x, y] = [a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e]
     last = t === 1 ? to : { scrollX: width / (2 * zoom) - x, scrollY: height / (2 * zoom) - y, zoom }
-    place(api, last)
+    // Applied at once: a step that runs before the last one is applied would take it for the user's hand and stop the glide.
+    flushSync(() => place(api, last))
     if (t < 1) frame = requestAnimationFrame(step)
     else onEnd()
   }
