@@ -116,5 +116,8 @@ export function followShape(arrow: ServerElement, before: ServerElement, after: 
   const next = at.map(p => [p[0] - x, p[1] - y] as [number, number]);
   const span = (axis: 0 | 1): number => Math.max(...next.map(p => p[axis])) - Math.min(...next.map(p => p[axis]));
   Object.assign(arrow, { x, y, points: next, width: span(0), height: span(1) });
+  // A segment a person pinned is recorded by its index and end points, which must stay the arrow's own.
+  const { fixedSegments } = arrow as { fixedSegments?: Array<{ index: number }> | null };
+  if (fixedSegments?.length) Object.assign(arrow, { fixedSegments: fixedSegments.map(s => ({ ...s, start: next[s.index - 1], end: next[s.index] })) });
   return true;
 }

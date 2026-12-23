@@ -383,6 +383,7 @@ const CreateElementSchema = z.object({
 
 const UpdateElementSchema = z.object({
   id: z.string(),
+  fixedSegments: z.array(z.object({ index: z.number(), start: z.tuple([z.number(), z.number()]), end: z.tuple([z.number(), z.number()]) })).nullable().optional(),
   type: z.enum(Object.values(EXCALIDRAW_ELEMENT_TYPES) as [ExcalidrawElementType, ...ExcalidrawElementType[]]).optional(),
   x: z.number().optional(),
   y: z.number().optional(),
@@ -967,9 +968,12 @@ function rerouteBoundArrows(canvas: Canvas, before: ServerElement, after: Server
       if (arrow.start?.id !== after.id && arrow.end?.id !== after.id) return;
       resolveArrowBindings(canvas, [el]);
     } else {
-      if (!bindingsOf(el).includes(after.id)) return;
+      // An update that leaves the shape where it was must not redraw a route made by hand.
+      const stayed = (['x', 'y', 'width', 'height'] as const).every(key => before[key] === after[key]);
+      if (stayed || !bindingsOf(el).includes(after.id)) return;
       const [start, end] = [arrow.startBinding?.elementId, arrow.endBinding?.elementId].map((id: string | undefined) => (id ? canvas.elements.get(id) : undefined));
-      const routed = arrow.elbowed && start && end && routeArrowAround(el, start, end, canvas.elements.values());
+      // Routing afresh would drop pinned segments, so a pinned arrow only has its end moved.
+      const routed = arrow.elbowed && !arrow.fixedSegments?.length && start && end && routeArrowAround(el, start, end, canvas.elements.values());
       if (!routed && !followShape(el, before, after)) return;
     }
     el.updatedAt = new Date().toISOString();

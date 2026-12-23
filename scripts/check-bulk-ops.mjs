@@ -207,6 +207,25 @@ try {
     bent.slice(1).forEach((p, i) => assert.ok(p[0] === bent[i][0] || p[1] === bent[i][1], JSON.stringify(bent)));
   });
 
+  await check('a browser-saved arrow keeps its size when both shapes move, and its pinned segment stays its own', async () => {
+    const binding = id => ({ elementId: id, focus: 0, gap: 1 });
+    await seed([box('p1', 8000, 0), box('p2', 8400, 200)]);
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [...await scene(),
+      { id: 'pin', type: 'arrow', x: 8120, y: 30, width: 280, height: 200, elbowed: true, points: [[0, 0], [100, 0], [100, 200], [280, 200]], fixedSegments: [{ index: 2, start: [100, 0], end: [100, 200] }], startBinding: binding('p1'), endBinding: binding('p2') }] }) });
+    const own = a => a.fixedSegments.map(s => assert.deepEqual([s.start, s.end], [a.points[s.index - 1], a.points[s.index]]));
+    await tool('move_elements', { ids: ['p1', 'p2'], dx: 0, dy: 100 });
+    let pin = await find('pin');
+    assert.deepEqual([pin.x, pin.y, pin.width, pin.height], [8120, 130, 280, 200]);
+    own(pin);
+    await tool('move_elements', { ids: ['p1'], dx: 0, dy: 50 });
+    pin = await find('pin');
+    assert.equal(pin.fixedSegments[0].start[0], pin.points[1][0]);
+    own(pin);
+    const drawn = JSON.stringify((await find('pin')).points);
+    await fetch(`${base}/api/elements/p1`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x: (await find('p1')).x }) });
+    assert.equal(JSON.stringify((await find('pin')).points), drawn, 'a shape that did not move redraws nothing');
+  });
+
   await check('query_elements pages and narrows what it returns; without options it is the plain list', async () => {
     const total = (await scene()).length;
     const page = await tool('query_elements', { limit: 3, offset: 1, fields: ['type', 'x'] });

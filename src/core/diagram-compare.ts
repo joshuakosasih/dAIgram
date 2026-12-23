@@ -1,6 +1,7 @@
 import type { ServerElement } from '../types.js';
 import { PALETTE } from './diagram-layout.js';
 import type { Evidence } from './evidence.js';
+import { isShapeKind } from './shapes.js';
 import { extractDiagram, type ExtractedDiagram, type ExtractedEdge, type ExtractedNode } from './diagram-extract.js';
 import { norm } from './links.js';
 
@@ -98,7 +99,8 @@ function framed(elements: readonly ServerElement[], group: ExtractedDiagram['gro
 
 /** A node's colour, by name: the box of a cylinder or a cloud is not drawn, and a card's colour is in its title bar. */
 function colourOf(node: ExtractedNode, elements: readonly ServerElement[]): string {
-  const painted = elements.find(e => e.id === (node.parts?.header ?? node.contents?.[0] ?? node.element));
+  // A cylinder or a cloud is painted on its pieces; what another node holds is not its colour.
+  const painted = elements.find(e => e.id === (node.parts?.header ?? (isShapeKind(node.kind) ? node.contents?.[0] : undefined) ?? node.element));
   const stroke = String(painted?.strokeColor ?? '');
   return Object.entries(PALETTE).find(([, colour]) => colour.stroke === stroke)?.[0] ?? stroke;
 }

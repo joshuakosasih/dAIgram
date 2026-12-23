@@ -105,7 +105,7 @@ export async function moveElements(ids: readonly string[], dx: number, dy: numbe
   const going = new Set(named.map(e => e.id));
   // The server follows a joined arrow when its shapes move. One a browser saved whose two shapes both go is moved whole, after
   // them, so that its bends go too; it goes even if it was not named, and so does its label.
-  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: unknown; end?: unknown; points?: unknown };
+  type Joins = ServerElement & { startBinding?: { elementId?: string } | null; endBinding?: { elementId?: string } | null; start?: unknown; end?: unknown; points?: unknown; fixedSegments?: unknown };
   const whole = (all as Joins[]).filter(e => e.type === 'arrow' && !e.start && !e.end && [e.startBinding, e.endBinding].every(b => b?.elementId && going.has(b.elementId)));
   const unnamed = new Set(whole.filter(a => !going.has(a.id)).map(a => a.id));
   const labels = all.filter(e => e.type === 'text' && e.containerId && unnamed.has(e.containerId) && !going.has(e.id));
@@ -114,7 +114,7 @@ export async function moveElements(ids: readonly string[], dx: number, dy: numbe
     if ((e.type === 'arrow' || e.type === 'line') && (e.startBinding || e.endBinding || e.start || e.end)) continue;
     await step(() => updateElementStrict({ id: e.id, x: e.x + dx, y: e.y + dy }), moved, e.id);
   }
-  for (const e of whole) await step(() => updateElementStrict({ id: e.id, x: e.x + dx, y: e.y + dy, points: e.points } as never), moved, e.id);
+  for (const e of whole) await step(() => updateElementStrict({ id: e.id, x: e.x + dx, y: e.y + dy, width: e.width, height: e.height, points: e.points, ...(e.fixedSegments ? { fixedSegments: e.fixedSegments } : {}) } as never), moved, e.id);
   return moved;
 }
 

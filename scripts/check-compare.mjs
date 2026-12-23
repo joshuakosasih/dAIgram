@@ -88,6 +88,12 @@ try {
     assert.deepEqual(changed.map(c => [c.what, c.before, c.after]), [['colour', 'blue', 'red'], ['evidence', 'parsed a.sql 1-2', 'parsed a.sql 3-4']]);
   });
 
+  await check('a recoloured box that holds texts is a colour change', () => {
+    const box = stroke => [{ id: 'n', type: 'rectangle', x: 0, y: 0, width: 300, height: 200, strokeColor: stroke },
+      { id: 'one', type: 'text', x: 20, y: 20, width: 40, height: 20, text: 'one' }, { id: 'two', type: 'text', x: 20, y: 60, width: 40, height: 20, text: 'two' }];
+    assert.ok(compareDiagrams(box('#1971c2'), box('#e03131')).comparison.changed.some(c => c.what === 'colour'));
+  });
+
   await check('a label that only wraps, and two groups with one id, are not changes', () => {
     const ends = [box('a', 0), box('b', 200)];
     const copy = zone('Copy', 340).map(e => ({ ...e, id: `${e.id}-2`, y: e.y + 300 }));

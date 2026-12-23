@@ -406,7 +406,7 @@ export async function updateDiagram(args: unknown) {
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
   // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
   const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
-  const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
+  const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
   const inFrame = new Map<string, ServerElement[]>();
