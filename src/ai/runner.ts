@@ -31,7 +31,7 @@ async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: 
 }
 
 // Servers word a refused picture differently ("does not support image input", "unknown variant `image_url`"), with no code to go by.
-// The model's name is left out of the match ("llama-vision" in a rate limit says nothing about the picture).
+// The model's name is left out of the match (a 404 "model llama-vision not found" says nothing about the picture).
 const refusedPicture = (message: string, model: string): boolean =>
   / answered (?!401|403|408|429)4\d\d\b/.test(message) && /image|vision|multi-?modal/i.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
 
