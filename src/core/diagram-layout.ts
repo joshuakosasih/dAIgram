@@ -3,7 +3,7 @@ import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
-import { mindTree, radialPositions } from './mindmap-layout.js';
+import { asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -442,11 +442,10 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     if (tree) {
       const own = node.id.slice(prefix.length);
       shape.customData = { ...(shape.customData as { intent?: object }), intent: { ...(shape.customData as { intent?: object }).intent, mindmap: own === tree.root ? 'root' : 'node' } };
-      if (planned.has(own)) Object.assign(shape, { strokeStyle: 'dashed', backgroundColor: 'transparent' });
     }
     if (linkOf.has(node.id)) shape.link = linkOf.get(node.id);
     if (evidenceOf.has(node.id)) shape.customData = { ...(shape.customData as object), evidence: evidenceOf.get(node.id) };
-    elements.push(...parts);
+    elements.push(...(tree && planned.has(node.id.slice(prefix.length)) ? parts.map(asPlanned) : parts));
     shapes[node.id.slice(prefix.length)] = node.id;
   };
   for (const child of graph.children ?? []) place(child, 0, 0);
@@ -461,5 +460,6 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
   // The arrows are in the order of the edges.
+  arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
   return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
 }

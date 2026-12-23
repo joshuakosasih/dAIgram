@@ -296,6 +296,29 @@ try {
     const boxes = (await scene()).filter(e => ['rectangle', 'ellipse'].includes(e.type));
     for (const [i, one] of boxes.entries()) for (const other of boxes.slice(i + 1)) assert.ok(!overlap(one, other), `${one.id} covers ${other.id}`);
   });
+  await check('a mind map on the canvas leaves a flow diagram beside it alone', async () => {
+    await clear();
+    await tool('layout_diagram', { direction: 'right', nodes: [{ id: 'web' }, { id: 'api' }], edges: [{ from: 'web', to: 'api' }] });
+    await tool('layout_diagram', { type: 'mindmap', nodes: [{ id: 'idea' }, { id: 'twig' }], edges: [{ from: 'idea', to: 'twig' }] });
+    await tool('update_diagram', { add: { nodes: [{ id: 'cache' }], edges: [{ from: 'api', to: 'cache', style: 'dashed' }] } });
+    const all = await scene();
+    const at = id => all.find(e => e.id === id);
+    const arrow = all.find(e => e.type === 'arrow' && (e.end?.id ?? e.endBinding?.elementId) === 'cache');
+    assert.ok(at('cache').x > at('api').x + at('api').width, 'the flow goes on to the right');
+    assert.equal(at('cache').strokeStyle ?? 'solid', 'solid');
+    assert.ok(!at('cache').customData?.intent?.mindmap && arrow.elbowed);
+  });
+  await check('a map on a frame grows inside it, and a branch keeps its colour under a database', async () => {
+    await clear();
+    await tool('create_element', { id: 'fr', type: 'frame', x: 0, y: 0, width: 400, height: 300, text: 'Map' });
+    await tool('layout_diagram', { type: 'mindmap', frame: 'fr', nodes: [{ id: 'app' }, { id: 'store', kind: 'database', color: 'purple' }], edges: [{ from: 'app', to: 'store' }] });
+    const branches = Array.from({ length: 8 }, (_, i) => ({ id: `z${i}` }));
+    await tool('update_diagram', { frame: 'fr', add: { nodes: [{ id: 'under' }, ...branches], edges: [{ from: 'store', to: 'under' }, ...branches.map(n => ({ from: 'app', to: n.id }))] } });
+    const all = await scene();
+    const frame = all.find(e => e.id === 'fr');
+    for (const node of all.filter(e => /^z|under/.test(e.id) && e.type === 'rectangle')) assert.ok(node.x >= frame.x && node.y >= frame.y, `${node.id} at ${node.x},${node.y}`);
+    assert.equal(all.find(e => e.id === 'under').strokeColor, all.find(e => e.type === 'arrow' && (e.end?.id ?? e.endBinding?.elementId) === 'store').strokeColor);
+  });
   await check('a second drawing keeps its group title when the first one grows', async () => {
     await clear();
     const draw = idPrefix => tool('layout_diagram', { idPrefix, nodes: [{ id: 'api', label: `API ${idPrefix}` }], groups: [{ label: `Zone ${idPrefix}`, nodes: ['api'] }] });

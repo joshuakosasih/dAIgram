@@ -56,6 +56,28 @@ await check('many leaves of one node gather round it, not round the whole map', 
   for (const [i, a] of many.entries()) for (const b of many.slice(i + 1)) assert.ok(Math.abs(at(a.id).y - at(b.id).y) >= at(a.id).height || Math.abs(at(a.id).x - at(b.id).x) >= at(a.id).width);
 });
 
+await check('several heavy branches, or a crowded centre, still give a clean map of a sensible size', async () => {
+  const tree = (branches, leaves, direct = 0) => {
+    const nodes = [{ id: 'r' }], edges = [];
+    const add = (id, from) => { nodes.push({ id }); edges.push({ from, to: id }); };
+    for (let b = 0; b < branches; b++) { add(`b${b}`, 'r'); for (let l = 0; l < leaves; l++) add(`b${b}-${l}`, `b${b}`); }
+    for (let d = 0; d < direct; d++) add(`d${d}`, 'r');
+    return { type: 'mindmap', nodes, edges };
+  };
+  for (const [name, spec] of Object.entries({ 'crowded centre': tree(1, 1, 9), '4x9': tree(4, 9), '9x10': tree(9, 10), '1x12 beside 3x2': { ...tree(3, 2), nodes: [...tree(3, 2).nodes, ...tree(1, 12).nodes.slice(1).map(n => ({ id: `x${n.id}` }))], edges: [...tree(3, 2).edges, ...tree(1, 12).edges.map(e => ({ from: e.from === 'r' ? 'r' : `x${e.from}`, to: `x${e.to}` }))] } })) {
+    const out = await layoutDiagram(spec);
+    assert.ok(out.width < 12000 && out.height < 12000, `${name}: ${out.width}x${out.height}`);
+    const boxes = out.elements.filter(e => ['rectangle', 'ellipse'].includes(e.type));
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(!(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height), `${name}: ${a.id} covers ${b.id}`);
+  }
+});
+
+await check('a planned database is dashed in every piece of it', async () => {
+  const out = await layoutDiagram({ type: 'mindmap', nodes: [{ id: 'app' }, { id: 'db', kind: 'database' }], edges: [{ from: 'app', to: 'db', style: 'dashed' }] });
+  const pieces = out.elements.filter(e => e.type !== 'arrow' && e.type !== 'text' && e.id !== out.shapes.app);
+  assert.ok(pieces.length > 1 && pieces.every(e => e.strokeStyle === 'dashed' && e.backgroundColor === 'transparent'));
+});
+
 await check('a node nothing leads to is kept and reported', async () => {
   const out = await layoutDiagram({ type: 'mindmap', nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], edges: [{ from: 'a', to: 'b' }] });
   assert.ok(out.shapes.c);

@@ -6,7 +6,7 @@ const BRANCH_COLORS: ColorName[] = ['blue', 'green', 'purple', 'cyan', 'red', 'g
 const STRETCH = 1.6;
 const CLEARANCE = 16;
 const TRIES = 60;
-/** With more leaves than this a node gathers them round itself instead of spreading them on the next ring. */
+/** With more leaves than this, and no other children, a branch gathers them round itself instead of spreading them on the next ring. */
 const MAX_FAN = 8;
 // How far to either side of the way out the leaves of such a node reach, and the finest turn and step tried.
 const SPREAD = (Math.PI * 2) / 3;
@@ -54,6 +54,9 @@ interface Box extends Size { x: number; y: number }
 
 const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width + CLEARANCE && b.x < a.x + a.width + CLEARANCE && a.y < b.y + b.height + CLEARANCE && b.y < a.y + a.height + CLEARANCE;
 
+/** A planned node: every outline of it dashed and nothing filled, the pieces that draw a cylinder or a cloud too. */
+export const asPlanned = <T extends { type: string }>(part: T): T => (part.type === 'text' ? part : { ...part, strokeStyle: 'dashed', backgroundColor: 'transparent' });
+
 // Whether the straight line between the middles of two boxes runs through a third one (Liang-Barsky clipping).
 function crosses(a: Box, b: Box, box: Box): boolean {
   const [x, y] = [a.x + a.width / 2, a.y + a.height / 2];
@@ -65,12 +68,10 @@ function crosses(a: Box, b: Box, box: Box): boolean {
   return from < to;
 }
 
-/** Each node that has too many leaves to fan out, with those leaves. */
-function stacks(tree: Pick<MindTree, 'children'>): Map<string, string[]> {
-  return new Map([...tree.children].flatMap(([id, children]) => {
-    const leaves = children.filter(child => tree.children.get(child)!.length === 0);
-    return leaves.length > MAX_FAN ? [[id, leaves] as const] : [];
-  }));
+// The branches that bloom. Not the centre, which spreads all round already, and not a node with deeper children, whose lines
+// would have to get out through its own petals.
+function blooming(tree: Pick<MindTree, 'root' | 'children'>): Map<string, string[]> {
+  return new Map([...tree.children].filter(([id, children]) => id !== tree.root && children.length > MAX_FAN && children.every(child => tree.children.get(child)!.length === 0)));
 }
 
 // A node with its many leaves round it, as petals: one open fan facing away from the centre, each as close to the one before as
@@ -102,7 +103,15 @@ function bloom(node: Size, leaves: readonly Size[], out: number): Array<{ x: num
  * The rings are pushed out until no box covers another and no branch line runs through one. Returns each node's top left corner, from 0,0.
  */
 export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): Map<string, { x: number; y: number }> {
-  const listed = stacks(tree);
+  const listed = blooming(tree);
+  const plain = rings(tree, sizes, new Map());
+  if (!listed.size) return plain.at;
+  // Several blooms can be in each other's way however far apart they are pushed: then the plain fans are the better map.
+  const bloomed = rings(tree, sizes, listed);
+  return bloomed.clear && (!plain.clear || bloomed.area <= plain.area) ? bloomed.at : plain.at;
+}
+
+function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>, listed: ReadonlyMap<string, string[]>): { at: Map<string, { x: number; y: number }>; clear: boolean; area: number } {
   const inList = new Set([...listed.values()].flat());
   const fanned = (id: string): string[] => tree.children.get(id)!.filter(child => !inList.has(child));
   const weights = new Map<string, number>();
@@ -166,14 +175,19 @@ export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes
   for (let i = 0; i < TRIES; i++) {
     const found = conflict(laid);
     if (!found) break;
-    const crowded = found.find(id => listed.has(id) && id !== tree.root);
+    const crowded = found.find(id => listed.has(id));
     if (crowded) longer.set(crowded, (longer.get(crowded) ?? 0) + 80);
     else step *= 1.12;
     laid = lay(step);
   }
   const { boxes } = laid;
   const [left, top] = [Math.min(...[...boxes.values()].map(b => b.x)), Math.min(...[...boxes.values()].map(b => b.y))];
-  return new Map([...boxes].map(([id, b]) => [id, { x: Math.round(b.x - left), y: Math.round(b.y - top) }]));
+  const [right, bottom] = [Math.max(...[...boxes.values()].map(b => b.x + b.width)), Math.max(...[...boxes.values()].map(b => b.y + b.height))];
+  return {
+    at: new Map([...boxes].map(([id, b]) => [id, { x: Math.round(b.x - left), y: Math.round(b.y - top) }])),
+    clear: !conflict(laid),
+    area: (right - left) * (bottom - top)
+  };
 }
 
 /** The next branch colour of a centre that already has `branches` branches. */
@@ -183,7 +197,7 @@ export const branchColor = (branches: number): ColorName => BRANCH_COLORS[branch
  * A spot for a new node of a map already drawn: further from the centre than its parent, along the same spoke or as near it as
  * there is room, with a clear line from the parent. A branch of the centre itself takes any free angle.
  */
-export function placeOutward(size: Size, centre: Box, parent: Box, obstacles: readonly Box[], shapes: readonly Box[]): { x: number; y: number } {
+export function placeOutward(size: Size, centre: Box, parent: Box, obstacles: readonly Box[], shapes: readonly Box[], frame?: Box): { x: number; y: number } {
   const [cx, cy] = [centre.x + centre.width / 2, centre.y + centre.height / 2];
   const [px, py] = [parent.x + parent.width / 2, parent.y + parent.height / 2];
   const out = Math.atan2(py - cy, (px - cx) / STRETCH);
@@ -197,6 +211,8 @@ export function placeOutward(size: Size, centre: Box, parent: Box, obstacles: re
       const turn = (Math.PI / 12) * Math.ceil(k / 2) * (k % 2 ? 1 : -1);
       if (Math.abs(turn) > widest + 0.01) break;
       const box = { ...size, x: px + distance * STRETCH * Math.cos(out + turn) - size.width / 2, y: py + distance * Math.sin(out + turn) - size.height / 2 };
+      // A frame clips what lies above or left of it, and only grows the other way.
+      if (frame && (box.x < frame.x + CLEARANCE || box.y < frame.y + CLEARANCE)) continue;
       if (!obstacles.some(o => overlap(box, o)) && (distance > 900 || !shapes.some(s => s !== parent && crosses(parent, box, s)))) return { x: Math.round(box.x), y: Math.round(box.y) };
     }
   }

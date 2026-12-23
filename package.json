@@ -43,7 +43,7 @@
     "test:routing": "npm run build:server && node scripts/check-arrow-routing.mjs",
     "test:layout": "npm run build:server && node scripts/check-layout.mjs",
     "test:bindings": "npm run build:server && node scripts/check-bindings.mjs",
-    "test:diagram": "npm run build:server && node scripts/check-diagram.mjs && node scripts/check-mindmap.mjs && node scripts/check-diagram-extract.mjs && node scripts/check-diagram-update.mjs && node scripts/check-sequence.mjs && node scripts/check-converted-intent.mjs && node scripts/check-er.mjs && node scripts/check-columns.mjs",
+    "test:diagram": "npm run build:server && node scripts/check-diagram.mjs && node scripts/check-mindmap.mjs && node scripts/check-evidence.mjs && node scripts/check-diagram-extract.mjs && node scripts/check-diagram-update.mjs && node scripts/check-sequence.mjs && node scripts/check-converted-intent.mjs && node scripts/check-er.mjs && node scripts/check-columns.mjs",
     "test:import": "npm run build:server && node scripts/check-import-api.mjs",
     "test:version": "npm run build:server && node scripts/check-version.mjs",
     "test:feedback": "npm run build:server && node scripts/check-feedback.mjs",
