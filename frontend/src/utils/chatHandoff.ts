@@ -9,8 +9,5 @@ export function handedMessage(canvasId: string): string | null {
   } catch { return null }
 }
 
-// Taken when it is sent: until a model is connected it waits, a reload included.
-export function dropHandedMessage(canvasId: string): void {
-  if (handedMessage(canvasId) === null) return
-  try { window.sessionStorage.removeItem(KEY) } catch { /* nothing was stored */ }
-}
+// Dropped when sent or edited; until then it waits, a reload included.
+export const dropHandedMessage = (): void => window.sessionStorage.removeItem(KEY)

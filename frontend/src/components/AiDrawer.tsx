@@ -161,7 +161,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const forgetHanded = (): void => {
     if (handed === null) return
     setHanded(null)
-    dropHandedMessage(canvasId)
+    dropHandedMessage()
   }
 
   const send = async (override?: string): Promise<void> => {
