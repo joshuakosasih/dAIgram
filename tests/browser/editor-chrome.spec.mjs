@@ -39,3 +39,14 @@ test('the comments panel sits beside the canvas, not over it', async ({ page, re
   const canvas = await page.locator('canvas.interactive').boundingBox();
   expect(canvas.x + canvas.width).toBeLessThanOrEqual(panel.x);
 });
+
+test('a failed auto-save says so, and Save now clears it once it gets through', async ({ page, request }) => {
+  await open(page, request, [box('b', 300, 300, 100)]);
+  await page.route('**/api/elements/sync', route => route.fulfill({ status: 500, json: { success: false, error: 'disk full' } }));
+  await page.mouse.click(400, 402);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText('Not saved')).toBeVisible();
+  await page.unroute('**/api/elements/sync');
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
+  await expect(page.getByText('Not saved')).toHaveCount(0);
+});
