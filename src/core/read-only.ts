@@ -21,8 +21,7 @@ export const readOnlyAllows = (method: string, path: string): boolean => ALLOWED
 
 // The WebSocket messages a read-only tab is sent: the scene, and nothing about comments, selection or what an agent asks of a tab.
 const VIEWER_MESSAGES = new Set([
-  'initial_elements', 'sync_status', 'scene_replaced', 'element_created', 'element_updated', 'element_deleted',
-  'elements_batch_created', 'canvas_cleared', 'files_added', 'file_deleted',
+  'scene_replaced', 'element_created', 'element_updated', 'element_deleted', 'elements_batch_created', 'canvas_cleared', 'files_added',
 ]);
 
 export const liveElements = (elements: Iterable<ServerElement>): ServerElement[] => [...elements].filter(element => !element.isDeleted);
@@ -32,7 +31,7 @@ const removal = (element: ServerElement): WebSocketMessage => ({ type: 'element_
 // What a viewer is sent in place of a message to the tabs: nothing deleted, though one that just was is still taken off its page,
 // and no picture the scene does not show.
 export function viewerMessages(message: WebSocketMessage, elements: ReadonlyMap<string, ServerElement>, files: ReadonlyMap<string, ExcalidrawFile>): WebSocketMessage[] {
-  if (!VIEWER_MESSAGES.has(message.type) || message.forExport) return [];
+  if (!VIEWER_MESSAGES.has(message.type)) return [];
   switch (message.type) {
     case 'element_created':
     case 'element_updated':

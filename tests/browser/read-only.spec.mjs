@@ -41,7 +41,7 @@ test('a read-only page views, follows links and live edits, and exports, with no
   await view.keyboard.press('Escape');
   await expect(view.getByRole('treeitem')).toHaveText(['Alpha', 'Beta']);
 
-  // Ctrl+right-click leaves no comment, and Delete on a frame picked from the list removes nothing.
+  // Ctrl+right-click leaves no comment.
   const box = await paintedBox(view, BLUE);
   await view.keyboard.down('Control');
   await view.mouse.click(box.left + 20, box.top + 20, { button: 'right' });

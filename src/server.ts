@@ -146,6 +146,12 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 app.get('/api/mode', (req: Request, res: Response) => { res.json({ success: true, readOnly: isReadOnly(req.headers) }); });
 
+// A read-only request is given what the scene shows; any other, everything the canvas holds.
+const elementsFor = (canvas: Canvas, readOnly: boolean): ServerElement[] =>
+  readOnly ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values());
+const filesFor = (canvas: Canvas, readOnly: boolean): Record<string, ExcalidrawFile> =>
+  readOnly ? shownFiles(canvas.elements.values(), canvas.files) : Object.fromEntries(canvas.files);
+
 // Connected tabs, by the canvas they opened.
 const clientsByCanvas = new Map<string, Set<WebSocket>>();
 const clientsOf = (canvas: Canvas): Set<WebSocket> => {
@@ -287,10 +293,10 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   logger.info('New WebSocket connection established');
 
   // Send current elements to new client
-  const filesObj = viewer ? shownFiles(canvas.elements.values(), canvas.files) : Object.fromEntries(canvas.files);
+  const filesObj = filesFor(canvas, viewer);
   const initialMessage: InitialElementsMessage & { files?: Record<string, ExcalidrawFile> } = {
     type: 'initial_elements',
-    elements: viewer ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values()),
+    elements: elementsFor(canvas, viewer),
     ...(Object.keys(filesObj).length > 0 ? { files: filesObj } : {})
   };
   ws.send(JSON.stringify(initialMessage));
@@ -493,7 +499,7 @@ app.get('/api/selection', (req: Request, res: Response) => {
 app.get('/api/elements', (req: Request, res: Response) => {
   const canvas = req.canvas;
   try {
-    const elementsArray = isReadOnly(req.headers) ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values());
+    const elementsArray = elementsFor(canvas, isReadOnly(req.headers));
     res.json({
       success: true,
       elements: elementsArray,
@@ -1359,7 +1365,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
 // GET all files
 app.get('/api/files', (req: Request, res: Response) => {
   const canvas = req.canvas;
-  const filesObj = isReadOnly(req.headers) ? shownFiles(canvas.elements.values(), canvas.files) : Object.fromEntries(canvas.files);
+  const filesObj = filesFor(canvas, isReadOnly(req.headers));
   res.json({ files: filesObj });
 });
 
@@ -1520,7 +1526,7 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
 
   try {
     const { renderer: _renderer, ...renderOptions } = options;
-    const elements = isReadOnly(req.headers) ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values());
+    const elements = elementsFor(canvas, isReadOnly(req.headers));
     const scene = { elements, files: Object.fromEntries(canvas.files), origin: { canvas: canvas.uid } };
     const result = await renderScene(scene, renderOptions);
     res.json({
