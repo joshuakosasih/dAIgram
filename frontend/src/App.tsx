@@ -1711,7 +1711,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           }}
           onContextMenuCapture={(event) => {
             // A comment is Ctrl+right-click (Cmd on a Mac) and a plain right-click is Excalidraw's menu, or the other way round by the
-            // setting. The menu key and a touch long-press are always the menu, as is a right-click on a text being typed.
+            // setting. The menu key and a touch long-press are always the menu. With the setting on, only the canvas and a frame's
+            // name comment, so text fields keep their own menu.
             if ((event.ctrlKey || event.metaKey) === rightClickComments || event.button !== 2) return
             if (rightClickComments && !(event.target instanceof Element && event.target.matches('canvas.interactive, [id*="-frame-name-"]'))) return
             event.preventDefault()
