@@ -198,6 +198,8 @@ async function requestJson<T>(path: string, init?: RequestInit, base: string = c
 // Managing canvases is a server-level call: it does not belong to any one canvas.
 export interface CanvasInfo {
   id: string;
+  /** Never reused, unlike the id of a removed canvas. */
+  uid: string;
   name: string;
   createdAt: string;
   updatedAt?: string;

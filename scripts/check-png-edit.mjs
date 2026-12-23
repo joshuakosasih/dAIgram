@@ -29,7 +29,7 @@ const env = { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, HOST: '127.0.
 const server = spawn(process.execPath, ['dist/server.js'], { env, stdio: 'ignore' });
 await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok, 'the server');
 
-const { extractPngScene } = await import('../dist/core/png-scene.js');
+const { extractPngScene, embedPngScene } = await import('../dist/core/png-scene.js');
 const sceneOf = file => JSON.parse(extractPngScene(readFileSync(file)));
 // The first pixel of an RGBA picture: past the row's filter byte it is stored as it is.
 const firstPixel = (png) => {
@@ -41,8 +41,8 @@ const firstPixel = (png) => {
 };
 const api = async (path, method = 'GET', body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json();
 
-const run = (args) => {
-  const child = spawn(process.execPath, ['dist/bin.js', ...args], { env });
+const run = (args, extra) => {
+  const child = spawn(process.execPath, ['dist/bin.js', ...args], { env: { ...env, ...extra } });
   const session = { child, out: '', err: '' };
   child.stdout.on('data', d => { session.out += d; });
   child.stderr.on('data', d => { session.err += d; });
@@ -174,6 +174,118 @@ await check('an emptied canvas does not empty the picture', async () => {
   await until(() => /canvas is empty/.test(session.err), 'the refusal');
   assert.equal((await finish(session)).code, 1);
   assert.ok(before.equals(readFileSync(file)));
+});
+
+// What a picture from Excalidraw, or from an older daigram, is: the scene with no record of how it was drawn.
+const forget = (file) => {
+  const scene = sceneOf(file);
+  const { picture: look, ...rest } = scene.daigram;
+  writeFileSync(file, embedPngScene(readFileSync(file), JSON.stringify({ ...scene, daigram: rest })));
+  return look;
+};
+const size = file => [readFileSync(file).readUInt32BE(16), readFileSync(file).readUInt32BE(20)];
+const framed = {
+  elements: [
+    { id: 'in', type: 'rectangle', x: -20, y: 10, width: 400, height: 80, frameId: 'frame', backgroundColor: '#1e1e1e', fillStyle: 'solid' },
+    { id: 'frame', type: 'frame', name: 'One', x: 0, y: 0, width: 200, height: 100 }
+  ]
+};
+const onBackground = (viewBackgroundColor) => ({ ...source, appState: { viewBackgroundColor } });
+
+await check('how a picture was drawn is taken from its record, or found by drawing it again: padding, theme, any background colour, a frame', async () => {
+  const variants = [
+    ['padding', ['--scale', '2', '--padding', '60'], source],
+    ['seethrough-dark', ['--dark', '--no-background'], source],
+    ['nearly-black', [], onBackground('#222')],
+    ['dark-named', ['--dark'], onBackground('navy')],
+    ['one-frame', ['--scale', '2', '--frame', 'frame'], framed]
+  ];
+  for (const [name, flags, scene] of variants) {
+    for (const recorded of [true, false]) {
+      const file = await picture(`${name}-${recorded}`, ['--embed-scene', ...flags], scene);
+      const look = recorded ? sceneOf(file).daigram.picture : forget(file);
+      const [was, corner] = [size(file), firstPixel(readFileSync(file))];
+      const session = await open(file);
+      await api(`/c/${session.canvas}/api/elements/${scene.elements[0].id}`, 'PUT', { opacity: 90 });
+      assert.equal((await finish(session)).code, 0, `${name}: ${session.err}`);
+      assert.deepEqual(size(file), was, name);
+      assert.deepEqual(firstPixel(readFileSync(file)), corner, name);
+      const now = sceneOf(file).daigram.picture;
+      assert.deepEqual([now.background, now.dark, now.scale], [look.background, look.dark, look.scale], `${name} ${recorded}`);
+    }
+  }
+});
+
+await check('a picture that does not look like its scene drawn any way is refused and left alone', async () => {
+  const file = await picture('odd', ['--embed-scene']);
+  const other = await picture('other', ['--embed-scene'], framed);
+  writeFileSync(file, embedPngScene(readFileSync(other), JSON.stringify({ ...sceneOf(file), daigram: {} })));
+  const before = readFileSync(file);
+  const session = run(['edit', file, '--no-open']);
+  assert.equal(await session.done, 1);
+  assert.match(session.err, /Cannot tell how this picture was drawn/);
+  assert.ok(before.equals(readFileSync(file)));
+});
+
+await check('an unrecorded picture larger than daigram draws is refused rather than shrunk', async () => {
+  const file = await picture('large', ['--embed-scene']);
+  forget(file);
+  const before = readFileSync(file);
+  const session = run(['edit', file, '--no-open'], { DAIGRAM_RENDER_MAX_DIM: '100' });
+  assert.equal(await session.done, 1);
+  assert.match(session.err, /DAIGRAM_RENDER_MAX_DIM=/);
+  assert.ok(before.equals(readFileSync(file)));
+});
+
+await check('bringing a shape to the front is saved', async () => {
+  const file = await picture('stacking', ['--embed-scene']);
+  const session = await open(file);
+  await api(`/c/${session.canvas}/api/elements/order`, 'POST', { ids: ['box'], to: 'front' });
+  const { code, result } = await finish(session);
+  assert.equal(code, 0, session.err);
+  assert.equal(result.saves, 1);
+  const ids = sceneOf(file).elements.map(e => e.id);
+  assert.ok(ids.indexOf('box') > ids.indexOf('image'), ids.join());
+});
+
+await check('the mode is kept whatever the umask', async () => {
+  const file = await picture('mode', ['--embed-scene']);
+  chmodSync(file, 0o666);
+  const session = await open(file);
+  await add(session);
+  assert.equal((await finish(session)).code, 0, session.err);
+  assert.equal(statSync(file).mode & 0o777, 0o666);
+});
+
+await check('with a tab still open, what it sends just after Ctrl+C is saved and the canvas is kept', async () => {
+  const file = await picture('tab', ['--embed-scene']);
+  const session = await open(file);
+  const tab = new WebSocket(`ws://127.0.0.1:${port}/c/${session.canvas}`);
+  await new Promise((resolve, reject) => { tab.onopen = resolve; tab.onerror = reject; });
+  session.child.kill('SIGINT');
+  await sleep(1500);
+  await add(session);
+  assert.equal(await session.done, 0, session.err);
+  tab.close();
+  assert.ok(sceneOf(file).elements.some(e => e.id === 'added'));
+  assert.ok((await canvasIds()).includes(session.canvas));
+  assert.match(session.err, /A tab is still open/);
+});
+
+await check('a canvas that took the place of the session\'s own is neither saved from nor deleted', async () => {
+  const file = await picture('replaced', ['--embed-scene']);
+  const before = readFileSync(file);
+  const session = await open(file);
+  const { canvases } = await api('/api/canvases');
+  const { name } = canvases.find(c => c.id === session.canvas);
+  await api(`/api/canvases/${session.canvas}`, 'DELETE');
+  const { canvas } = await api('/api/canvases', 'POST', { name });
+  assert.equal(canvas.id, session.canvas);
+  await api(`/c/${canvas.id}/api/elements`, 'POST', { type: 'ellipse', x: 0, y: 0, width: 50, height: 50 });
+  assert.equal(await session.done, 1);
+  assert.match(session.err, /canvas of this session is gone/);
+  assert.ok(before.equals(readFileSync(file)));
+  assert.ok((await canvasIds()).includes(canvas.id));
 });
 
 server.kill('SIGTERM');
