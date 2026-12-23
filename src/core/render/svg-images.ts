@@ -43,6 +43,7 @@ export function inlineSvgImages(svg: string): string {
 const RASTER_TYPES: [string, RegExp][] = [
   ['png', /^\x89PNG/], ['jpeg', /^\xff\xd8\xff/], ['gif', /^GIF8/], ['webp', /^RIFF[\s\S]{4}WEBP/]
 ];
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAX_NESTING = 4;
 const MAX_INFLATED_BYTES = 20 * 1024 * 1024;
 
@@ -60,13 +61,23 @@ function checkedSvg(source: string, depth: number): string | null {
   } catch {
     return null;
   }
-  if (!root || root.localName === 'parsererror') return null;
-  for (const element of [root, ...root.getElementsByTagName('*')]) {
+  if (!root || root.localName === 'parsererror' || root.namespaceURI !== SVG_NS) return null;
+  // Sibling by sibling: indexing jsdom's live collections is quadratic. Only SVG elements stay (the rasterizer draws no
+  // others): an XHTML <template> keeps children the walk does not reach, yet the serializer writes them out.
+  const pending = [root];
+  while (pending.length > 0) {
+    const element = pending.pop();
     for (const attribute of [...element.attributes]) {
       if (attribute.localName !== 'href' || attribute.value.startsWith('#')) continue;
       const data = checkedData(attribute.value, depth);
       if (data === null) element.removeAttributeNode(attribute);
       else attribute.value = data;
+    }
+    for (let child = element.firstChild, next; child; child = next) {
+      next = child.nextSibling;
+      if (child.nodeType !== win.Node.ELEMENT_NODE) continue;
+      if (child.namespaceURI === SVG_NS) pending.push(child);
+      else child.remove();
     }
   }
   return new win.XMLSerializer().serializeToString(root);

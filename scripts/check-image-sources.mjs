@@ -13,6 +13,7 @@ import { deflateSync, gzipSync } from 'node:zlib';
 import { freePort } from './lib/free-port.mjs';
 import { renderScene } from '../dist/core/render/index.js';
 import { embedPngScene } from '../dist/core/png-scene.js';
+import { localImagesOnly } from '../dist/core/render/svg-images.js';
 
 let failed = 0;
 async function check(name, fn) {
@@ -95,6 +96,9 @@ await check('the renderer draws nothing from a source that is not a data: URL, a
 
 await check('an SVG image cannot pull a file into the picture', async () => {
   const symbol = `<!-- <symbol id="s"><image href="${secret}" width="100%" height="100%"/></symbol> --><use href="#s" width="4" height="4"/>`;
+  // A template's children are no child nodes of it, yet they are serialized with it and <use> finds them.
+  const template = body => `<template xmlns="http://www.w3.org/1999/xhtml">${body}</template><use href="#t"/>`;
+  const hidden = `<g xmlns="http://www.w3.org/2000/svg" id="t"><image href="${secret}" width="4" height="4"/></g>`;
   const cases = {
     'image in a base64 SVG': base64(imageOf(secret)),
     'filter image in a base64 SVG': base64(filterOf(secret)),
@@ -104,11 +108,22 @@ await check('an SVG image cannot pull a file into the picture', async () => {
     'xlink filter image in a percent-encoded SVG': percent(filterOf(secret).replace('<feImage href', '<feImage xlink:href')),
     'filter image two SVGs deep': percent(imageOf(base64(filterOf(secret)))),
     'filter image in a filter image': base64(filterOf(percent(filterOf(secret)))),
-    'a symbol written inside a comment': base64(svg(symbol))
+    'a symbol written inside a comment': base64(svg(symbol)),
+    'an image kept in an XHTML template': base64(svg(template(hidden))),
+    'an image two templates deep': base64(svg(template(template(hidden)))),
+    'a template in a percent-encoded SVG': percent(svg(template(hidden)))
   };
   for (const [name, dataURL] of Object.entries(cases)) {
     assert.equal(hasRed((await png(file(dataURL, 'image/svg+xml'))).data), false, name);
   }
+});
+
+await check('a drawing of many elements is checked in time that grows with its size', async () => {
+  const many = svg('<g transform="translate(1 1)"><path d="M0 0" stroke="red"></path></g>'.repeat(10000));
+  const started = performance.now();
+  localImagesOnly(many);
+  const took = performance.now() - started;
+  assert.ok(took < 10000, `${Math.round(took)} ms`);
 });
 
 await check('pictures carried as data: URLs are still drawn, also inside SVG images', async () => {
