@@ -16,6 +16,7 @@ import { diff, extract, layout, updateDiagramCommand } from './commands/layout.j
 import { installSkill } from './commands/install-skill.js';
 import { feedback } from './commands/feedback.js';
 import { render } from './commands/render.js';
+import { edit } from './commands/edit.js';
 import { IMAGE_FLAG_USAGE } from './image-options.js';
 
 interface Command {
@@ -38,6 +39,7 @@ const COMMANDS: Record<string, Command> = {
   describe: { handler: scene.describe, summary: 'AI-readable scene description (plain text)', usage: 'describe [--frame <name|id>]' },
   screenshot: { handler: scene.screenshot, summary: 'Render the canvas to PNG/SVG (headless; no browser tab needed)', usage: `screenshot [--out file.png|file.svg] [--renderer auto|node|browser] [--frame <name|id>] ${IMAGE_FLAG_USAGE}` },
   render: { handler: render, summary: 'Render JSON, Obsidian .excalidraw.md, or embedded-scene PNG to PNG/SVG offline (no canvas server)', usage: `render [scene.excalidraw|note.excalidraw.md|scene.excalidraw.png|-] [--out file.png|file.svg] [--frame <id>] ${IMAGE_FLAG_USAGE} (PNG input must contain an embedded scene; or stdin)` },
+  edit: { handler: edit, summary: 'Edit a PNG that carries its scene, in the browser, saving back into the same file', usage: 'edit <file.excalidraw.png> [--no-open]  (runs until Ctrl+C; the file as it was is kept in ~/.daigram/backups)' },
   export: { handler: scene.exportCmd, summary: 'Export the scene as .excalidraw JSON or Obsidian .excalidraw.md', usage: 'export [--out scene.excalidraw | note.excalidraw.md] [--format json|obsidian] (a .md out path implies obsidian)' },
   import: { handler: scene.importCmd, summary: 'Import JSON, Obsidian .excalidraw.md, or embedded-scene PNG (merge by default)', usage: 'import [scene.excalidraw|note.excalidraw.md|scene.excalidraw.png|-] [--replace] (PNG input must contain an embedded scene; or stdin)' },
   mermaid: { handler: scene.mermaid, summary: 'Convert a Mermaid diagram and add it to the canvas (no browser tab needed)', usage: 'mermaid [diagram.mmd|-] (or stdin)' },

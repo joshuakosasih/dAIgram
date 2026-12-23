@@ -231,6 +231,12 @@ export async function getElements(): Promise<ServerElement[]> {
   return data.elements || [];
 }
 
+// Puts native Excalidraw elements on the canvas exactly as they are, as the editor's own save does: `apply` and `import`
+// would normalise them on the way.
+export async function syncElements(elements: readonly object[]): Promise<void> {
+  await requestJson('/api/elements/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements }) });
+}
+
 export async function searchElements(queryParams: URLSearchParams): Promise<ServerElement[]> {
   const data = await requestJson<ApiResponse>(`/api/elements/search?${queryParams}`);
   return data.elements || [];

@@ -254,6 +254,7 @@ A `sequenceDiagram` is drawn with the sequence layout (messages stay attached to
 - Image: `screenshot --out diagram.png` / `screenshot --format svg --out diagram.svg` (headless; SVGs embed their fonts)
 - Editable PNG: `screenshot --out diagram.excalidraw.png --embed-scene` (PNG only, off by default; MCP: `embedScene: true`). `import diagram.excalidraw.png` or `render diagram.excalidraw.png --out preview.png` reads the embedded scene.
 - Offline: `render diagram.excalidraw --out diagram.png` renders a saved file without the canvas server (CI-friendly, same flags as `screenshot`)
+- A person wants to change such a picture by hand: `edit diagram.excalidraw.png` opens it in the browser and saves back into the same file until Ctrl+C (run it in the background and give them the address it prints)
 - Share link: `share` — encrypts the scene and returns a shareable excalidraw.com URL (or a self-hosted instance when `DAIGRAM_SHARE_UPLOAD_URL` / `DAIGRAM_SHARE_BASE_URL` are set)
 
 MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. CLI file I/O is unrestricted by this setting.

@@ -1655,6 +1655,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               event.stopPropagation()
             }
           }}
+          // A file dropped in from outside comes with no pointer or key event, and its scene must be saved all the same.
+          onDropCapture={() => { userInteractedRef.current = true }}
           onPointerDownCapture={(event) => {
             userInteractedRef.current = true
             const api = excalidrawAPIRef.current
