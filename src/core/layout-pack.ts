@@ -1,5 +1,5 @@
-// ELK, laying out a graph with groups, puts everything that is not joined side by side: thirty tables with no arrows make one
-// long row. So each connected piece is laid out on its own, and the pieces are wrapped into rows of a screen-like shape.
+// With elk.hierarchyHandling INCLUDE_CHILDREN, groups or none, ELK does not pack what is not joined: thirty tables with no arrows
+// make one long row. So each connected piece is laid out on its own, and the pieces are wrapped into rows of a screen-like shape.
 
 export interface LayoutNode { id: string; x?: number; y?: number; width?: number; height?: number; children?: LayoutNode[]; layoutOptions?: Record<string, string> }
 export interface LayoutEdge { id: string; sources: string[]; targets: string[] }
@@ -54,6 +54,7 @@ async function pack(children: LayoutNode[], edges: LayoutEdge[], run: Run, gap: 
   const laid: LayoutNode[] = [];
   for (const piece of pieces) {
     const only = piece.children[0]!;
+    // A shape on its own needs no engine run: placed here for speed.
     laid.push(alone(piece)
       ? { id: 'root', width: only.width! + 2 * MARGIN, height: only.height! + 2 * MARGIN, children: [{ ...only, x: MARGIN, y: MARGIN }] }
       : await run(piece.children, piece.edges));
