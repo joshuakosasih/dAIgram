@@ -155,6 +155,19 @@ await check('a viewer is sent an added file only while the scene shows it', asyn
   viewer.ws.close();
 });
 
+await check('a viewer that stops reading is cut off once too much is waiting for it, and an editor is not', async () => {
+  const viewer = await socket('/c/main', RO);
+  const editor = await socket('/c/main', {});
+  viewer.ws._socket.pause();
+  const clients = async () => (await json('/health')).websocket_clients;
+  const elements = Array.from({ length: 2000 }, (_, i) => ({ ...rect, id: `bulk${i}`, customData: { note: 'n'.repeat(2000) } }));
+  for (let i = 0; i < 30 && await clients() === 2; i++) await request('/api/elements/sync', 'POST', { elements });
+  assert.equal(await clients(), 1);
+  assert.equal(editor.ws.readyState, WebSocket.OPEN);
+  viewer.ws.terminate();
+  editor.ws.close();
+});
+
 child.kill('SIGTERM');
 await exited;
 if (failures.length) {

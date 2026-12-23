@@ -330,7 +330,7 @@ The header only restricts; a request without it has full access. So the proxy mu
 
 - **Which canvas.** Any canvas can be read by its address, and every path without `/c/<id>` (a WebSocket on any path included) is the main canvas. To show one canvas, pass only `/c/<id>` (page and WebSocket), `/c/<id>/api/{mode,elements,files,evidence,export/image}`, `/api/nav` and `/assets/*`.
 - **What is on it.** A viewer gets every element with its `customData` (evidence, quotes) and links, and `DAIGRAM_EVIDENCE_URL`.
-- **Load.** An image export costs server CPU and memory: rate-limit `export/image`, and limit connections.
+- **Load.** An image export costs server CPU and memory: rate-limit `export/image`, and limit connections. A viewer that falls more than 16 MB behind in reading is disconnected.
 
 ### Remote Canvas and HTTP-Only MCP Clients
 

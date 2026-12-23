@@ -160,6 +160,8 @@ const clientsOf = (canvas: Canvas): Set<WebSocket> => {
   return clients;
 };
 const viewers = new WeakSet<WebSocket>();
+// What a viewer has not read is held in memory, and anyone may be a viewer: past this it is cut off, and its page reconnects.
+const VIEWER_BACKLOG_BYTES = 16 * 1024 * 1024;
 // The tabs that can be asked for something: a read-only one can answer neither an export nor a viewport request.
 const editorsOf = (canvas: Canvas): WebSocket[] => [...clientsOf(canvas)].filter(client => !viewers.has(client));
 
@@ -197,6 +199,7 @@ function broadcast(canvas: Canvas, message: WebSocketMessage, only?: (client: We
     try {
       if (client.readyState === WebSocket.OPEN) {
         if (!viewers.has(client)) return client.send(data);
+        if (client.bufferedAmount > VIEWER_BACKLOG_BYTES) return client.terminate();
         seen ??= viewerMessages(message, canvas.elements, canvas.files).map(m => JSON.stringify(m));
         seen.forEach(m => client.send(m));
       }
