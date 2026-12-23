@@ -80,7 +80,7 @@ Excalidraw has an [official MCP](https://github.com/excalidraw/excalidraw-mcp) �
 |---|---|---|
 | **Approach** | Prompt in, diagram out (one-shot widget) | Programmatic element-level control (CLI + MCP tools) |
 | **State** | Checkpoints inside the chat widget | Live canvas with real-time sync and optional restart-safe checkpoints |
-| **Diagrams** | `layout_diagram`: describe nodes, edges and groups and it places, sizes and joins them with right-angled arrows (ELK layered layout; up to 100 nodes, 200 edges) |
+| **Diagrams** | `layout_diagram`: describe nodes, edges and groups and it places, sizes and joins them with right-angled arrows (ELK layered layout; up to 100 nodes, 200 edges), or draws a mind map |
 | **Element CRUD** | Declarative re-send with delete markers | Full create / read / update / delete per element |
 | **AI sees the canvas** | No | `describe` (structured text) + `screenshot` (image) |
 | **Iterative refinement** | Regenerate from checkpoint | Draw → look → adjust → look again, element by element |

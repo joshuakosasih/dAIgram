@@ -6,7 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
-import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
+import { buildNode, edgeHeads, COLOR_NAMES, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
@@ -16,7 +16,7 @@ import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-e
 import { centreIn, clear, findNode, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
-import { asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
+import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
 import { arrowEnds, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
 
@@ -179,36 +179,35 @@ export async function updateDiagram(args: unknown) {
   const parentOf = (id: string): string | undefined => add?.edges?.find(e => e.to === id)?.from;
   const colors = new Map<string, ColorName>();
   // What belongs to a map is told node by node: another diagram may share the canvas. A new node does when its parent does.
+  const isMapShape = (id: string): boolean => !!byElement.get(id)?.customData?.intent?.mindmap;
   const inMap = (ref: string, seen = new Set<string>()): boolean => {
     if (newNodes.some(n => n.id === ref)) {
       const parent = parentOf(ref);
       if (parent === undefined || seen.has(ref)) return false;
       return inMap(parent, seen.add(ref));
     }
-    return mentions(canvas, ref) && !!byElement.get(findNode(canvas, ref).element)?.customData?.intent?.mindmap;
+    return mentions(canvas, ref) && isMapShape(findNode(canvas, ref).element);
   };
   // Without its centre there is no outward to grow in, so what is left is drawn on like any diagram.
   const mapped = new Set(centres.length ? newNodes.filter(n => inMap(n.id)).map(n => n.id) : []);
   if (centres.length) {
     const branches = new Map(centres.map(c => [c.id, canvas.edges.filter(e => canvas.nodes.find(n => n.id === e.from)?.element === c.id).length]));
-    const colorOf = (ref: string, seen: Set<string>): ColorName | undefined => {
+    const colorOf = (ref: string): ColorName | undefined => {
+      if (colors.has(ref)) return colors.get(ref);
       const fresh = newNodes.find(n => n.id === ref);
       if (!fresh) {
-        const found = mentions(canvas, ref) ? byElement.get(findNode(canvas, ref).element) : undefined;
-        if (!found) return undefined;
+        const found = byElement.get(findNode(canvas, ref).element)!;
         if (branches.has(found.id)) { const next = branches.get(found.id)!; branches.set(found.id, next + 1); return branchColor(next); }
         // The box of a cylinder or a cloud is not drawn, so its colour is read off the branch line that ends on it.
         const line = canvas.edges.find(e => shapeById.get(e.to) === found.id);
         const strokes = [found.strokeColor, line && byElement.get(line.element)?.strokeColor];
-        return (Object.keys(PALETTE) as ColorName[]).find(name => strokes.includes(PALETTE[name].stroke));
+        return COLOR_NAMES.find(name => strokes.includes(PALETTE[name].stroke));
       }
-      if (colors.has(ref) || seen.has(ref)) return colors.get(ref);
-      seen.add(ref);
-      const color = fresh.color ?? (parentOf(ref) === undefined ? undefined : colorOf(parentOf(ref)!, seen));
+      const color = fresh.color ?? colorOf(parentOf(ref)!);
       if (color) colors.set(ref, color);
       return color;
     };
-    for (const node of newNodes) if (mapped.has(node.id)) colorOf(node.id, new Set());
+    for (const node of newNodes) if (mapped.has(node.id)) colorOf(node.id);
   }
   const planned = new Set((add?.edges ?? []).filter(e => e.style && e.style !== 'solid' && mapped.has(e.to)).map(e => e.to));
   for (const node of newNodes) {
@@ -219,8 +218,7 @@ export async function updateDiagram(args: unknown) {
     const plain = buildNode({ ...spec, ...(colors.has(node.id) ? { color: colors.get(node.id)! } : {}) }, takenIds);
     const sized: Sized = !mapped.has(node.id) ? plain : {
       ...plain,
-      build: (x, y) => plain.build(x, y).map(part => (planned.has(node.id) ? asPlanned(part) : part))
-        .map(e => (e.id !== node.id ? e : { ...e, customData: { ...(e.customData as object), intent: { ...(e.customData as { intent?: object }).intent, mindmap: 'node' } } }))
+      build: (x, y) => plain.build(x, y).map(e => (planned.has(node.id) ? asPlanned(e) : e)).map(e => (e.id === node.id ? asMapNode(e, 'node') : e))
     };
     built.set(node.id, sized);
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
@@ -362,12 +360,11 @@ export async function updateDiagram(args: unknown) {
     const middle = (b: Box): [number, number] => [b.x + b.width / 2, b.y + b.height / 2];
     const far = (a: Box, b: Box): number => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
     let box = parent
-      // The parent is passed as the very box among the shapes, so its own outline does not block the line.
       ? (() => {
         const shapes = [...solid.map(boxOf), ...[...placed.values()].map(p => p.box)];
-        const same = shapes.find(s => far(s, parent) < 1) ?? parent;
-        const centre = centres.map(boxOf).sort((a, b) => far(a, parent) - far(b, parent))[0]!;
-        return { ...placeOutward(sized, centre, same, taken, shapes, scope?.frame), width: sized.width, height: sized.height };
+        const far = (a: Box): number => Math.hypot(a.x + a.width / 2 - parent.x - parent.width / 2, a.y + a.height / 2 - parent.y - parent.height / 2);
+        const centre = centres.map(boxOf).sort((a, b) => far(a) - far(b))[0]!;
+        return { ...placeOutward(sized, centre, parent, taken, shapes, scope?.frame), width: sized.width, height: sized.height };
       })()
       : place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {});
     const fits = !zoneId || takesNothingIn(zoneId, box);
@@ -447,7 +444,7 @@ export async function updateDiagram(args: unknown) {
     }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
     ...newEdges.map(edge => {
       const heads = edgeHeads(edge);
-      const branch = centres.length > 0 && [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : !!byElement.get(end.node!.element)?.customData?.intent?.mindmap));
+      const branch = centres.length > 0 && [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : isMapShape(end.node!.element)));
       return {
         type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: !branch, ...heads,
         ...(colors.has(edge.to.id) ? { strokeColor: PALETTE[colors.get(edge.to.id)!].stroke } : {}),

@@ -3,7 +3,7 @@ import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
-import { asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
+import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -363,7 +363,8 @@ function radialGraph(at: ReadonlyMap<string, { x: number; y: number }>, sized: R
 }
 
 /**
- * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows.
+ * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows; a mind map
+ * is placed round its centre instead, with straight lines.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
@@ -441,11 +442,11 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     const shape = parts.find(e => e.id === node.id)!;
     if (tree) {
       const own = node.id.slice(prefix.length);
-      shape.customData = { ...(shape.customData as { intent?: object }), intent: { ...(shape.customData as { intent?: object }).intent, mindmap: own === tree.root ? 'root' : 'node' } };
+      shape.customData = asMapNode(shape, own === tree.root ? 'root' : 'node').customData;
     }
     if (linkOf.has(node.id)) shape.link = linkOf.get(node.id);
     if (evidenceOf.has(node.id)) shape.customData = { ...(shape.customData as object), evidence: evidenceOf.get(node.id) };
-    elements.push(...(tree && planned.has(node.id.slice(prefix.length)) ? parts.map(asPlanned) : parts));
+    elements.push(...(planned.has(node.id.slice(prefix.length)) ? parts.map(asPlanned) : parts));
     shapes[node.id.slice(prefix.length)] = node.id;
   };
   for (const child of graph.children ?? []) place(child, 0, 0);

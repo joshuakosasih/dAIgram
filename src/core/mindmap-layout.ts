@@ -28,12 +28,12 @@ export function mindTree(nodes: readonly DiagramNode[], edges: readonly DiagramE
   const root = (nodes.find(n => !targets.has(n.id)) ?? nodes[0]!).id;
   const children = new Map<string, string[]>(nodes.map(n => [n.id, []]));
   const branches = new Set<DiagramEdge>();
-  const colors = new Map<string, ColorName>([[root, 'orange']]);
+  const colors = new Map<string, ColorName>([[root, nodes.find(n => n.id === root)!.color ?? 'orange']]);
   const queue = [root];
   for (let i = 0; i < queue.length; i++) {
     const from = queue[i]!;
     for (const edge of edges) {
-      if (edge.from !== from || !children.has(edge.to) || colors.has(edge.to)) continue;
+      if (edge.from !== from || colors.has(edge.to)) continue;
       colors.set(edge.to, nodes.find(n => n.id === edge.to)!.color ?? (from === root ? BRANCH_COLORS[children.get(root)!.length % BRANCH_COLORS.length]! : colors.get(from)!));
       children.get(from)!.push(edge.to);
       branches.add(edge);
@@ -46,13 +46,19 @@ export function mindTree(nodes: readonly DiagramNode[], edges: readonly DiagramE
     colors.set(node.id, node.color ?? 'gray');
     children.get(root)!.push(node.id);
   }
-  return { root, children, branches, nodes: nodes.map(n => ({ ...n, color: n.color ?? colors.get(n.id)!, ...(n.id === root && !n.kind ? { kind: 'terminator' as const } : {}) })) };
+  return { root, children, branches, nodes: nodes.map(n => ({ ...n, color: colors.get(n.id)!, ...(n.id === root && !n.kind ? { kind: 'terminator' as const } : {}) })) };
 }
 
 interface Size { width: number; height: number }
 interface Box extends Size { x: number; y: number }
 
 const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width + CLEARANCE && b.x < a.x + a.width + CLEARANCE && a.y < b.y + b.height + CLEARANCE && b.y < a.y + a.height + CLEARANCE;
+
+/** Marks a shape as the centre or a node of a map, which is how update_diagram knows one. */
+export function asMapNode<T extends { type: string }>(shape: T, part: 'root' | 'node'): T & { customData: object } {
+  const data = (shape as { customData?: { intent?: object } }).customData;
+  return { ...shape, customData: { ...data, intent: { ...data?.intent, mindmap: part } } };
+}
 
 /** A planned node: every outline of it dashed and nothing filled, the pieces that draw a cylinder or a cloud too. */
 export const asPlanned = <T extends { type: string }>(part: T): T => (part.type === 'text' ? part : { ...part, strokeStyle: 'dashed', backgroundColor: 'transparent' });
@@ -103,26 +109,26 @@ function bloom(node: Size, leaves: readonly Size[], out: number): Array<{ x: num
  * The rings are pushed out until no box covers another and no branch line runs through one. Returns each node's top left corner, from 0,0.
  */
 export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>): Map<string, { x: number; y: number }> {
-  const listed = blooming(tree);
+  const blooms = blooming(tree);
   const plain = rings(tree, sizes, new Map());
-  if (!listed.size) return plain.at;
+  if (!blooms.size) return plain.at;
   // Several blooms can be in each other's way however far apart they are pushed: then the plain fans are the better map.
-  const bloomed = rings(tree, sizes, listed);
+  const bloomed = rings(tree, sizes, blooms);
   return bloomed.clear && (!plain.clear || bloomed.area <= plain.area) ? bloomed.at : plain.at;
 }
 
-function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>, listed: ReadonlyMap<string, string[]>): { at: Map<string, { x: number; y: number }>; clear: boolean; area: number } {
-  const inList = new Set([...listed.values()].flat());
-  const fanned = (id: string): string[] => tree.children.get(id)!.filter(child => !inList.has(child));
+function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<string, Size>, blooms: ReadonlyMap<string, string[]>): { at: Map<string, { x: number; y: number }>; clear: boolean; area: number } {
+  const inBloom = new Set([...blooms.values()].flat());
+  const fanned = (id: string): string[] => tree.children.get(id)!.filter(child => !inBloom.has(child));
   const weights = new Map<string, number>();
   const weigh = (id: string): number => {
     // A bloom is about as wide as three leaves, however many it has.
-    const weight = Math.max(listed.has(id) ? 3 : 1, fanned(id).reduce((sum, child) => sum + weigh(child), listed.has(id) ? 3 : 0));
+    const weight = blooms.has(id) ? 3 : Math.max(1, fanned(id).reduce((sum, child) => sum + weigh(child), 0));
     weights.set(id, weight);
     return weight;
   };
   weigh(tree.root);
-  // Each node where it is drawn, and what it takes up: itself, or itself with its list.
+  // Each node where it is drawn, and what it takes up: itself, or itself with its bloom.
   interface Laid { boxes: Map<string, Box>; taken: Map<string, Box[]> }
   // A node with a bloom that is in the way goes further out on its own, so the other branches stay short.
   const longer = new Map<string, number>();
@@ -133,10 +139,10 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
       const size = sizes.get(id)!;
       const box = { ...size, x: radius * STRETCH * Math.cos(angle) - size.width / 2, y: radius * Math.sin(angle) - size.height / 2 };
       boxes.set(id, box);
-      const leaves = listed.get(id);
+      const leaves = blooms.get(id);
       if (!leaves) { taken.set(id, [box]); return; }
-      const list = bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle);
-      leaves.forEach((leaf, i) => boxes.set(leaf, { ...sizes.get(leaf)!, x: box.x + list[i]!.x, y: box.y + list[i]!.y }));
+      const petals = bloom(size, leaves.map(leaf => sizes.get(leaf)!), angle);
+      leaves.forEach((leaf, i) => boxes.set(leaf, { ...sizes.get(leaf)!, x: box.x + petals[i]!.x, y: box.y + petals[i]!.y }));
       taken.set(id, [box, ...leaves.map(leaf => boxes.get(leaf)!)]);
     };
     const spread = (id: string, depth: number, from: number, width: number): void => {
@@ -164,7 +170,7 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
     }
     for (const [parent, children] of tree.children) {
       for (const child of children) {
-        const owner = inList.has(child) ? parent : child;
+        const owner = inBloom.has(child) ? parent : child;
         const hit = all.find(([id, group]) => id !== owner && group.some(box => box !== boxes.get(parent) && crosses(boxes.get(parent)!, boxes.get(child)!, box)));
         if (hit) return [owner, hit[0]];
       }
@@ -176,7 +182,7 @@ function rings(tree: Pick<MindTree, 'root' | 'children'>, sizes: ReadonlyMap<str
   for (let i = 0; i < TRIES; i++) {
     const found = conflict(laid);
     if (!found) break;
-    const crowded = found.find(id => listed.has(id));
+    const crowded = found.find(id => blooms.has(id));
     if (crowded) longer.set(crowded, (longer.get(crowded) ?? 0) + 80);
     else step *= 1.12;
     laid = lay(step);
@@ -214,7 +220,7 @@ export function placeOutward(size: Size, centre: Box, parent: Box, obstacles: re
       const box = { ...size, x: px + distance * STRETCH * Math.cos(out + turn) - size.width / 2, y: py + distance * Math.sin(out + turn) - size.height / 2 };
       // A frame clips what lies above or left of it, and only grows the other way.
       if (frame && (box.x < frame.x + CLEARANCE || box.y < frame.y + CLEARANCE)) continue;
-      if (!obstacles.some(o => overlap(box, o)) && (distance > 900 || !shapes.some(s => s !== parent && crosses(parent, box, s)))) return { x: Math.round(box.x), y: Math.round(box.y) };
+      if (!obstacles.some(o => overlap(box, o)) && (distance > 900 || !shapes.some(s => (s.x !== parent.x || s.y !== parent.y) && crosses(parent, box, s)))) return { x: Math.round(box.x), y: Math.round(box.y) };
     }
   }
 }
