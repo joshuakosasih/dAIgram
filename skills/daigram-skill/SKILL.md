@@ -247,6 +247,10 @@ echo 'graph TD
 ```
 A `sequenceDiagram` is drawn with the sequence layout (messages stay attached to the lifelines). Conversion runs in the canvas server, so no browser tab is needed; any open tab just receives the new elements. Diagram types without native conversion (e.g. pie) come back as a single SVG image. Afterwards `screenshot` to verify layout. If the auto-layout is poor (nodes crowded, edges crossing), find problem elements with `describe` and reposition them with `update`.
 
+## Workflow: From a picture
+
+Given a picture of a diagram (screenshot, whiteboard photo), read it yourself and draw it with the usual commands; nothing needs uploading. Copy labels, boxes, connectors and arrow directions, bind every arrow, say what you could not read, then `screenshot` and compare with the picture.
+
 ## Workflow: File I/O
 
 - Export scene: `export --out diagram.excalidraw` (no `--out` → JSON to stdout)

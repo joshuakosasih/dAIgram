@@ -95,6 +95,32 @@ await check('a provider error is reported without the key', async () => {
   assert.ok(!out.stderr.includes(KEY) && !out.stdout.includes(KEY), 'the key is scrubbed from the error');
 });
 
+const { anthropic } = await import('../dist/ai/providers/anthropic.js');
+const { openaiCompatible } = await import('../dist/ai/providers/openai-compatible.js');
+const { runConversation: run } = await import('../dist/ai/runner.js');
+
+await check('each provider sends a picture in its own format, on every step, and a refusal of it is explained', async () => {
+  const picture = { mediaType: 'image/jpeg', data: '/9j/AAAA' };
+  const options = provider => ({ provider, model: 'm', system: 's', tools: [], callTool: async () => ({ text: 'ok', isError: false }), resolver: { resolve: async () => KEY }, maxSteps: 3, maxOutputTokens: 100, picture });
+  const all = async gen => { const out = []; for await (const e of gen) out.push(e); return out; };
+  for (const [kind, make, expected] of [
+    ['openai', url => openaiCompatible(url), [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/AAAA' } }, { type: 'text', text: 'go' }]],
+    ['anthropic', url => anthropic(url), [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/AAAA' } }, { type: 'text', text: 'go' }]]
+  ]) {
+    const mock = await mockModel(kind, n => (n === 1 ? { tool: { name: 't', input: {} } } : { text: 'done' }));
+    await all(run('go', options(make(mock.url))));
+    mock.close();
+    assert.equal(mock.seen.length, 2);
+    for (const { body } of mock.seen) assert.deepEqual(body.messages.find(m => m.role === 'user').content, expected, kind);
+  }
+  const blind = await mockModel('openai', () => ({ status: 400, body: JSON.stringify({ error: { message: 'unknown variant `image_url`, expected `text`' } }) }));
+  const refused = await all(run('go', options(openaiCompatible(blind.url))));
+  assert.match(refused.at(-1).message, /may not be able to see images.*400.*image_url/s);
+  const plain = await all(run('go', { ...options(openaiCompatible(blind.url)), picture: undefined }));
+  assert.doesNotMatch(plain.at(-1).message, /see images/);
+  blind.close();
+});
+
 await check('without configuration the command says what to set', async () => {
   const out = await cli(['ai', 'ask', 'hi'], {});
   assert.equal(out.code, 1);
