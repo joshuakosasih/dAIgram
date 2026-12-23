@@ -59,6 +59,7 @@ export async function render(argv: string[]): Promise<void> {
   }
 
   const resolved = path.resolve(outPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
   if (format === 'svg') {
     fs.writeFileSync(resolved, result.data, 'utf-8');
   } else {

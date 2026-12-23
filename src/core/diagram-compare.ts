@@ -1,4 +1,7 @@
 import type { ServerElement } from '../types.js';
+import { PALETTE } from './diagram-layout.js';
+import type { Evidence } from './evidence.js';
+import { isShapeKind } from './shapes.js';
 import { extractDiagram, type ExtractedDiagram, type ExtractedEdge, type ExtractedNode } from './diagram-extract.js';
 import { norm } from './links.js';
 
@@ -18,11 +21,11 @@ export interface MarkedScenes { before: ServerElement[]; after: ServerElement[] 
 /** `kept`: a row that stayed, in a table that changed: not coloured and not faded. */
 type Mark = 'added' | 'removed' | 'changed' | 'kept';
 const COLOURS: Record<Exclude<Mark, 'kept'>, { strokeColor: string; backgroundColor: string }> = {
-  added: { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb' },
-  removed: { strokeColor: '#e03131', backgroundColor: '#ffc9c9' },
-  changed: { strokeColor: '#e8590c', backgroundColor: '#ffd8a8' }
+  added: { strokeColor: '#2f9e44', backgroundColor: '#8ce99a' },
+  removed: { strokeColor: '#e03131', backgroundColor: '#ffa8a8' },
+  changed: { strokeColor: '#e8590c', backgroundColor: '#ffc078' }
 };
-const FADED = 35;
+const FADED = 55;
 
 /** Every element a node is drawn with. */
 const drawnWith = (node: ExtractedNode): string[] =>
@@ -41,7 +44,7 @@ function marked(elements: readonly ServerElement[], marks: ReadonlyMap<string, M
     const { strokeColor, backgroundColor } = COLOURS[mark];
     // A see-through piece (the box of a cylinder, a label) stays see-through.
     const painted = e.type !== 'text' && e.backgroundColor && e.backgroundColor !== 'transparent';
-    return { ...e, opacity: 100, ...(e.strokeColor === 'transparent' ? {} : { strokeColor }), ...(painted ? { backgroundColor } : {}) };
+    return { ...e, opacity: 100, ...(e.strokeColor === 'transparent' ? {} : { strokeColor, ...(e.type === 'text' ? {} : { strokeWidth: 4 }) }), ...(painted ? { backgroundColor } : {}) };
   });
 }
 
@@ -74,6 +77,7 @@ function pair<T extends { id: string }>(before: readonly T[], after: readonly T[
 function said(edge: ExtractedEdge): Record<string, string> {
   return {
     label: edge.label ?? '',
+    evidence: cites(edge.evidence),
     style: edge.style ?? 'solid',
     heads: [edge.both ? 'both ends' : '', edge.heads?.from ?? '', edge.heads?.to ?? ''].filter(Boolean).join(' '),
     cardinality: edge.cardinality ? `${edge.cardinality.from ?? ''} to ${edge.cardinality.to ?? ''}` : '',
@@ -92,6 +96,17 @@ function framed(elements: readonly ServerElement[], group: ExtractedDiagram['gro
   });
   return [group.element, ...title.map(e => e.id)];
 }
+
+/** A node's colour, by name. */
+function colourOf(node: ExtractedNode, elements: readonly ServerElement[]): string {
+  // A cylinder or a cloud is painted on its pieces and a card on its title bar; what another node holds is not its colour.
+  const painted = elements.find(e => e.id === (node.parts?.header ?? (isShapeKind(node.kind) ? node.contents?.[0] : undefined) ?? node.element));
+  const stroke = String(painted?.strokeColor ?? '');
+  return Object.entries(PALETTE).find(([, colour]) => colour.stroke === stroke)?.[0] ?? stroke;
+}
+
+/** What evidence says, without the commit, which moves on while the lines it points at stay. */
+const cites = (e: Evidence | undefined): string => (e ? [e.grade, e.file, e.lines?.join('-'), e.symbol, e.quote].filter(Boolean).join(' ') : '');
 
 /** What changed from one scene's diagram to another's. */
 export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[]): { comparison: Comparison; scenes: MarkedScenes } {
@@ -130,6 +145,9 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   for (const [old, node] of nodes) {
     const differs: Comparison['changed'] = [];
     if (!reads(old.label, node.label)) differs.push({ name: old.label || old.id, what: 'label', before: old.label, after: node.label });
+    const [hue, newHue] = [colourOf(old, beforeElements), colourOf(node, afterElements)];
+    if (hue !== newHue) differs.push({ name: node.label || node.id, what: 'colour', before: hue, after: newHue });
+    if (cites(old.evidence) !== cites(node.evidence)) differs.push({ name: node.label || node.id, what: 'evidence', before: cites(old.evidence), after: cites(node.evidence) });
     if (old.kind !== node.kind) differs.push({ name: node.label || node.id, what: 'kind', before: old.kind, after: node.kind });
     if (old.number !== node.number) differs.push({ name: node.label || node.id, what: 'number', before: String(old.number ?? ''), after: String(node.number ?? '') });
     const [was, is] = [old.body ?? [], node.body ?? []];

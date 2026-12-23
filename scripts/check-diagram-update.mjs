@@ -565,6 +565,17 @@ try {
     assert.equal(all.find(e => e.id === 'row-text').x, now.x + 5);
   });
 
+  await check('an unknown key and a second column of one name are refused, and nothing changes', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });
+    const before = JSON.stringify(await scene());
+    for (const bad of [{ change: { nodes: [{ node: 't', colour: 'red' }] } }, { change: { nodes: [{ node: 't', rows: [{ name: 'a', type: 'int' }] }] } }, { nodes: [] }, { change: { nodes: [{ node: 't', evidence: { grade: 'parsed', file: 'a.sql', line: [1, 2] } }] } }]) {
+      await assert.rejects(tool('update_diagram', bad), /[Uu]nrecognized/, JSON.stringify(bad));
+    }
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'a' }, { name: 'a' }] }] } }), /two columns named "a"/);
+    assert.equal(JSON.stringify(await scene()), before);
+  });
+
   await check('a copied table, an empty one on a frame, and the same table twice', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });

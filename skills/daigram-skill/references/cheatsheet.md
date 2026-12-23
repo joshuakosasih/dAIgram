@@ -37,6 +37,8 @@ JSON results on stdout — except `describe` (plain text) and raw-content output
 
 | Command | Description |
 |---------|-------------|
+| `compare <snapshot\|file> [--to <snapshot\|file>]` | What a diagram gained, lost and changed (nodes, arrows, colour, rows, evidence); `--to` defaults to the canvas, `--frame <name\|id>` narrows to one frame, `--out <name>` writes a marked before and after picture |
+| `evidence check [--root <dir>]` | Check the evidence on nodes and arrows against the files it names |
 | `selection` | Current `selectedElementIds` and `count`; last selection change among connected tabs wins |
 | `describe` | AI-readable scene summary (ids, positions, labels, connections) — plain text |
 | `screenshot` | Headless PNG/SVG render of the canvas (no browser tab); `--out f.png\|f.svg`, `--format png\|svg`, `--scale 1-4`, `--dark`, `--padding N`, `--no-background`, `--ids a,b`, `--frame <id>`, `--no-embed-fonts`, `--embed-scene` (PNG only, opt-in), `--renderer browser` (use an open tab instead); PNG without `--out` → temp file path in JSON, SVG without `--out` → raw SVG |
@@ -200,6 +202,12 @@ Notes:
 | `POST` | `/api/snapshots` | Save snapshot `{name}` |
 | `GET` | `/api/snapshots` | List snapshots |
 | `GET` | `/api/snapshots/:name` | Get snapshot by name |
+
+### Compare
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/compare` | `{before, after?, pictures?, frame?}`: each side a snapshot name or an array of elements, `after` defaulting to the canvas; `pictures: true` adds the two marked scenes |
 
 ### System
 
