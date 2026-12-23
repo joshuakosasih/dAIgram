@@ -48,3 +48,31 @@ test('every frame can be downloaded as one zip', async ({ page, request }) => {
   expect(Object.keys(files)).toEqual(['01-first.excalidraw.png', '02-second-one.excalidraw.png']);
   expect([...files['01-first.excalidraw.png'].slice(1, 4)]).toEqual([80, 78, 71]);
 });
+
+test('the preview and the download have an edit auto-sync has not sent yet, and follow later changes', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 0, y: 100, width: 100, height: 100 }] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(700, 600);
+  await page.keyboard.press('r');
+  await page.mouse.move(850, 450);
+  await page.mouse.down();
+  await page.mouse.move(1050, 650, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Export/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  // The shape just drawn is still selected.
+  const selection = dialog.getByRole('img', { name: 'Preview of the selection' });
+  await expect(selection).toBeVisible();
+  await dialog.getByRole('radio', { name: 'The whole canvas' }).check();
+  const whole = dialog.getByRole('img', { name: 'Preview of the whole canvas' });
+  const width = () => whole.evaluate(image => image.naturalWidth).catch(() => 0);
+  await expect.poll(width).toBeGreaterThan(300);
+  const before = await width();
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'far', type: 'rectangle', x: 3000, y: 100, width: 100, height: 100 }] } });
+  await expect.poll(width).toBeGreaterThan(before + 1000);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});

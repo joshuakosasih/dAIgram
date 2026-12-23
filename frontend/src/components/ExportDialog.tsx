@@ -13,6 +13,10 @@ interface Props {
   activeFrame: string | null
   dark: boolean
   panels: NavLink[]
+  // Changes whenever the server's scene does.
+  revision: number
+  // The server draws the pictures, so it has to hold what the page shows.
+  save: () => Promise<void>
   onClose: () => void
 }
 
@@ -31,6 +35,16 @@ async function render(base: string, body: Record<string, unknown>, signal?: Abor
   if (!response.ok || !data?.success || !data.data) throw new Error(data?.error ?? 'Could not render the picture')
   const bytes = Uint8Array.from(atob(data.data), (c) => c.charCodeAt(0))
   return new Blob([bytes], { type: data.format === 'svg' ? 'image/svg+xml' : 'image/png' })
+}
+
+// null until the first value has held still.
+function useSettled(value: number | null): number | null {
+  const [settled, setSettled] = useState<number | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), 300)
+    return () => clearTimeout(timer)
+  }, [value])
+  return settled
 }
 
 // Give it a key made from the shots: it draws them once.
@@ -72,7 +86,7 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
 }
 
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame, dark, panels, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
   const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
   const [frameId, setFrameId] = useState<string>(activeFrame ?? frames[0]?.id ?? '')
@@ -82,6 +96,11 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
   const [eachFrame, setEachFrame] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
+  const [saved, setSaved] = useState(false)
+  // Our own save is echoed back as a change: waiting for it to settle draws once, not twice.
+  const drawn = useSettled(saved ? revision : null)
+
+  useEffect(() => { void save().finally(() => setSaved(true)) }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose() }
@@ -120,6 +139,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
     setBusy(true)
     setMessage(null)
     try {
+      await save()
       const blob = zipped ? await zipFrames() : await render(base, request())
       if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
@@ -153,7 +173,9 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
 
         {tab === 'export' && (
           <div className="dialog-body">
-            <Preview key={JSON.stringify(shots)} base={base} shots={shots} />
+            {drawn === null
+              ? <div className="dialog-preview"><span>Drawing the preview…</span></div>
+              : <Preview key={`${drawn} ${JSON.stringify(shots)}`} base={base} shots={shots} />}
             <fieldset>
               <legend>What</legend>
               <label><input type="radio" name="scope" checked={scope === 'canvas'} onChange={() => setScope('canvas')} /> The whole canvas</label>

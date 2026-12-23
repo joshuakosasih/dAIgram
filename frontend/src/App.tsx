@@ -145,6 +145,8 @@ const SCENE_MUTATIONS = new Set([
 ]);
 // A full scene load makes these obsolete.
 const SCENE_UPDATES = new Set([...SCENE_MUTATIONS, 'canvas_cleared']);
+// The server's scene changed, so a picture drawn from it is out of date.
+const SERVER_SCENE_CHANGES = new Set([...SCENE_UPDATES, 'initial_elements', 'elements_synced', 'files_added']);
 // They read the scene, so they must not overtake queued updates. The server stops waiting after 10 s.
 const SCENE_REQUESTS = new Set(['set_viewport', 'export_image_request']);
 const SCENE_REQUEST_MAX_HOLD_MS = 10_000;
@@ -240,6 +242,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // every re-render, including the one each sync causes, so autosync only
   // runs when the scene differs from this.
   const serverSceneHashRef = useRef<number | null>(null)
+  const [sceneRevision, setSceneRevision] = useState(0)
   const deferredSceneMessagesRef = useRef<{ data: WebSocketMessage; at: number }[]>([])
   const flushingDeferredRef = useRef<boolean>(false)
   // Image files the server already holds, so each sync uploads only new ones
@@ -517,6 +520,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const routeWebSocketMessage = async (data: WebSocketMessage): Promise<void> => {
     // A queue being replayed still counts as queued: its last message has left the array but is not applied yet.
     const queued = deferredSceneMessagesRef.current.length > 0 || flushingDeferredRef.current
+    if (SERVER_SCENE_CHANGES.has(data.type)) setSceneRevision((n) => n + 1)
     if ((SCENE_UPDATES.has(data.type) && (queued || canvasBusy())) || (SCENE_REQUESTS.has(data.type) && queued)) {
       deferredSceneMessagesRef.current.push({ data, at: Date.now() })
       return
@@ -1407,11 +1411,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
   scheduleAutoSyncRef.current = scheduleAutoSync
 
-  // An edit not yet saved would be dropped with this instance. A later click, or leaving by Back, cancels this one.
-  const switchToken = useRef(0)
-  useEffect(() => () => { switchToken.current += 1 }, [])
-  const switchCanvas = async (id: string, frameId?: string): Promise<void> => {
-    const token = ++switchToken.current
+  // Saves what auto-sync has not sent yet.
+  const saveNow = async (): Promise<void> => {
     if (autoSyncTimerRef.current) {
       clearTimeout(autoSyncTimerRef.current)
       autoSyncTimerRef.current = null
@@ -1419,6 +1420,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     for (let waited = 0; syncInFlightRef.current && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
     const api = excalidrawAPIRef.current
     if (api && hashElementsVersion(api.getSceneElements()) !== serverSceneHashRef.current) await syncToBackend({ silent: true })
+  }
+
+  // An edit not yet saved would be dropped with this instance. A later click, or leaving by Back, cancels this one.
+  const switchToken = useRef(0)
+  useEffect(() => () => { switchToken.current += 1 }, [])
+  const switchCanvas = async (id: string, frameId?: string): Promise<void> => {
+    const token = ++switchToken.current
+    await saveNow()
     if (token === switchToken.current) onSwitch(id, frameId)
   }
 
@@ -1481,6 +1490,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           activeFrame={activeFrame}
           dark={theme === 'dark'}
           panels={exportPanels}
+          revision={sceneRevision}
+          save={saveNow}
           onClose={() => setExportOpen(false)}
         />
       )}
