@@ -574,3 +574,35 @@ test('a left message waits for a model to be connected, and one for another canv
   await expect.poll(() => ai.runs.length).toBe(1);
   expect(ai.runHeaders[0]['x-ai-key']).toBe('sk-browser-key');
 });
+
+const leave = async (page, request, status) => {
+  const ai = await mockAi(page, { status });
+  await open(page, request);
+  await page.evaluate(() => sessionStorage.setItem('daigram-chat-message', JSON.stringify({ canvas: 'main', message: 'draw the features' })));
+  await page.reload();
+  await expect(message(page)).toHaveValue('draw the features');
+  return ai;
+};
+
+test('a left message waits for the run under way, and is sent once', async ({ page, request }) => {
+  const status = { ...ENABLED, busy: true };
+  const ai = await leave(page, request, status);
+  await message(page).press('Home');
+  expect(ai.runs.length).toBe(0);
+  status.busy = false;
+  await expect.poll(() => ai.runs.length, { timeout: 10000 }).toBe(1);
+  await expect(message(page)).toHaveValue('');
+});
+
+test('editing a left message makes it an ordinary draft that is never sent by itself', async ({ page, request }) => {
+  const status = { ...ENABLED, busy: true };
+  const ai = await leave(page, request, status);
+  await message(page).fill('draw only the login');
+  status.busy = false;
+  await expect(send(page)).toBeEnabled({ timeout: 10000 });
+  await expect(message(page)).toHaveValue('draw only the login');
+  await page.reload();
+  await chat(page).click();
+  await expect(send(page)).toBeDisabled();
+  expect(ai.runs.length).toBe(0);
+});

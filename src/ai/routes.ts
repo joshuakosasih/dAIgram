@@ -111,7 +111,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
       const config = loadAiConfig(process.env, chosen.own);
       res.json({ enabled: true, provider: config.provider.id, model: config.model, source: chosen.own ? 'request' : 'server', busy: active.has(req.canvas.id) });
     } catch (error) {
-      res.json({ enabled: false, reason: (error as Error).message, busy: false });
+      res.json({ enabled: false, reason: (error as Error).message, busy: active.has(req.canvas.id) });
     }
   });
 
