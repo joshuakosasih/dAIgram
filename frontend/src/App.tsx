@@ -1411,8 +1411,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
   scheduleAutoSyncRef.current = scheduleAutoSync
 
-  // Saves what auto-sync has not sent yet.
+  // Saves what auto-sync has not sent yet. A sync replaces the whole scene, so a page nobody has touched must not send one.
   const saveNow = async (): Promise<void> => {
+    if (!userInteractedRef.current) return
     if (autoSyncTimerRef.current) {
       clearTimeout(autoSyncTimerRef.current)
       autoSyncTimerRef.current = null
@@ -1420,6 +1421,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     for (let waited = 0; syncInFlightRef.current && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
     const api = excalidrawAPIRef.current
     if (api && hashElementsVersion(api.getSceneElements()) !== serverSceneHashRef.current) await syncToBackend({ silent: true })
+  }
+
+  // While a line is being drawn, agent changes are held back and the page's scene lacks them.
+  const saveForExport = async (): Promise<void> => {
+    if (canvasBusy() || deferredSceneMessagesRef.current.length > 0 || flushingDeferredRef.current) return
+    await saveNow()
   }
 
   // An edit not yet saved would be dropped with this instance. A later click, or leaving by Back, cancels this one.
@@ -1486,12 +1493,13 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           canvasId={canvasId}
           base={canvasBase}
           frames={frames.map((f) => ({ id: f.id, name: f.name }))}
-          selectedIds={Object.keys(viewState?.selectedElementIds ?? {}).filter((id) => viewState?.selectedElementIds[id])}
+          // A line still being drawn is not on the server, which draws the pictures.
+          selectedIds={Object.keys(viewState?.selectedElementIds ?? {}).filter((id) => viewState?.selectedElementIds[id] && id !== excalidrawAPI?.getAppState().multiElement?.id)}
           activeFrame={activeFrame}
           dark={theme === 'dark'}
           panels={exportPanels}
           revision={sceneRevision}
-          save={saveNow}
+          save={saveForExport}
           onClose={() => setExportOpen(false)}
         />
       )}

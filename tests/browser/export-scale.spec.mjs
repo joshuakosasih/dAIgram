@@ -76,3 +76,52 @@ test('the preview and the download have an edit auto-sync has not sent yet, and 
   await expect.poll(width).toBeGreaterThan(before + 1000);
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
+
+const openExport = async page => {
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Export/ }).click();
+  return page.getByRole('dialog', { name: 'Export and share' });
+};
+
+test('opening the dialog on an untouched page writes nothing, though the page tidied the scene', async ({ page, request }) => {
+  // A subtext stored away from its shape: the page moves it on load, so its scene differs from the server's.
+  const element = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, updated: 1, link: null, locked: false, boundElements: [] };
+  await request.post('/api/elements/sync', { data: { elements: [
+    { ...element, id: 's', type: 'rectangle', x: 0, y: 100, width: 200, height: 100 },
+    { ...element, id: 'st', type: 'text', x: 900, y: 600, width: 60, height: 20, text: 'sub', originalText: 'sub', fontSize: 16, fontFamily: 5, textAlign: 'center', verticalAlign: 'top', containerId: null, autoResize: true, lineHeight: 1.25, customData: { subtextOf: 's' } }
+  ] } });
+  let syncs = 0;
+  page.on('request', r => { if (r.url().endsWith('/api/elements/sync')) syncs++; });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  const dialog = await openExport(page);
+  await expect(dialog.getByRole('img').first()).toBeVisible();
+  await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
+  expect(syncs).toBe(0);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
+
+test('opening the dialog in the middle of a line keeps what an agent just added', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 0, y: 100, width: 100, height: 100 }] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('l');
+  await page.mouse.click(600, 500);
+  await page.mouse.move(800, 550);
+  await page.mouse.click(800, 550);
+  await page.mouse.move(850, 600);
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'agent', type: 'rectangle', x: 300, y: 100, width: 100, height: 100 }] } });
+  const ids = async () => (await (await request.get('/api/elements')).json()).elements.map(e => e.id);
+  const dialog = await openExport(page);
+  await expect(dialog.getByRole('img').first()).toBeVisible();
+  await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
+  expect(await ids()).toContain('agent');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(3000);
+  expect(await ids()).toContain('agent');
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
