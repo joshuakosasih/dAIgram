@@ -24,7 +24,7 @@ async function copies(request, count) {
   const fresh = all.filter(e => !['fa', 'go', 'fb', 'home'].includes(e.id));
   const named = name => fresh.find(e => e.name === name);
   const on = f => fresh.find(e => e.frameId === f.id);
-  return { all, fresh, named, on };
+  return { all, named, on };
 }
 
 for (const [how, keys] of [['copy and paste', ['Control+c', 'Control+v']], ['duplicate', ['Control+d']]]) {

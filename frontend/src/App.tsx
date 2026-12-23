@@ -1506,6 +1506,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
+          syncFailed={syncStatus === 'error'}
           menuItems={[...fileItems, ...settingsItems]}
           navLinks={navLinks}
           onPanel={toggleCanvasPanel}

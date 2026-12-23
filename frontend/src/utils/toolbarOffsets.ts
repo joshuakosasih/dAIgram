@@ -1,4 +1,5 @@
-/** The part of the canvas the editor's toolbar floats over, or nothing while it is not shown (a locked or loading canvas). */
+/** The part of the canvas the editor's toolbar floats over, or nothing while it is not shown (a locked or loading canvas).
+ *  The half-height check skips the phone's footer, which also has class App-toolbar. */
 export function toolbarBox(): { top: number; bottom: number; left: number; right: number } | null {
   const canvas = document.querySelector('.excalidraw canvas.interactive')?.getBoundingClientRect()
   const bar = document.querySelector('.excalidraw .App-toolbar')?.getBoundingClientRect()

@@ -63,3 +63,17 @@ test('a failed auto-save is not replaced by the Saved of a save before it', asyn
   await page.waitForTimeout(1500);
   await expect(page.getByText('Not saved')).toBeVisible();
 });
+
+test('on a narrow screen a failed auto-save marks More', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  expect((await request.post('/api/elements/sync', { data: { elements: [box('b', 100, 300, 100)] } })).ok()).toBeTruthy();
+  await page.goto('/');
+  await settled(page, BLUE);
+  await page.route('**/api/elements/sync', route => route.fulfill({ status: 500, json: { success: false, error: 'disk full' } }));
+  const shown = await settled(page, BLUE);
+  await page.mouse.click((shown.left + shown.right) / 2, shown.bottom - 1);
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: 'More (not saved)' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Save now (not saved)' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/unsaved-phone.png' });
+});
