@@ -21,7 +21,9 @@ import { cleanElementForExcalidraw, prepareServerScene, assertScenePreserved } f
 import { preloadCanvasFonts } from './utils/fonts'
 import { installArrowAutoFinalize } from './utils/arrowFinalize'
 import { isCanvasBusy } from './utils/canvasBusy'
-import { CommentLayer } from './components/CommentLayer'
+import { CommentLayer, CommentPanel } from './components/CommentLayer'
+import { withCopiesRelinked } from './utils/duplicates'
+import { toolbarBox, toolbarOffsets } from './utils/toolbarOffsets'
 import { AiDrawer } from './components/AiDrawer'
 import { handedMessage } from './utils/chatHandoff'
 import { TableControls } from './components/TableControls'
@@ -351,16 +353,23 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
     } else if (!openedOnContentRef.current) {
-      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames keep their own view.
-      const content = api.getSceneElements()
-      const { scrollX, scrollY, zoom, width, height } = api.getAppState()
-      const offScreen = content.some((e) => {
-        const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
-        return left < 0 || top < 0 || left + e.width * zoom.value > width || top + e.height * zoom.value > height
-      })
-      if (offScreen && !content.some((e) => e.type === 'frame')) {
-        api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
-      }
+      // After the render this load causes: until then the editor is in view mode and has no toolbar.
+      setTimeout(() => {
+        // Content past the screen or behind the toolbar on first open reads as cut off; a view that already shows it all stays put. Frames keep their own view.
+        const content = api.getSceneElements()
+        const { scrollX, scrollY, zoom, width, height } = api.getAppState()
+        const bar = toolbarBox()
+        const boxes = content.map((e) => {
+          const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
+          return { left, top, right: left + e.width * zoom.value, bottom: top + e.height * zoom.value }
+        })
+        const offScreen = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
+        const covered = !!bar && boxes.some((b) => b.left < bar.right && b.right > bar.left && b.top < bar.bottom && b.bottom > bar.top)
+        if ((offScreen || covered) && !content.some((e) => e.type === 'frame')) {
+          // Only covered, not cut off: moved out from under the bar without being blown up.
+          api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
+        }
+      }, 0)
     }
     if (prepared.length) openedOnContentRef.current = true
   }
@@ -642,6 +651,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     return state ? { x: (point.x + state.scrollX) * state.zoom.value, y: (point.y + state.scrollY) * state.zoom.value } : point
   }
 
+  // Set by a paste for the insert that follows it, which is the next onDuplicate.
+  const pastedRef = useRef<readonly ExcalidrawElement[] | null>(null)
   const sceneElements = excalidrawAPI?.getSceneElements() ?? []
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
@@ -690,7 +701,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
 
   const goToFrame = (target: ExcalidrawElement): void => {
-    excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true })
+    excalidrawAPIRef.current?.scrollToContent(target, { fitToViewport: true, viewportZoomFactor: 0.92, animate: true, canvasOffsets: toolbarOffsets() })
   }
 
   // The views a link left are kept, so Back (or Alt+Left) returns to them one by one.
@@ -712,7 +723,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     const { scrollX, scrollY, zoom } = api.getAppState()
     const left = glideEndRef.current ?? { scrollX, scrollY, zoom: zoom.value }
     setTrail((views) => [...views, left])
-    const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false }))
+    const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets() } : { fitToViewport: false, animate: false }))
     glideView(api, end)
     return true
   }
@@ -1181,7 +1192,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   excalidrawAPI.scrollToContent(allElements, {
                     fitToViewport: true,
                     viewportZoomFactor: data.viewportZoomFactor,
-                    animate: true
+                    animate: true,
+                    canvasOffsets: toolbarOffsets()
                   })
                 }
               } else if (data.scrollToElementIds !== undefined) {
@@ -1201,7 +1213,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                 excalidrawAPI.scrollToContent(targetElements, {
                   fitToViewport: true,
                   viewportZoomFactor: data.viewportZoomFactor,
-                  animate: true
+                  animate: true,
+                  canvasOffsets: toolbarOffsets()
                 })
               } else if (data.scrollToElementId) {
                 const allElements = excalidrawAPI.getSceneElements()
@@ -1358,7 +1371,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         setLastSyncTime(new Date())
         console.log(`Sync successful: ${result.count} elements synced`)
 
-        if (!silent) {
+        if (silent) {
+          setSyncStatus((status) => (status === 'error' ? 'idle' : status))
+        } else {
           setSyncStatus('success')
           // Reset status after 2 seconds
           setTimeout(() => setSyncStatus('idle'), 2000)
@@ -1366,15 +1381,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       } else {
         const error: ApiResponse = await response.json()
         console.error('Sync failed:', error.error)
-        if (!silent) {
-          setSyncStatus('error')
-        }
+        // Also after an auto-save: it is the only sign that an edit is not on the server.
+        setSyncStatus('error')
       }
     } catch (error) {
       console.error('Sync error:', error)
-      if (!silent) {
-        setSyncStatus('error')
-      }
+      setSyncStatus('error')
     } finally {
       syncInFlightRef.current = false
     }
@@ -1535,20 +1547,20 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                 disabled={syncStatus === 'syncing' || !excalidrawAPI || !isConnected || sceneLoadStatus !== 'ready'}
               >
                 {syncStatus === 'syncing' && <span className="spinner"></span>}
-                {syncStatus === 'syncing' ? 'Syncing...' : 'Sync to Backend'}
+                {syncStatus === 'syncing' ? 'Saving...' : 'Save now'}
               </button>
 
               {/* Sync Status */}
               <div className="sync-status">
                 {syncStatus === 'success' && (
-                  <span className="sync-success">✅ Synced</span>
+                  <span className="sync-success">✅ Saved</span>
                 )}
                 {syncStatus === 'error' && (
-                  <span className="sync-error">❌ Sync Failed</span>
+                  <span className="sync-error">❌ Not saved</span>
                 )}
                 {lastSyncTime && syncStatus === 'idle' && (
                   <span className="sync-time">
-                    Last sync: {formatSyncTime(lastSyncTime)}
+                    Saved {formatSyncTime(lastSyncTime)}
                   </span>
                 )}
               </div>
@@ -1715,6 +1727,15 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             viewModeEnabled={sceneLoadStatus !== 'ready' || locked}
             excalidrawAPI={(api: ExcalidrawAPIRefValue) => setExcalidrawAPI(api)}
             onLinkOpen={(element, event) => { if (followLink(element.link)) event.preventDefault() }}
+            onPaste={(data) => {
+              pastedRef.current = data.elements ?? null
+              return true
+            }}
+            onDuplicate={(next, prev) => {
+              const pasted = pastedRef.current
+              pastedRef.current = null
+              return withCopiesRelinked(next, prev, pasted, excalidrawAPIRef.current?.getAppState().selectedElementIds ?? {})
+            }}
             onChange={(changedElements, appState) => {
               if (appState?.theme && appState.theme !== theme) {
                 setTheme(appState.theme)
@@ -1852,7 +1873,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           toScreen={sceneToLayer}
           openId={openCommentId}
           draft={commentDraft}
-          panelOpen={commentsPanelOpen}
           showResolved={showResolvedComments}
           onOpen={focusComment}
           onCreate={(text) => void createComment(text)}
@@ -1861,13 +1881,21 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onResolve={(id) => setCommentStatus(id, 'resolve')}
           onReopen={(id) => setCommentStatus(id, 'reopen')}
           onDelete={deleteComment}
-          onShowResolved={setShowResolvedComments}
-          onCopyPrompt={() => void copyAgentPrompt()}
           onAskAi={askAi}
         />
         {commentNotice && <div className="comment-notice" role="status">{commentNotice}</div>}
         </div>
-        {/* Beside the canvas, not over it: over it, the chat covered Excalidraw's Library. */}
+        {/* Beside the canvas, not over it: over it, a panel covers Excalidraw's Library and what is drawn there. */}
+        {commentsPanelOpen && (
+          <CommentPanel
+            comments={comments}
+            showResolved={showResolvedComments}
+            onShowResolved={setShowResolvedComments}
+            onOpen={focusComment}
+            onCopyPrompt={() => void copyAgentPrompt()}
+            onAskAi={askAi}
+          />
+        )}
         <AiDrawer
           canvasId={canvasId}
           open={aiOpen}

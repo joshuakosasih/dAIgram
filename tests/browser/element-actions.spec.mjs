@@ -4,7 +4,7 @@ const rect = { id: 'a', type: 'rectangle', x: 100, y: 200, width: 160, height: 8
 const label = { id: 'a-label', type: 'text', x: 120, y: 230, width: 20, height: 20, text: 'A', fontSize: 20, containerId: 'a' };
 const frame = { id: 'fr', type: 'frame', name: 'Far away', x: 3000, y: 0, width: 800, height: 500 };
 
-const sync = async page => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); };
+const sync = async page => { await page.getByRole('button', { name: 'Save now', exact: true }).click(); await page.waitForTimeout(700); };
 const linkOf = async (request, id) => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === id)?.link ?? null;
 
 test.beforeEach(async ({ context, page, request }) => {
@@ -12,7 +12,7 @@ test.beforeEach(async ({ context, page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [rect, label, frame] } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
 });
 
@@ -60,7 +60,7 @@ test('the card shows where a node came from, copies the reference, and the link 
   const evidence = { grade: 'cited', file: 'src/pay.ts', lines: [5, 7], symbol: 'pay', commit: 'a1b2c3d4e5', quote: 'export function pay(order) { return charge(order.total); }' };
   await request.post('/api/elements/batch', { data: { elements: [{ ...rect, link: '?element=fr', customData: { evidence } }] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(180, 252);
   const actions = page.getByRole('group', { name: 'Element actions' });
@@ -84,7 +84,7 @@ test('evidence that other tools wrote badly does not break the card, and an arro
   const arrow = { id: 'ar', type: 'arrow', x: 400, y: 300, width: 200, height: 0, points: [[0, 0], [200, 0]], customData: { evidence: { grade: 'parsed', file: 'db/001.sql', lines: [2, 2] } } };
   await request.post('/api/elements/batch', { data: { elements: [{ ...rect, customData: { evidence: { grade: 'cited', file: 'a.ts', lines: 5, commit: 123, symbol: { x: 1 }, quote: ['no'] } } }, arrow] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(180, 252);
   const actions = page.getByRole('group', { name: 'Element actions' });
@@ -247,7 +247,7 @@ test('a shape too small for a subtext grows to hold it', async ({ page, request 
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'small', type: 'rectangle', x: 100, y: 200, width: 160, height: 44, boundElements: [{ type: 'text', id: 'small-label' }] }, { id: 'small-label', type: 'text', x: 120, y: 212, width: 40, height: 20, text: 'Tiny', fontSize: 20, containerId: 'small' }] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(180, 252);
   await setSubtext(page, '{key}');
@@ -261,7 +261,7 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(340, 364);
   const actions = page.getByRole('group', { name: 'Element actions' });
@@ -304,7 +304,7 @@ test('a copy of a text with a background has a background of its own, and the or
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(340, 364);
   await page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' }).check();
@@ -321,7 +321,7 @@ test('the text background grows with the text typed and shrinks with the text de
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(340, 364);
   await page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' }).check();
@@ -359,7 +359,7 @@ test('undoing the text background takes the box away, and redoing brings it back
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 't', type: 'text', x: 300, y: 300, text: 'Readable', fontSize: 20 }] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(340, 364);
   const toggle = page.getByRole('group', { name: 'Element actions' }).getByRole('checkbox', { name: 'Text background' });
@@ -380,7 +380,7 @@ test('the text background hugs the text in any font', async ({ page, request }) 
   const families = [1, 2, 3, 5, 6];
   await request.post('/api/elements/batch', { data: { elements: families.map((f, i) => ({ id: `t${f}`, type: 'text', x: 300, y: 200 + i * 80, text: 'Readable Qgy', fontSize: 24, fontFamily: f })) } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   for (let i = 0; i < families.length; i++) {
     await page.mouse.click(345, 200 + i * 80 + 62);
@@ -405,7 +405,7 @@ test('a subtext of a shape in a frame is in that frame', async ({ page, request 
     { id: 'a', type: 'rectangle', x: 400, y: 200, width: 160, height: 80, frameId: 'f' }
   ] } });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(480, 252);
   await setSubtext(page, '{key}');

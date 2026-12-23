@@ -4,7 +4,7 @@ test('the page loads its fonts from the server itself, and hashed files are cach
   const hosts = new Set();
   page.on('request', r => hosts.add(new URL(r.url()).host));
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   expect([...hosts]).toEqual([new URL(page.url()).host]);
 
   const html = await (await request.get('/')).text();

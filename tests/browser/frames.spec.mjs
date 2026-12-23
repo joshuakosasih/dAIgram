@@ -21,7 +21,7 @@ async function openCanvas(page, request, elements = []) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
 }
 
 const row = (page, name) => page.getByRole('treeitem', { name: new RegExp(`^${name}`) });
@@ -222,7 +222,7 @@ test('everything outside the current frame is dimmed, and Focus turns it off and
   await page.getByRole('menuitemcheckbox', { name: /Focus on the current frame/ }).click();
   await expect(veil).toBeHidden();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await row(page, 'Alpha').click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('menuitemcheckbox', { name: /Focus on the current frame/ })).toHaveAttribute('aria-checked', 'false');

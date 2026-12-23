@@ -16,7 +16,7 @@ const spec = {
 test('an arrow stays on its columns when a table is dragged', async ({ page, request }) => {
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   const { elements } = await layoutDiagram(spec);
   expect((await request.post('/api/elements/batch', { data: { elements: elements.map(prepareElement) } })).ok()).toBeTruthy();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
@@ -52,11 +52,11 @@ test('update_diagram sets the columns of a table that is open, each row\'s text 
   await mcp('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }, { name: 'b' }] }], edges: [] });
   await page.goto('/');
   await page.waitForTimeout(2000);
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await page.waitForTimeout(700);
   await mcp('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'new' }, { name: 'a' }, { name: 'b', value: 'text' }] }] } });
   await page.waitForTimeout(1000);
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await page.waitForTimeout(700);
   const all = (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
   const rows = all.filter(e => e.customData?.intent?.part === 'row').sort((a, b) => a.y - b.y);

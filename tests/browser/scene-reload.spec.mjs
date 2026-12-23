@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { frameScene, mixedScene, pixelFile } from './fixtures.mjs';
 import { extractPngScene } from '../../dist/core/png-scene.js';
 
-const syncButton = page => page.getByRole('button', { name: 'Sync to Backend', exact: true });
+const syncButton = page => page.getByRole('button', { name: 'Save now', exact: true });
 const warning = page => page.getByRole('alert').filter({ hasText: 'Sync is paused' });
 
 async function serverScene(request) {

@@ -44,7 +44,7 @@ export function CompactBar(props: Props): JSX.Element {
         <>
           <div className="more-backdrop" onClick={close} />
           <div className="more-menu" role="menu">
-            <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Syncing…' : 'Sync to backend'}</button>
+            <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Saving…' : 'Save now'}</button>
             {props.menuItems.map((item) => (
               <button key={item.label} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.checked ? '✓ ' : ''}{item.label}</button>
             ))}

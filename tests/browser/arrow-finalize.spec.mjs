@@ -40,7 +40,7 @@ async function openCanvas(page, request) {
   });
   expect(response.ok()).toBeTruthy();
   await page.goto('/');
-  const syncButton = page.getByRole('button', { name: 'Sync to Backend', exact: true });
+  const syncButton = page.getByRole('button', { name: 'Save now', exact: true });
   await expect(syncButton).toBeEnabled();
   await expect.poll(() => findShapes(page)).not.toBeNull();
   const { A, B } = await findShapes(page);
@@ -187,7 +187,7 @@ test('elbow arrows end up finished and bound (Excalidraw finishes these itself; 
 
 test('the line tool is untouched: two clicks keep it in multi-point mode', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.mouse.click(1150, 860);
   await page.keyboard.press('l');
   await twoClicks(page, [300, 300], [600, 450]);

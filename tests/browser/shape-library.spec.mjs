@@ -4,12 +4,12 @@ const stored = page => page.evaluate(() => JSON.parse(window.localStorage.getIte
 
 test('the Library gets a database, a queue, a cloud, a person, a table and a participant once, and a deleted one stays deleted', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect.poll(async () => (await stored(page)).map(item => item.name).sort()).toEqual(['Cloud', 'Database', 'Participant', 'Person', 'Queue', 'Table']);
 
   await page.evaluate(() => window.localStorage.setItem('daigram-library', JSON.stringify([])));
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1000);
   expect(await stored(page)).toEqual([]);
 });
@@ -17,7 +17,7 @@ test('the Library gets a database, a queue, a cloud, a person, a table and a par
 test('a shape from the Library is placed as grouped pieces', async ({ page, request }) => {
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.locator('.sidebar-trigger').first().click();
   await expect.poll(async () => (await stored(page)).length).toBe(6);
   await page.locator('.library-unit').first().click();
@@ -30,7 +30,7 @@ test('a shape from the Library is placed as grouped pieces', async ({ page, requ
 
 test('the Library names daigram, not Excalidraw, and there is one File menu without links to Excalidraw', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.locator('.sidebar-trigger').first().click();
   await expect(page.locator('.sidebar').first()).toContainText('daigram Library');
   await expect(page.locator('.sidebar').first()).not.toContainText('Excalidraw Library');
@@ -47,7 +47,7 @@ for (const [name, parts] of [['Table', ['header', 'row']], ['Participant', ['lif
   test(`the ${name} from the Library is placed as one group`, async ({ page, request }) => {
     await request.delete('/api/elements/clear');
     await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
     await page.locator('.sidebar-trigger').first().click();
     await expect.poll(async () => (await stored(page)).length).toBe(6);
     await page.locator('.library-unit').nth((await stored(page)).findIndex(item => item.name === name)).click();
@@ -64,7 +64,7 @@ for (const [name, parts] of [['Table', ['header', 'row']], ['Participant', ['lif
 test('a table from the Library takes + and − under it: each row is a rectangle of its own', async ({ page, request }) => {
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.locator('.sidebar-trigger').first().click();
   await expect.poll(async () => (await stored(page)).length).toBe(6);
   await page.locator('.library-unit').nth((await stored(page)).findIndex(item => item.name === 'Table')).click();
@@ -93,7 +93,7 @@ test('a table from the Library takes + and − under it: each row is a rectangle
 test('+ grows only the table that is selected, also when two tables have the same node ids', async ({ page, request }) => {
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   const place = async () => {
     await page.locator('.sidebar-trigger').first().click();
     await expect.poll(async () => (await stored(page)).length).toBe(6);
@@ -117,7 +117,7 @@ test('+ grows only the table that is selected, also when two tables have the sam
 test('stretching a participant from the Library lengthens only its lifeline', async ({ page, request }) => {
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.locator('.sidebar-trigger').first().click();
   await expect.poll(async () => (await stored(page)).length).toBe(6);
   await page.locator('.library-unit').nth((await stored(page)).findIndex(item => item.name === 'Participant')).click();
@@ -133,7 +133,7 @@ test('stretching a participant from the Library lengthens only its lifeline', as
   await page.mouse.move(640, 860, { steps: 5 });
   await page.mouse.up();
   await expect.poll(async () => (await part('lifeline')).height).toBeGreaterThan(before.lifeline.height + 80);
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   const [header, lifeline] = [await part('header'), await part('lifeline')];
   expect(header.width, 'the title box keeps its size').toBeCloseTo(before.header.width, 1);
   expect(header.height).toBeCloseTo(before.header.height, 1);
@@ -145,9 +145,9 @@ test('stretching a participant from the Library lengthens only its lifeline', as
 
 test('a browser that had the first four shapes and deleted them gets only the new ones', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.evaluate(() => { window.localStorage.setItem('daigram-library-shapes', '1'); window.localStorage.setItem('daigram-library', JSON.stringify([])); });
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect.poll(async () => (await stored(page)).map(item => item.name).sort()).toEqual(['Participant', 'Table']);
 });

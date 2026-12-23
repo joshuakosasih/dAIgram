@@ -9,7 +9,7 @@ async function openCanvas(page, request, elements = []) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   for (const c of (await (await request.get('/api/comments')).json()).comments) await request.delete(`/api/comments/${c.id}`);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   if (elements.length) await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
 }
 
@@ -46,7 +46,7 @@ test('deleting a comment does not renumber the others, and a long thread opens a
   for (let i = 0; i < 12; i++) await request.post(`/api/comments/${c.id}/messages`, { data: { text: `reply number ${i + 1}`, from: i % 2 ? 'user' : 'agent' } });
   await request.delete(`/api/comments/${b.id}`);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect(pin(page, 1)).toBeVisible();
   await expect(pin(page, 3)).toBeVisible();
   await expect(pin(page, 2)).toHaveCount(0);

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { base } from './fixtures.mjs';
 
 const frame = (id, name, x, index) => ({ ...base, id, type: 'frame', name, x, y: 0, width: 800, height: 500, index });
-const ready = async page => { await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled(); };
+const ready = async page => { await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled(); };
 
 test.beforeEach(async ({ request }) => {
   await request.delete('/api/canvases/other');

@@ -31,7 +31,7 @@ const actions = {
 for (const [action, done] of Object.entries(actions)) {
   test(`"${action}" keeps the dark theme`, async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
     await expect(darkCanvas(page)).toBeVisible();
 
     await page.mouse.click(640, 500, { button: 'right' });
@@ -45,7 +45,7 @@ for (const [action, done] of Object.entries(actions)) {
 
 test('the Settings menu theme toggle switches and persists the theme', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect(darkCanvas(page)).toBeVisible();
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
