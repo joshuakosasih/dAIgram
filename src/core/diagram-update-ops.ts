@@ -16,7 +16,7 @@ import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-e
 import { centreIn, clear, findNode, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
-import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
+import { asMapNode, asPlanned, branchColor, placeOutward, STACK, stackedArrow } from './mindmap-layout.js';
 import { arrowEnds, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
 
@@ -218,7 +218,7 @@ export async function updateDiagram(args: unknown) {
     const plain = buildNode({ ...spec, ...(colors.has(node.id) ? { color: colors.get(node.id)! } : {}) }, takenIds);
     const sized: Sized = !mapped.has(node.id) ? plain : {
       ...plain,
-      build: (x, y) => plain.build(x, y).map(e => (planned.has(node.id) ? asPlanned(e) : e)).map(e => (e.id === node.id ? asMapNode(e, 'node') : e))
+      build: (x, y) => plain.build(x, y).map(e => (planned.has(node.id) ? asPlanned(e) : e)).map(e => (e.id === node.id ? asMapNode(e, 'node', centres.some(c => c.customData?.intent?.stacked)) : e))
     };
     built.set(node.id, sized);
     sized.build(0, 0).forEach(e => takenIds.add(e.id!));
@@ -282,6 +282,9 @@ export async function updateDiagram(args: unknown) {
     });
   }
   const placed = new Map<string, Placed>();
+  // What a stacked mind map moves down to make room, by element id.
+  const shifted = new Map<string, number>();
+  const now = (element: ServerElement): Box => ({ ...boxOf(element), y: boxOf(element).y + (shifted.get(element.id) ?? 0) });
   const grownZones = new Set<string>();
   const around = (zone: Box, inner: Box): Box => {
     // Growing upwards leaves room for the title as well, which goes with the top edge.
@@ -332,7 +335,45 @@ export async function updateDiagram(args: unknown) {
     const others = [...shapesOn.filter(e => (e.frameId ?? null) === frame).map(boxOf), ...[...placed.values()].map(p => p.box)];
     return others.every(shape => centreIn(shape, zones.get(id)!) || !centreIn(shape, next));
   });
-  const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : boxOf(byElement.get(end.node!.element)!));
+  const boxOfEnd = (end: End): Box | undefined => (end.fresh ? placed.get(end.id)?.box : now(byElement.get(end.node!.element)!));
+  // Where a new node goes in a stacked map: at the foot of its siblings' stack, with what is below on that side moved down.
+  const stackedSpot = (ref: string, parentRef: string, centre: ServerElement, size: { width: number; height: number }): Box => {
+    const idOf = (name: string): string => (newNodes.some(n => n.id === name) ? name : findNode(canvas, name).element);
+    const boxAt = (id: string): Box | undefined => placed.get(id)?.box ?? (byElement.has(id) ? now(byElement.get(id)!) : undefined);
+    const childrenOf = (id: string): string[] => [
+      ...canvas.edges.filter(e => shapeById.get(e.from) === id && !removedArrows.has(e.element)).map(e => shapeById.get(e.to)!),
+      ...(add?.edges ?? []).filter(e => idOf(e.from) === id).map(e => idOf(e.to))
+    ];
+    const under = (id: string, seen = new Set<string>()): Box[] => {
+      const box = boxAt(id);
+      if (!box || seen.has(id)) return [];
+      seen.add(id);
+      return [box, ...childrenOf(id).flatMap(child => under(child, seen))];
+    };
+    const parentId = idOf(parentRef);
+    const [parent, middle] = [boxAt(parentId)!, now(centre)];
+    const leftOf = (box: Box): boolean => box.x + box.width / 2 < middle.x + middle.width / 2;
+    const siblings = childrenOf(parentId).filter(id => id !== ref && boxAt(id));
+    const leftward = parentId === centre.id ? siblings.filter(id => !leftOf(boxAt(id)!)).length > siblings.filter(id => leftOf(boxAt(id)!)).length : leftOf(parent);
+    const stack = siblings.filter(id => leftOf(boxAt(id)!) === leftward).flatMap(id => under(id));
+    const box = {
+      ...size,
+      x: Math.round(leftward ? parent.x - STACK.column - size.width : parent.x + parent.width + STACK.column),
+      y: Math.round(stack.length ? Math.max(...stack.map(b => b.y + b.height)) + STACK.row : parent.y + (parent.height - size.height) / 2)
+    };
+    const meets = (other: Box): boolean => box.x < other.x + other.width + STACK.row && other.x < box.x + box.width + STACK.row && box.y < other.y + other.height + STACK.row - 1 && other.y < box.y + box.height + STACK.row - 1;
+    const below = [...remaining.filter(e => e.customData?.intent?.mindmap === 'node').map(e => e.id), ...placed.keys()]
+      .filter(id => id !== parentId && leftOf(boxAt(id)!) === leftward && boxAt(id)!.y + boxAt(id)!.height / 2 >= box.y);
+    if (below.some(id => meets(boxAt(id)!))) {
+      const down = Math.round(box.y + box.height + STACK.row - Math.min(...below.map(id => boxAt(id)!.y)));
+      for (const id of below) {
+        const fresh = placed.get(id);
+        if (fresh) fresh.box = { ...fresh.box, y: fresh.box.y + down };
+        else shifted.set(id, (shifted.get(id) ?? 0) + down);
+      }
+    }
+    return box;
+  };
   // A node inside nested groups belongs to the innermost, the smallest.
   const groupOfEnd = (end: End): string | undefined => end.fresh
     ? placed.get(end.id)?.group
@@ -359,14 +400,23 @@ export async function updateDiagram(args: unknown) {
     const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
     const middle = (b: Box): [number, number] => [b.x + b.width / 2, b.y + b.height / 2];
     const far = (a: Box, b: Box): number => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
-    let box = parent
+    const centreOf = (from: Box): ServerElement => {
+      const far = (e: ServerElement): number => Math.hypot(now(e).x - from.x, now(e).y - from.y);
+      return [...centres].sort((a, b) => far(a) - far(b))[0]!;
+    };
+    let stackedAt: Box | undefined;
+    if (parent && centreOf(parent).customData?.intent?.stacked) {
+      const spot = stackedSpot(node.id, parentOf(node.id)!, centreOf(parent), sized);
+      // A frame clips what lies left of or above it, and a shape that is not the map's is not moved.
+      const inside = !scope || (spot.x >= scope.frame.x && spot.y >= scope.frame.y);
+      if (inside && clear(spot, solid.filter(e => !e.customData?.intent?.mindmap).map(boxOf))) stackedAt = spot;
+    }
+    let box = stackedAt ?? (parent
       ? (() => {
-        const shapes = [...solid.map(boxOf), ...[...placed.values()].map(p => p.box)];
-        const far = (a: Box): number => Math.hypot(a.x + a.width / 2 - parent.x - parent.width / 2, a.y + a.height / 2 - parent.y - parent.height / 2);
-        const centre = centres.map(boxOf).sort((a, b) => far(a) - far(b))[0]!;
-        return { ...placeOutward(sized, centre, parent, taken, shapes, scope?.frame), width: sized.width, height: sized.height };
+        const shapes = [...solid.map(now), ...[...placed.values()].map(p => p.box)];
+        return { ...placeOutward(sized, now(centreOf(parent)), parent, taken, shapes, scope?.frame), width: sized.width, height: sized.height };
       })()
-      : place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {});
+      : place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {}));
     const fits = !zoneId || takesNothingIn(zoneId, box);
     if (!fits) {
       warnings.push(`"${node.label ?? node.id}" is not in the group: there is no room to stretch it without taking in other shapes`);
@@ -382,6 +432,7 @@ export async function updateDiagram(args: unknown) {
     }
   }
 
+  if (shifted.size) summary.push(`Moved ${shifted.size} node${shifted.size === 1 ? '' : 's'} of the mind map down to make room`);
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };
 
   // Writes: what is removed is saved first, then removed, changed and added.
@@ -429,9 +480,21 @@ export async function updateDiagram(args: unknown) {
   }
   for (const { element, evidence } of evidenceChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, evidence } } as never);
   if (fit.length) await fitToText(fit);
+  const moved: string[] = [];
+  for (const [id, down] of shifted) {
+    const node = canvas.nodes.find(n => n.element === id)!;
+    // The server leaves a shape's own text and the pieces that draw it where they were, so each goes by hand.
+    const own = [id, ...Object.values(node.parts ?? {}), ...(node.contents ?? []), ...(node.labelElement ? [node.labelElement] : [])];
+    for (const part of new Set(own.flatMap(p => [p, boundText.get(p)?.id ?? p]))) {
+      await updateElementStrict({ id: part, y: byElement.get(part)!.y + down } as never);
+      moved.push(part);
+    }
+  }
 
   // The new nodes and their arrows are created in one request.
   // A frame clips what it holds, so an arrow that leaves it is left out of every frame.
+  const stackedMap = centres.some(c => c.customData?.intent?.stacked);
+  const stacked = (edge: { from: End; to: End }): boolean => stackedMap && [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : !!byElement.get(end.node!.element)?.customData?.intent?.stacked));
   const elements = [
     ...tables.flatMap(t => t.plan.created),
     ...[...placed].flatMap(([id, p]) => {
@@ -446,9 +509,9 @@ export async function updateDiagram(args: unknown) {
       const heads = edgeHeads(edge);
       const branch = centres.length > 0 && [edge.from, edge.to].every(end => (end.fresh ? mapped.has(end.id) : isMapShape(end.node!.element)));
       return {
-        type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: !branch, ...heads,
+        type: 'arrow', x: 0, y: 0, startElementId: edge.fromShape, endElementId: edge.toShape, elbowed: !branch || stacked(edge), ...heads,
         ...(colors.has(edge.to.id) ? { strokeColor: PALETTE[colors.get(edge.to.id)!].stroke } : {}),
-        ...(edge.evidence ? { customData: { ...(heads.customData as object), evidence: edge.evidence } } : {}),
+        customData: { ...(heads.customData as object), ...(stacked(edge) ? stackedArrow(boxOfEnd(edge.to)!.x < boxOfEnd(edge.from)!.x) : {}), ...(edge.evidence ? { evidence: edge.evidence } : {}) },
         ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
         ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
         ...(scope && !edge.across ? { frameId: scope.frame.id } : {})
@@ -458,7 +521,8 @@ export async function updateDiagram(args: unknown) {
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
   // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
-  const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
+  // Arrows of what was moved down followed it one end at a time, so they are routed again with everything in place.
+  const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...moved]);
   const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) {
@@ -479,10 +543,14 @@ export async function updateDiagram(args: unknown) {
     const card = byElement.get(node.element)!;
     if (card.frameId) holds(card.frameId, { ...card, ...plan.box });
   }
+  for (const [id, down] of shifted) {
+    const node = byElement.get(id)!;
+    if (node.frameId) holds(node.frameId, { ...node, y: node.y + down });
+  }
   let frameGrew;
   for (const [frameId, held] of inFrame) frameGrew = await growFrame(scope?.frame.id === frameId ? scope : await frameScope(frameId), held) ?? frameGrew;
 
-  const touched = new Set([...created.map(e => e.id), ...[...labelChanges, ...colourChanges, ...tables].map(c => c.node.element)]);
+  const touched = new Set([...created.map(e => e.id), ...shifted.keys(), ...[...labelChanges, ...colourChanges, ...tables].map(c => c.node.element)]);
   await selectElements([...touched]);
 
   return {

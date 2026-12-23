@@ -11,7 +11,7 @@ async function check(name, fn) {
   }
 }
 
-const branches = { canvas: 8, share: 4, agents: 6, draw: 5, next: 8 };
+const branches = { canvas: 6, share: 4, agents: 4, draw: 4, next: 5 };
 const nodes = [{ id: 'app', label: 'daigram' }];
 const edges = [];
 for (const [branch, leaves] of Object.entries(branches)) {
@@ -48,7 +48,7 @@ await check('a branch has one colour, straight lines, and what is planned is das
   assert.deepEqual(laid.warnings, []);
 });
 await check('many leaves of one node gather round it, not round the whole map', async () => {
-  const many = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: `f${i}`, label: `Feature number ${i}` }));
   const out = await layoutDiagram({ type: 'mindmap', nodes: [{ id: 'app' }, { id: 'big' }, { id: 'small' }, ...many],
     edges: [{ from: 'app', to: 'big' }, { from: 'app', to: 'small' }, ...many.map(n => ({ from: 'big', to: n.id }))] });
   const at = id => out.elements.find(e => e.id === out.shapes[id]);
@@ -70,6 +70,19 @@ await check('several heavy branches, or a crowded centre, still give a clean map
     const boxes = out.elements.filter(e => ['rectangle', 'ellipse'].includes(e.type));
     for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(!(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height), `${name}: ${a.id} covers ${b.id}`);
   }
+});
+
+await check('a large map is two-sided: stacks either side of the centre, much tighter than the round one', async () => {
+  const nodes = [{ id: 'app' }], edges = [];
+  const add = (id, from) => { nodes.push({ id, label: `Feature ${id}` }); edges.push({ from, to: id }); };
+  for (let b = 0; b < 5; b++) { add(`b${b}`, 'app'); for (let l = 0; l < 9; l++) add(`b${b}-${l}`, `b${b}`); }
+  const out = await layoutDiagram({ type: 'mindmap', nodes, edges });
+  assert.ok(out.width < 1800 && out.height < 3200, `${out.width}x${out.height}`);
+  const at = id => out.elements.find(e => e.id === out.shapes[id]);
+  assert.deepEqual([...new Set([0, 1, 2, 3, 4].map(b => Math.sign(at(`b${b}`).x - at('app').x)))].sort(), [-1, 1]);
+  const boxes = out.elements.filter(e => ['rectangle', 'ellipse'].includes(e.type));
+  for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(!(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height), `${a.id} covers ${b.id}`);
+  for (const arrow of out.elements.filter(e => e.type === 'arrow')) assert.ok(arrow.elbowed && arrow.customData.trunk);
 });
 
 await check('a planned database is dashed in every piece of it', async () => {

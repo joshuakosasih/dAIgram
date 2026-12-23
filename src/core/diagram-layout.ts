@@ -3,7 +3,7 @@ import { CHAR_EM } from './layout-check.js';
 import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
-import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
+import { asMapNode, asPlanned, mindPositions, mindTree, stackedArrow } from './mindmap-layout.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -357,14 +357,15 @@ function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, 0
 }
 
 // The positions of a mind map, in the shape the engine answers in.
-function radialGraph(at: ReadonlyMap<string, { x: number; y: number }>, sized: ReadonlyMap<string, Sized>, prefix: string): ElkNode {
+function mapGraph(at: ReadonlyMap<string, { x: number; y: number }>, sized: ReadonlyMap<string, Sized>, prefix: string): ElkNode {
   const children = [...at].map(([id, point]): ElkNode => ({ id: `${prefix}${id}`, ...point, width: sized.get(id)!.width, height: sized.get(id)!.height }));
   return { id: 'root', children, width: Math.max(...children.map(c => c.x! + c.width!)), height: Math.max(...children.map(c => c.y! + c.height!)) };
 }
 
 /**
  * Places the nodes in layers (with ELK), draws them sized to their labels, and joins them with right-angled arrows; a mind map
- * is placed round its centre instead, with straight lines.
+ * is placed round its centre instead, with straight lines, or two-sided
+ * with right-angled ones when it is large.
  * `taken` (ids already on the canvas) makes it put a prefix in front of its ids if any would clash.
  */
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
@@ -395,7 +396,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     })),
     ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
-  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await engine().layout({
+  const map = tree ? mindPositions(tree, sized) : undefined;
+  const graph: ElkNode = map ? mapGraph(map.at, sized, prefix) : await engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
@@ -442,7 +444,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     const shape = parts.find(e => e.id === node.id)!;
     if (tree) {
       const own = node.id.slice(prefix.length);
-      shape.customData = asMapNode(shape, own === tree.root ? 'root' : 'node').customData;
+      shape.customData = asMapNode(shape, own === tree.root ? 'root' : 'node', map!.stacked).customData;
     }
     if (linkOf.has(node.id)) shape.link = linkOf.get(node.id);
     if (evidenceOf.has(node.id)) shape.customData = { ...(shape.customData as object), evidence: evidenceOf.get(node.id) };
@@ -455,12 +457,16 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const endOf = (node: string, column: string | undefined): string =>
     column === undefined ? `${prefix}${node}` : rowId(`${prefix}${node}`, drawn.nodes.find(n => n.id === node)!.rows!.findIndex(row => row.name === column));
   const arrows = drawn.edges.map((edge): DiagramElement => ({
-    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: !tree, ...edgeHeads(edge),
+    type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: !tree || map!.stacked, ...edgeHeads(edge),
     ...(tree ? { strokeColor: PALETTE[drawn.nodes.find(n => n.id === edge.to)!.color!].stroke } : {}),
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
     ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
   }));
   // The arrows are in the order of the edges.
+  if (map?.stacked) arrows.forEach((arrow, i) => {
+    const edge = drawn.edges[i]!;
+    arrow.customData = { ...(arrow.customData as object), ...stackedArrow(map.at.get(edge.to)!.x < map.at.get(edge.from)!.x) };
+  });
   arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });
   return { warnings, idPrefix: prefix, elements: [...zones, ...elements, ...arrows], shapes, width: Math.ceil(graph.width ?? 0), height: Math.ceil(graph.height ?? 0) };
 }
