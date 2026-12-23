@@ -187,6 +187,7 @@ export type WebSocketMessageType =
   | 'element_deleted'
   | 'elements_batch_created'
   | 'elements_synced'
+  | 'scene_replaced'
   | 'sync_status'
   | 'canvas_cleared'
   | 'export_image_request'
