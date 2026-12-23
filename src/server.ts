@@ -190,25 +190,32 @@ function getActiveSelection(canvas: Canvas): string[] {
   return latestTab ? latestTab.selectedElementIds : [];
 }
 
-// Broadcast to the tabs open on one canvas
-function broadcast(canvas: Canvas, message: WebSocketMessage, only?: (client: WebSocket) => boolean): void {
-  const data = JSON.stringify(message);
-  const clients = clientsOf(canvas);
-  let seen: string[] | undefined;
-  clients.forEach(client => {
-    if (only && !only(client)) return;
+// A tab that cannot be sent to is dropped, and the others are still served.
+function sendEach(canvas: Canvas, tabs: WebSocket[], send: (client: WebSocket) => void): void {
+  for (const client of tabs) {
     try {
-      if (client.readyState === WebSocket.OPEN) {
-        if (!viewers.has(client)) return client.send(data);
-        if (client.bufferedAmount > viewers.get(client)!) return client.terminate();
-        seen ??= viewerMessages(message, canvas.elements, canvas.files).map(m => JSON.stringify(m));
-        seen.forEach(m => client.send(m));
-      }
+      if (client.readyState === WebSocket.OPEN) send(client);
     } catch (err) {
       logger.warn('Failed to send to client, removing');
-      clients.delete(client);
+      clientsOf(canvas).delete(client);
     }
+  }
+}
+
+function sendToViewers(canvas: Canvas, message: WebSocketMessage): void {
+  let seen: string[] | undefined;
+  sendEach(canvas, [...clientsOf(canvas)].filter(client => viewers.has(client)), client => {
+    if (client.bufferedAmount > viewers.get(client)!) return client.terminate();
+    seen ??= viewerMessages(message, canvas.elements, canvas.files).map(m => JSON.stringify(m));
+    seen.forEach(m => client.send(m));
   });
+}
+
+// Broadcast to the tabs open on one canvas
+function broadcast(canvas: Canvas, message: WebSocketMessage): void {
+  const data = JSON.stringify(message);
+  sendEach(canvas, editorsOf(canvas), client => client.send(data));
+  sendToViewers(canvas, message);
 }
 
 function normalizeLineBreakMarkup(text: string): string {
@@ -1342,9 +1349,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
       source: 'manual_sync'
     });
     // Editing tabs do not take each other's syncs; a viewer has no other way to follow edits made in one.
-    if ([...clientsOf(canvas)].some(client => viewers.has(client))) {
-      broadcast(canvas, { type: 'scene_replaced', elements: processedElements }, client => viewers.has(client));
-    }
+    sendToViewers(canvas, { type: 'scene_replaced', elements: processedElements });
 
     // 4. Return sync results
     res.json({
