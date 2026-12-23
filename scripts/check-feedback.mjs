@@ -116,6 +116,7 @@ await check('the canvas server writes up the page\'s feedback itself: its health
     const post = (body, headers = {}) => fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'TestBrowser/1', ...headers }, body: JSON.stringify(body) });
     const result = await (await post({ text: 'The grid is off', title: 'Grid' })).json();
     assert.equal(result.success, true);
+    assert.equal(result.sendUrl, undefined);
     assert.match(result.body, new RegExp(`daigram server: ${packageVersion().replace(/\./g, '\\.')}`));
     assert.match(result.body, /browser: TestBrowser\/1/);
     assert.match(result.issueUrl, /\/issues\/new\?title=Grid&body=/);
@@ -132,6 +133,24 @@ await check('the canvas server writes up the page\'s feedback itself: its health
     assert.match(shown, /copy the whole report from the Feedback dialog/);
     assert.ok(!shown.includes('.daigram') && !JSON.stringify(long).includes(home), 'no path of the server');
     assert.equal((await post({ text: 'x' }, { origin: 'https://elsewhere.example' })).status, 403);
+  } finally {
+    server.kill('SIGTERM');
+    await exited;
+  }
+});
+
+await check('the page is told where to send a report only when the server was given an address', async () => {
+  const port = await freePort();
+  const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'error', DAIGRAM_FEEDBACK_URL: '/reports' }, stdio: 'ignore' });
+  const exited = new Promise(resolve => server.on('exit', resolve));
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 60; i++) {
+      try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    const result = await (await fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x' }) })).json();
+    assert.equal(result.sendUrl, '/reports');
   } finally {
     server.kill('SIGTERM');
     await exited;
