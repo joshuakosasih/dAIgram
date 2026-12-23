@@ -470,6 +470,121 @@ try {
     const got = await members();
     assert.ok(got.z.includes('new') && !got.z.includes('edge'), JSON.stringify(got.z));
   });
+
+  const er = { direction: 'right', nodes: [
+    { id: 'users', kind: 'table', rows: [{ name: 'id', value: 'uuid', marker: 'PK' }] },
+    { id: 'orders', kind: 'table', rows: [{ name: 'id', value: 'uuid' }, { name: 'user_id', value: 'uuid' }, { name: 'note', value: 'text' }] }
+  ], edges: [{ from: 'orders', to: 'users', fromColumn: 'user_id', toColumn: 'id' }, { from: 'orders', to: 'users', fromColumn: 'note', label: 'mentions' }] };
+  const rows = [{ name: 'id', value: 'uuid' }, { name: 'user_id', value: 'uuid' }, { name: 'created_at', value: 'timestamp with time zone' }];
+  const textOf = (all, id) => (all.find(e => e.type === 'text' && e.containerId === id)?.text ?? all.find(e => e.id === id).label.text).replace(/\s+/g, ' ').trim();
+
+  await check('setting a table\'s columns keeps the arrows of those that stay and takes those of the ones that go', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    const before = await scene();
+    const out = await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows }] }, add: { edges: [{ from: 'orders', to: 'users', fromColumn: 'created_at', label: 'at' }] } });
+    assert.match(out.summary[0], /added created_at; removed note and 1 arrow$/);
+    const after = await scene();
+    const card = after.find(e => e.id === 'orders');
+    const table = after.filter(e => e.groupIds?.[0] === 'orders:card' && e.customData?.intent?.part);
+    assert.deepEqual(table.filter(e => e.customData.intent.part === 'row').sort((a, b) => a.y - b.y).map(e => textOf(after, e.id)), ['id uuid', 'user_id uuid', 'created_at timestamp with time zone']);
+    assert.ok(table.every(e => e.x === card.x && e.width === card.width), 'one width');
+    assert.equal(card.y, before.find(e => e.id === 'orders').y);
+    const users = after.find(e => e.id === 'users');
+    assert.deepEqual([users.x, users.y], [before.find(e => e.id === 'users').x, before.find(e => e.id === 'users').y]);
+    assert.ok(users.x - (card.x + card.width) >= 30, 'the wider table leaves room for its arrows');
+    const from = e => e.startBinding?.elementId ?? e.start?.id;
+    const kept = before.find(e => e.type === 'arrow' && from(e) === 'orders:row-2');
+    assert.ok(after.some(e => e.id === kept.id && from(e) === 'orders:row-2'));
+    assert.equal(after.filter(e => e.type === 'arrow').length, 2);
+    assert.deepEqual((await tool('check_layout', {})).issues, []);
+  });
+
+  const byBindings = async () => {
+    // As a browser saves them: bindings, and no start or end.
+    const drawn = await scene();
+    const all = drawn.map(e => (e.type === 'arrow' ? { ...e, start: undefined, end: undefined, startBinding: { elementId: e.start?.id ?? e.startBinding?.elementId, focus: 0, gap: 1 }, endBinding: { elementId: e.end?.id ?? e.endBinding?.elementId, focus: 0, gap: 1 } }
+      : { ...e, boundElements: [...(e.boundElements ?? []).filter(b => b.type !== 'arrow'), ...drawn.filter(a => a.type === 'arrow' && [a.start?.id, a.end?.id].includes(e.id)).map(a => ({ id: a.id, type: 'arrow' }))] }));
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: all }) });
+  };
+
+  await check('arrows a browser saved follow their rows too', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    const straight = (await scene()).find(e => e.type === 'arrow').id;
+    await fetch(`${base}/api/elements/${straight}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elbowed: false }) });
+    await byBindings();
+    await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [{ name: 'a' }, { name: 'b' }, ...er.nodes[1].rows] }] } });
+    assert.deepEqual((await tool('check_layout', {})).issues.filter(i => /detached|broken/.test(i.kind)), []);
+    assert.equal((await scene()).find(e => e.id === straight).elbowed, false);
+  });
+
+  await check('a saved curve keeps its bend and a free end stays, whether its row moves or not', async () => {
+    await clear();
+    await tool('layout_diagram', er);
+    const row = (await scene()).find(e => e.id === 'orders:row-2');
+    const right = row.x + row.width;
+    const curve = (id, points, bound) => ({ id, type: 'arrow', x: right + 8, y: row.y + 17, points, elbowed: false, roundness: { type: 2 },
+      startBinding: { elementId: 'orders:row-2', focus: 0, gap: 8 }, endBinding: bound ? { elementId: 'users', focus: 0, gap: 8 } : null });
+    const drawn = (await scene()).filter(e => e.type !== 'arrow');
+    drawn.find(e => e.id === 'orders:row-2').boundElements = [{ id: 'bend', type: 'arrow' }, { id: 'free', type: 'arrow' }];
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [...drawn, curve('bend', [[0, 0], [40, -60], [80, 0]], true), curve('free', [[0, 0], [400, 200]], false)] }) });
+    const absolute = async id => { const e = (await scene()).find(x => x.id === id); return e.points.map(p => [Math.round(e.x + p[0]), Math.round(e.y + p[1])]); };
+    const [bend, free] = [await absolute('bend'), await absolute('free')];
+    await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [...er.nodes[1].rows, { name: 'z' }] }] } });
+    assert.deepEqual([await absolute('bend'), await absolute('free')], [bend, free]);
+    await tool('update_diagram', { change: { nodes: [{ node: 'orders', rows: [{ name: 'n' }, ...er.nodes[1].rows] }] } });
+    const [bend2, free2] = [await absolute('bend'), await absolute('free')];
+    assert.deepEqual([bend2[0][1], bend2[1], bend2[2]], [bend[0][1] + 34, bend[1], bend[2]]);
+    assert.deepEqual([free2[0][1], free2[1]], [free[0][1] + 34, free[1]]);
+  });
+
+  await check('an arrow saved against a table stays on it when most rows go', async () => {
+    await clear();
+    const rows = Array.from({ length: 8 }, (_, i) => ({ name: `c${i}` }));
+    await tool('layout_diagram', { direction: 'right', nodes: [{ id: 't', kind: 'table', rows }, { id: 'n' }], edges: [{ from: 't', to: 'n' }] });
+    await fetch(`${base}/api/elements/${(await scene()).find(e => e.type === 'arrow').id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elbowed: false }) });
+    await byBindings();
+    await tool('update_diagram', { change: { nodes: [{ node: 't', rows: rows.slice(0, 2) }] } });
+    const all = await scene();
+    const [card, arrow] = [all.find(e => e.id === 't'), all.find(e => e.type === 'arrow')];
+    assert.ok(arrow.y + arrow.points[0][1] <= card.y + card.height);
+  });
+
+  await check('a table that grows leftward takes its stored text along', async () => {
+    await clear();
+    await tool('layout_diagram', { direction: 'right', nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }, { id: 'n' }], edges: [{ from: 't', to: 'n' }] });
+    const drawn = (await scene()).filter(e => e.type !== 'arrow');
+    const row = drawn.find(e => e.id === 't:row-1');
+    const text = { id: 'row-text', type: 'text', containerId: row.id, x: row.x + 5, y: row.y + 8, width: 10, height: 17, text: 'a', originalText: 'a', groupIds: row.groupIds };
+    await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [...drawn, text] }) });
+    await tool('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'a' }, { name: 'a_much_longer_column_name' }] }] } });
+    const all = await scene();
+    const now = all.find(e => e.id === 't:row-1');
+    assert.ok(now.x < row.x, 'it grew leftward');
+    assert.equal(all.find(e => e.id === 'row-text').x, now.x + 5);
+  });
+
+  await check('a copied table, an empty one on a frame, and the same table twice', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }] }] });
+    await tool('duplicate_elements', { elementIds: ['t'], offsetX: 600 });
+    const copy = (await tool('extract_diagram', {})).nodes.find(n => n.id !== 't').id;
+    await tool('update_diagram', { change: { nodes: [{ node: copy, rows: [{ name: 'a' }, { name: 'b' }] }] } });
+    await tool('update_diagram', { add: { nodes: [{ id: 'n' }], edges: [{ from: copy, to: 'n', fromColumn: 'b' }] } });
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'a' }] }, { node: 't', rows: [{ name: 'c' }] }] } }), /twice/);
+    await clear();
+    await fetch(`${base}/api/elements`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'f', type: 'frame', x: 0, y: 0, width: 800, height: 600, name: 'F' }) });
+    await tool('layout_diagram', { nodes: [{ id: 'e', kind: 'table', rows: [] }], frame: 'F' });
+    await tool('update_diagram', { change: { nodes: [{ node: 'e', rows: [{ name: 'a' }] }] } });
+    assert.ok((await scene()).filter(x => x.customData?.intent?.part === 'row').every(x => x.frameId === 'f'));
+  });
+
+  await check('rows can be set only on a table', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 'a' }] });
+    await assert.rejects(tool('update_diagram', { change: { nodes: [{ node: 'a', rows }] } }), /not a table/);
+  });
 } finally {
   child.kill('SIGTERM');
 }

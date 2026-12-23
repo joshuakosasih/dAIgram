@@ -45,3 +45,22 @@ test('an arrow stays on its columns when a table is dragged', async ({ page, req
     });
   }).toBe(true);
 });
+
+test('update_diagram sets the columns of a table that is open, each row\'s text going with its row', async ({ page, request }) => {
+  const mcp = (name, args) => request.post('/mcp', { headers: { accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } });
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await mcp('layout_diagram', { nodes: [{ id: 't', kind: 'table', rows: [{ name: 'a' }, { name: 'b' }] }], edges: [] });
+  await page.goto('/');
+  await page.waitForTimeout(2000);
+  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.waitForTimeout(700);
+  await mcp('update_diagram', { change: { nodes: [{ node: 't', rows: [{ name: 'new' }, { name: 'a' }, { name: 'b', value: 'text' }] }] } });
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.waitForTimeout(700);
+  const all = (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
+  const rows = all.filter(e => e.customData?.intent?.part === 'row').sort((a, b) => a.y - b.y);
+  const texts = rows.map(row => all.find(e => e.type === 'text' && e.containerId === row.id));
+  expect(texts.map(t => t.text.replace(/\s+/g, ' ').trim())).toEqual(['new', 'a', 'b text']);
+  rows.forEach((row, i) => expect(Math.abs(texts[i].y + texts[i].height / 2 - row.y - row.height / 2)).toBeLessThan(2));
+});

@@ -9,11 +9,12 @@ import { CardinalitySchema, COLUMN_REFS } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
 import { buildNode, edgeHeads, PALETTE, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
+import { followShapes, planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { centreIn, findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
+import { centreIn, clear, findNode, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { arrowEnds, pathOf } from './layout-check.js';
@@ -31,7 +32,7 @@ const UpdateArgs = z.object({
     edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(60).optional()
   }).optional(),
   change: z.object({
-    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() })).max(60).optional(),
+    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), rows: DiagramArgs.shape.nodes.element.shape.rows, link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() })).max(60).optional(),
     edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional(), evidence: EvidenceSchema.optional() })).max(60).optional()
   }).optional(),
   remove: z.object({
@@ -67,7 +68,7 @@ interface Placed { box: Box; group?: string; sized: Sized }
 
 /**
  * Changes the diagram on the canvas by what is asked: nodes and arrows added, a label or colour or line changed, nodes and
- * arrows removed. Nothing that is already there moves; a new node goes beside the one it connects to.
+ * arrows removed, a table's rows set. Other shapes do not move; a new node goes beside the one it connects to.
  */
 export async function updateDiagram(args: unknown) {
   const { add, change, remove, dryRun, frame: frameRef } = UpdateArgs.parse(args);
@@ -130,6 +131,28 @@ export async function updateDiagram(args: unknown) {
       summary.push(edit.link === '' ? `Took the link off ${named(node)}` : `Linked ${named(node)} to "${edit.link}"`);
     }
   }
+  // Every id in use, so that nothing made here (a table's new row, a new node) takes one.
+  const takenIds = new Set(all.map(e => e.id));
+  const tables: Array<{ node: ExtractedNode; plan: TablePlan }> = [];
+  for (const edit of change?.nodes ?? []) {
+    if (!edit.rows) continue;
+    const node = live(edit.node);
+    if (tables.some(t => t.node.id === node.id)) throw new Error(`The rows of ${named(node)} are given twice`);
+    const plan = planRows(all, node, edit.rows, edit.label ?? node.label, takenIds);
+    tables.push({ node, plan });
+    // New arrows are joined to the columns as they will be.
+    node.columns = plan.columns;
+    const gone = new Set(plan.removed);
+    const lost = all.filter(e => e.type === 'arrow' && !removedArrows.has(e.id) && arrowEnds(e).some(end => end && gone.has(end))).map(e => e.id);
+    if (lost.some(id => !inScope.has(id))) throw new Error(`A column of ${named(node)} has an arrow that is not on this frame, so it cannot be removed from here`);
+    lost.forEach(id => removedArrows.add(id));
+    const said = [
+      plan.added.length ? `added ${plan.added.join(', ')}` : '',
+      plan.dropped.length ? `removed ${plan.dropped.join(', ')}${lost.length ? ` and ${lost.length} arrow${lost.length === 1 ? '' : 's'}` : ''}` : '',
+      plan.retyped.length ? `changed ${plan.retyped.join(', ')}` : ''
+    ].filter(Boolean).join('; ');
+    summary.push(`Set the columns of ${named(node)}${said ? `: ${said}` : ''}`);
+  }
   const edgeChanges: Array<{ edge: ExtractedEdge; label?: string; style?: 'solid' | 'dashed' | 'dotted' }> = [];
   for (const edit of change?.edges ?? []) {
     const [from, to] = [live(edit.from), live(edit.to)];
@@ -141,7 +164,6 @@ export async function updateDiagram(args: unknown) {
   }
 
   // New nodes are built now, so a clash of ids (with the canvas, with each other, with a card's parts) is found before any write.
-  const takenIds = new Set(all.map(e => e.id));
   const newNodes = add?.nodes ?? [];
   const newIds = new Set(newNodes.map(n => n.id));
   const newLinks = new Map(newNodes.flatMap(n => (n.link === undefined ? [] : [[n.id, linkTo(targetOf(n.link))] as const])));
@@ -195,12 +217,11 @@ export async function updateDiagram(args: unknown) {
   });
 
   // Where the new nodes go, and how the groups that hold them grow: also worked out before anything is written.
-  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {}), ...(node.contents ?? [])])]);
+  const gone = new Set([...removedArrows, ...[...removedNodes.values()].flatMap(node => [node.element, ...Object.values(node.parts ?? {}), ...(node.contents ?? [])]), ...tables.flatMap(t => t.plan.removed)]);
   const remaining = all.filter(e => !gone.has(e.id));
   const zones = new Map(remaining.filter(e => e.customData?.intent?.group).map(e => [e.id, boxOf(e)]));
-  const obstacles: Box[] = remaining
-    .filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group)
-    .map(boxOf);
+  const solid = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group);
+  const obstacles: Box[] = solid.map(boxOf);
   // A node placed on an arrow already there would hide it, so the line of each arrow is room taken too: a slanted segment as a
   // run of small boxes, not the one big box between its ends.
   for (const arrow of remaining.filter(e => e.type === 'arrow')) {
@@ -233,6 +254,30 @@ export async function updateDiagram(args: unknown) {
     hold(zoneId, box);
     return grown;
   };
+  // A table that grows is not moved, and nothing else is: its groups stretch to hold it where they can.
+  const partsOf = (t: { node: ExtractedNode; plan: TablePlan }): string[] => [t.node.element, ...Object.values(t.node.parts ?? {}), ...Object.values(t.plan.columns), ...t.plan.removed];
+  for (const [index, table] of tables.entries()) {
+    const { node, plan } = table;
+    const before = boxOf(byElement.get(node.element)!);
+    // The other shapes as they will be: a table already placed by this request counts at its new size.
+    const done = tables.slice(0, index);
+    const own = new Set([table, ...done].flatMap(partsOf));
+    const others = [...solid.filter(e => !own.has(e.id)).map(boxOf), ...done.map(t => t.plan.box)];
+    // Too close is when no arrow could run between them; covering counts even for a shape that was close already.
+    const meets = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const crowds = (box: Box): boolean => others.some(o => (!clear(box, [o]) && clear(before, [o])) || (meets(box, o) && !meets(before, o)));
+    // A wider table grows to the left instead, its right edge kept, when only that side has the room.
+    const wider = plan.box.width - before.width;
+    const leftward = { ...plan.box, x: plan.box.x - wider };
+    const frameId = byElement.get(node.element)!.frameId;
+    const frame = frameId ? boxOf(byElement.get(frameId)!) : undefined;
+    if (wider > 0 && crowds(plan.box) && !crowds(leftward) && (!frame || leftward.x >= frame.x)) shiftTable(plan, -wider);
+    if (crowds(plan.box)) warnings.push(`${named(node)} is bigger now and is up against another shape`);
+    obstacles.push(plan.box);
+    for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
+      for (const [id, next] of stretched(group.element, plan.box)) { zones.set(id, next); grownZones.add(id); }
+    }
+  }
   // Stretching must bring in no shape the group does not already hold.
   const shapesOn = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'image'].includes(e.type) && !e.customData?.intent?.group);
   const takesNothingIn = (zoneId: string, box: Box): boolean => [...stretched(zoneId, box)].every(([id, next]) => {
@@ -316,12 +361,22 @@ export async function updateDiagram(args: unknown) {
     if (label) await retext(byElement.get(edge.element)!, label);
     if (style) await updateElementStrict({ id: edge.element, strokeStyle: style } as never);
   }
+  for (const { plan } of tables) {
+    for (const { id, box, text } of plan.moved) {
+      const element = byElement.get(id)!;
+      const bound = boundText.get(id);
+      // The server leaves a shape's own text element where it was, so it goes along by hand.
+      if (bound) await updateElementStrict({ id: bound.id, x: bound.x + box.x - element.x, y: bound.y + box.y - element.y, ...(text === undefined ? {} : { text, originalText: text }) } as never);
+      await updateElementStrict({ id, ...box, ...(!bound && text !== undefined ? { label: { ...element.label, text } } : {}) } as never);
+    }
+  }
   for (const { element, evidence } of evidenceChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, evidence } } as never);
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.
   // A frame clips what it holds, so an arrow that leaves it is left out of every frame.
   const elements = [
+    ...tables.flatMap(t => t.plan.created),
     ...[...placed].flatMap(([id, p]) => {
       const shapes = p.sized.build(p.box.x, p.box.y);
       const shape = shapes.find(e => e.id === id)!;
@@ -343,11 +398,30 @@ export async function updateDiagram(args: unknown) {
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow').map(e => e.id);
-  if (arrows.length) await routeArrowsStrict(arrows);
+  // The server follows a row only for an arrow with start and end, and reroutes it while other rows are still in their old places.
+  // So every elbow arrow on a table is routed again once all is written; a straight or curved one a browser saved, which has
+  // only bindings, has its joined ends moved, so its bends and a free end stay where they are.
+  const resized = new Map(tables.flatMap(t => t.plan.moved.map(m => [m.id, m.box] as const)));
+  const followers = all.filter(e => e.type === 'arrow' && !gone.has(e.id) && arrowEnds(e).some(end => end && resized.has(end)));
+  const elbows = followers.filter(e => (e as { elbowed?: boolean }).elbowed).map(e => e.id);
+  for (const arrow of followers) {
+    const { start, end } = arrow as { start?: unknown; end?: unknown };
+    const update = elbows.includes(arrow.id) || start || end ? undefined : followShapes(arrow, id => (resized.has(id) ? { was: boxOf(byElement.get(id)!), now: resized.get(id)! } : undefined));
+    if (update) await updateElementStrict({ id: arrow.id, ...update } as never);
+  }
+  if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) await updateElementStrict({ id, ...zones.get(id)! } as never);
-  const frameGrew = scope && created.length ? await growFrame(scope, created.filter(e => e.frameId === scope.frame.id)) : undefined;
+  const inFrame = new Map<string, ServerElement[]>();
+  const holds = (frameId: string, element: ServerElement): void => { inFrame.set(frameId, [...(inFrame.get(frameId) ?? []), element]); };
+  if (scope) created.filter(e => e.frameId === scope.frame.id).forEach(e => holds(scope.frame.id, e));
+  for (const { node, plan } of tables) {
+    const card = byElement.get(node.element)!;
+    if (card.frameId) holds(card.frameId, { ...card, ...plan.box });
+  }
+  let frameGrew;
+  for (const [frameId, held] of inFrame) frameGrew = await growFrame(scope?.frame.id === frameId ? scope : await frameScope(frameId), held) ?? frameGrew;
 
-  const touched = new Set([...created.map(e => e.id), ...[...labelChanges, ...colourChanges].map(c => c.node.element)]);
+  const touched = new Set([...created.map(e => e.id), ...[...labelChanges, ...colourChanges, ...tables].map(c => c.node.element)]);
   await selectElements([...touched]);
 
   return {
