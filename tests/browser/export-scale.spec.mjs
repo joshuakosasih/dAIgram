@@ -32,7 +32,14 @@ test('every frame can be downloaded as one zip', async ({ page, request }) => {
   await page.getByRole('button', { name: 'File' }).click();
   await page.getByRole('menuitem', { name: /Export/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Export and share' });
-  await dialog.getByRole('radio', { name: /Every frame/ }).check();
+  await expect(dialog.getByRole('img', { name: 'Preview of the whole canvas' })).toBeVisible();
+  await dialog.getByRole('radio', { name: /A frame/ }).check();
+  await expect(dialog.getByRole('checkbox', { name: /Every frame/ })).toHaveCount(0);
+  await expect(dialog.getByRole('img', { name: 'Preview of First' })).toBeVisible();
+  await dialog.getByRole('radio', { name: 'The whole canvas' }).check();
+  await dialog.getByRole('checkbox', { name: /Every frame/ }).check();
+  await expect(dialog.getByRole('img')).toHaveCount(2);
+  await expect(dialog.getByRole('button', { name: 'Copy' })).toBeDisabled();
   const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
   expect(download.suggestedFilename()).toBe('main-frames.zip');
   const { readFileSync } = await import('node:fs');
