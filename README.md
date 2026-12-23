@@ -182,7 +182,7 @@ Agents work one frame at a time: `frame list`, `describe`, `add`, `apply`, `upda
 
 ## Comments
 
-Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on that point, or on the element under it; the pin follows the element when it moves. A plain right-click is Excalidraw's own menu, and Ctrl or Cmd with a left click follows the link of an element. Click a pin for its thread, where you reply, resolve, reopen or delete. The Comments button lists them all and copies a ready prompt for your agent.
+Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on that point, or on the element under it; the pin follows the element when it moves. A plain right-click is Excalidraw's own menu; **Right-click to comment** (Settings) swaps the two. Ctrl or Cmd with a left click follows the link of an element. Click a pin for its thread, where you reply, resolve, reopen or delete. The Comments button lists them all and copies a ready prompt for your agent.
 
 The agent works through `daigram comment list --open`, which gives each thread with the element it is on, then `comment resolve <id>... --note "<what changed>"`. It can also `add` a question and `reply`. Resolving several at once is one call.
 

@@ -274,6 +274,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const [commentNotice, setCommentNotice] = useState<string | null>(null)
   const [, setViewTick] = useState<number>(0)
   const [renamingFrameId, setRenamingFrameId] = useState<string | null>(null)
+  const [rightClickComments, setRightClickComments] = useState<boolean>(() => {
+    try { return window.localStorage.getItem('daigram-right-click') === 'comment' } catch { return false }
+  })
   const [dimFrames, setDimFrames] = useState<boolean>(() => {
     try { return window.localStorage.getItem('daigram-dim-frames') !== 'off' } catch { return true }
   })
@@ -908,6 +911,13 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     })
   }
 
+  const toggleRightClick = (): void => {
+    setRightClickComments((on) => {
+      try { window.localStorage.setItem('daigram-right-click', on ? 'menu' : 'comment') } catch { /* per-viewer convenience only */ }
+      return !on
+    })
+  }
+
   const openCommentsByFrame = new Map(frames.map((p) => [p.id, comments.filter((c) => {
     if (c.status !== 'open') return false
     const anchor = sceneElements.find((e) => e.id === c.anchorElementId)
@@ -1468,6 +1478,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   ]
   const settingsItems: MenuItem[] = [
     { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
+    { label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments },
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   const fileLinks = navLinks.filter((link) => link.group === 'file')
@@ -1699,8 +1710,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             setCommentDraft(null)
           }}
           onContextMenuCapture={(event) => {
-            // A comment is Ctrl+right-click (Cmd on a Mac). Any other right-click, the menu key and a touch long-press are Excalidraw's own menu.
-            if (!(event.ctrlKey || event.metaKey) || event.button !== 2) return
+            // A comment is Ctrl+right-click (Cmd on a Mac) and a plain right-click is Excalidraw's menu, or the other way round by the
+            // setting. The menu key and a touch long-press are always the menu, as is a right-click on a text being typed.
+            if ((event.ctrlKey || event.metaKey) === rightClickComments || event.button !== 2) return
+            if (rightClickComments && !(event.target instanceof Element && event.target.matches('canvas.interactive'))) return
             event.preventDefault()
             event.stopPropagation()
             // Excalidraw's own handler clears the pressed state; without it the canvas stays busy and holds agent updates.
@@ -1895,6 +1908,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             onOpen={focusComment}
             onCopyPrompt={() => void copyAgentPrompt()}
             onAskAi={askAi}
+            rightClickComments={rightClickComments}
           />
         )}
         <AiDrawer
