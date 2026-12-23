@@ -96,6 +96,7 @@ test('a link to another host is not followed, a shape on top hides the link unde
 
 test('one scroll notch during a glide stops it', async ({ page, request }) => {
   const RED = [255, 201, 201]; // #ffc9c9
+  await page.clock.install();
   await open(page, request);
   const start = await paintedBox(page, BLUE);
   await ctrlClick(page, start, 'Control');
@@ -104,10 +105,14 @@ test('one scroll notch during a glide stops it', async ({ page, request }) => {
   await page.getByRole('button', { name: '← Back' }).click();
   await page.waitForTimeout(900);
 
+  // The glide runs on the page's clock: held, a busy machine cannot let it arrive before the wheel does.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await ctrlClick(page, start, 'Control');
-  await page.waitForTimeout(100);
+  await page.clock.runFor(250);
+  await page.evaluate(() => { window.__wheeled = new Promise(done => window.addEventListener('wheel', done, { once: true })); });
   await page.mouse.wheel(0, 40);
-  await page.waitForTimeout(900);
+  await page.evaluate(() => window.__wheeled);
+  await page.clock.runFor(900);
   const stopped = await paintedBox(page, RED);
   expect(stopped === null || Math.abs(stopped.left - arrived.left) > 20, 'the view stayed short of the target').toBe(true);
 });
