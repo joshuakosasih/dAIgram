@@ -50,3 +50,16 @@ test('a failed auto-save says so, and Save now clears it once it gets through', 
   await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await expect(page.getByText('Not saved')).toHaveCount(0);
 });
+
+test('a failed auto-save is not replaced by the Saved of a save before it', async ({ page, request }) => {
+  await open(page, request, [box('b', 300, 300, 100)]);
+  await page.mouse.click(400, 402);
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
+  await expect(page.locator('.sync-success')).toBeVisible();
+  await page.route('**/api/elements/sync', route => route.fulfill({ status: 500, json: { success: false, error: 'disk full' } }));
+  await page.mouse.click(400, 402);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText('Not saved')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByText('Not saved')).toBeVisible();
+});

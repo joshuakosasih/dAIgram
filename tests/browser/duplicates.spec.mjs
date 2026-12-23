@@ -55,3 +55,43 @@ test('an element cut and pasted keeps the link that leads to it', async ({ page,
   const [go, pasted] = ['go', null].map(id => saved(request).then(all => all.find(e => id ? e.id === id : e.id !== 'go')));
   expect((await go).link).toBe(`?element=${(await pasted).id}`);
 });
+
+async function copyAndPaste(page, request, count) {
+  const canvas = await page.locator('canvas.interactive').boundingBox();
+  await press(page, 'Control+c');
+  await page.mouse.move(canvas.x + 800, canvas.y + 400);
+  await press(page, 'Control+v');
+  await expect.poll(async () => (await saved(request)).length).toBe(count);
+  return saved(request);
+}
+
+test('linked elements pasted into a frame belong to it', async ({ page, request }) => {
+  await open(page, request, [
+    { ...box('a', 50, null, 'a0', '?element=b'), width: 100 }, { ...box('b', 200, null, 'a1', '?element=a'), width: 100 },
+    { ...frame('f', 'Into', 500, 'a2'), y: 150, width: 700, height: 500 }
+  ]);
+  const canvas = await page.locator('canvas.interactive').boundingBox();
+  await page.mouse.move(canvas.x + 20, canvas.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + 200, canvas.y + 300);
+  await page.mouse.move(canvas.x + 350, canvas.y + 400);
+  await page.mouse.up();
+  const fresh = (await copyAndPaste(page, request, 5)).filter(e => !['a', 'b', 'f'].includes(e.id));
+  expect(fresh.map(e => e.frameId)).toEqual(['f', 'f']);
+  expect(fresh.map(e => e.link).sort()).toEqual(fresh.map(e => `?element=${e.id}`).sort());
+});
+
+test('a link to another canvas and a malformed one are left as they are by a paste', async ({ page, request }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const links = ['/c/other?element=target', 'https://shop.test/?element=50%'];
+  await open(page, request, [
+    box('away', 50, null, 'a0', links[0]), box('odd', 370, null, 'a1', links[1]), box('target', 690, null, 'a2', null)
+  ]);
+  const canvas = await page.locator('canvas.interactive').boundingBox();
+  await page.mouse.click(canvas.x + 640, canvas.y + 700);
+  await press(page, 'Control+a');
+  const all = await copyAndPaste(page, request, 6);
+  expect(all.map(e => e.link).filter(Boolean).sort()).toEqual([...links, ...links].sort());
+  expect(errors).toEqual([]);
+});

@@ -1376,7 +1376,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         } else {
           setSyncStatus('success')
           // Reset status after 2 seconds
-          setTimeout(() => setSyncStatus('idle'), 2000)
+          setTimeout(() => setSyncStatus((status) => (status === 'success' ? 'idle' : status)), 2000)
         }
       } else {
         const error: ApiResponse = await response.json()

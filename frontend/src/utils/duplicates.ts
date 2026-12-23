@@ -1,8 +1,7 @@
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { listFrames, uniqueFrameName } from './frames'
+import { linkedId } from './links'
 import { touch } from './touch'
-
-const ELEMENT_LINK = /[?&]element=([^&#]+)/
 
 // Excalidraw does not say which element a copy was made from, so it is matched by what a copy keeps.
 const signature = (e: ExcalidrawElement): string =>
@@ -42,9 +41,10 @@ export function withCopiesRelinked(
   let changed = false
   const result = next.map((e) => {
     const patch: { link?: string; name?: string } = {}
-    const target = e.link ? ELEMENT_LINK.exec(e.link)?.[1] : undefined
-    const copy = target ? copyOf.get(decodeURIComponent(target)) : undefined
-    if (copy && (copies.has(e.id) || !live.has(decodeURIComponent(target!)))) patch.link = `?element=${encodeURIComponent(copy)}`
+    // Only a link to this canvas: one to another canvas names an element there, even where an id here is the same.
+    const target = linkedId(e.link)
+    const copy = target ? copyOf.get(target) : undefined
+    if (copy && (copies.has(e.id) || !live.has(target!))) patch.link = `?element=${encodeURIComponent(copy)}`
     if (copies.has(e.id) && e.type === 'frame' && e.name) {
       const name = uniqueFrameName(frames, e.name)
       frames.push({ ...e, name })
@@ -52,7 +52,8 @@ export function withCopiesRelinked(
     }
     if (patch.link === undefined && patch.name === undefined) return e
     changed = true
-    return touch(e, patch as Partial<ExcalidrawElement>)
+    // Excalidraw goes on to change the copies it made (it puts them in the frame pasted into), so they stay the same objects.
+    return copies.has(e.id) ? Object.assign(e, patch) : touch(e, patch as Partial<ExcalidrawElement>)
   })
   return changed ? result : undefined
 }
