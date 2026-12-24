@@ -58,7 +58,8 @@ export function inlineSymbolImages(svg: string): string {
 
 export function svgToPng(svg: string, options: PngOptions): PngResult {
   const { Resvg } = loadResvg();
-  const resvg = new Resvg(inlineSymbolImages(svg), {
+  // Given as it is: rewriting here would undo the caller's check of what the document refers to.
+  const resvg = new Resvg(svg, {
     fitTo: { mode: 'zoom', value: options.scale },
     font: {
       loadSystemFonts: options.loadSystemFonts,

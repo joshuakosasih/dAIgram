@@ -21,6 +21,7 @@ import {
   ElementUpdatedMessage,
   ElementDeletedMessage,
   BatchCreatedMessage,
+  ElementsSyncedMessage,
   SyncStatusMessage,
   InitialElementsMessage,
   Snapshot,
@@ -44,7 +45,9 @@ import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
-import { renderScene, RenderError, MAX_SCALE } from './core/render/index.js';
+import { applySceneChanges } from './core/scene-merge.js';
+import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
+import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
 import { findFrame, inFrame, listFrames } from './core/frames.js';
 import { convertMermaid, MermaidInputError } from './core/render/excalidraw-node/mermaid.js';
@@ -194,6 +197,8 @@ function normalizeLineBreakMarkup(text: string): string {
 
 function prepareFileWrites(canvas: Canvas, fileList: unknown[]): ExcalidrawFile[] {
   const durable = durableStateEnabled();
+  // Every entry, also one that is skipped below: the request is broadcast to the tabs as it came.
+  assertDataUrls(fileList);
 
   // Preserve the pre-persistence endpoint exactly when durability is disabled:
   // valid entries overwrite in request order, omitted metadata uses the same
@@ -274,6 +279,7 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   canvas.files.forEach((f, id) => { filesObj[id] = f; });
   const initialMessage: InitialElementsMessage & { files?: Record<string, ExcalidrawFile> } = {
     type: 'initial_elements',
+    epoch: epochOf(canvas),
     elements: Array.from(canvas.elements.values()),
     ...(canvas.files.size > 0 ? { files: filesObj } : {})
   };
@@ -480,6 +486,7 @@ app.get('/api/elements', (req: Request, res: Response) => {
     res.json({
       success: true,
       elements: elementsArray,
+      epoch: epochOf(canvas),
       count: elementsArray.length
     });
   } catch (error) {
@@ -600,7 +607,12 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       // The size kept is that of the old text: a label in a shape loses it, so the checker wraps it to the shape; a free text gets an estimate.
       if (updatedElement.text !== existingElement.text && !['width', 'height'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
         if (updatedElement.containerId) { delete updatedElement.width; delete updatedElement.height; }
-        else Object.assign(updatedElement, estimatedTextSize(String(updatedElement.text ?? ''), Number(updatedElement.fontSize ?? 20)));
+        else {
+          // A text kept to a width wraps to it, so only its height follows the text.
+          const fixed = (updatedElement as { autoResize?: boolean }).autoResize === false && updatedElement.width ? updatedElement.width : undefined;
+          const size = estimatedTextSize(String(updatedElement.text ?? ''), Number(updatedElement.fontSize ?? 20), fixed);
+          Object.assign(updatedElement, fixed ? { height: size.height } : size);
+        }
       }
     }
 
@@ -655,6 +667,11 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
   }
 });
 
+// Counts the clears and replacements of a canvas, so that changes made before one are not applied after it.
+const epochs = new WeakMap<Canvas, number>();
+const epochOf = (canvas: Canvas): number => epochs.get(canvas) ?? 0;
+const nextEpoch = (canvas: Canvas): void => { epochs.set(canvas, epochOf(canvas) + 1); };
+
 // A clear or replace cannot be undone, so the scene it discards is kept as a snapshot first. Call inside commitCanvasMutation.
 const SAFETY_COPIES = 3;
 const SAFETY_PREFIX = 'auto-';
@@ -673,9 +690,11 @@ app.delete('/api/elements/clear', (req: Request, res: Response) => {
   try {
     const count = canvas.elements.size;
     commitCanvasMutation(canvas, () => { keepSafetyCopy(canvas); canvas.elements.clear(); });
+    nextEpoch(canvas);
 
     broadcast(canvas, {
       type: 'canvas_cleared',
+      epoch: epochOf(canvas),
       timestamp: new Date().toISOString()
     });
 
@@ -1034,8 +1053,10 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
 
     // Publish only after clear + replacement have reached one checkpoint.
     if (replace) {
+      nextEpoch(canvas);
       broadcast(canvas, {
         type: 'canvas_cleared',
+        epoch: epochOf(canvas),
         timestamp: new Date().toISOString()
       });
       logger.info(`Canvas replaced: ${replacedCount} existing elements removed`);
@@ -1135,9 +1156,8 @@ app.post('/api/elements/order', (req: Request, res: Response) => {
     canvas.elements.clear();
     ordered.forEach(element => canvas.elements.set(element.id, element));
   });
-  // The same two messages a replacement sends: a client takes the new order from them.
-  broadcast(canvas, { type: 'canvas_cleared', timestamp: new Date().toISOString() });
-  broadcast(canvas, { type: 'elements_batch_created', elements: ordered } as BatchCreatedMessage);
+  // Not a clear and a batch: a tab would drop its unsaved edits on the clear.
+  broadcast(canvas, { type: 'elements_synced', epoch: epochOf(canvas), elements: ordered, deletedIds: [], order: ordered.map(e => e.id) } satisfies ElementsSyncedMessage);
   res.json({ success: true, count: picked.length });
 });
 
@@ -1251,74 +1271,84 @@ app.post('/api/import', express.raw({ type: ['image/png', 'application/octet-str
   }
 });
 
-// Sync elements from frontend (overwrite sync)
+// Two forms. `changes` is what an editor page sends: only what it changed, merged element by element, so pages do not
+// undo each other or the API. `elements` replaces the whole scene, for scripts.
 app.post('/api/elements/sync', (req: Request, res: Response) => {
   const canvas = req.canvas;
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const { elements: frontendElements, timestamp } = body;
+    const { elements: replacement, changes, from, timestamp } = body;
 
     // Validate input data
-    if (!Array.isArray(frontendElements)) {
+    const isElement = (e: any): boolean => !!e && typeof e.id === 'string' && !!e.id && typeof e.type === 'string';
+    if (changes !== undefined) {
+      if (!Array.isArray(changes?.upserts) || !changes.upserts.every((u: any) => isElement(u?.element)) ||
+          !Array.isArray(changes.deletes) || !changes.deletes.every((d: any) => typeof d?.id === 'string') ||
+          (changes.order !== undefined && !Array.isArray(changes.order))) {
+        return res.status(400).json({ success: false, error: 'Expected changes to be { upserts: [{ element, base? }], deletes: [{ id, base }], order? }' });
+      }
+    } else if (!Array.isArray(replacement)) {
       return res.status(400).json({
         success: false,
         error: 'Expected elements to be an array'
       });
     }
 
-    logger.info(`Sync request received: ${frontendElements.length} elements`, {
-      timestamp,
-      elementCount: frontendElements.length
-    });
+    const received: number = changes ? changes.upserts.length + changes.deletes.length : replacement.length;
+    logger.info(`Sync request received: ${received} ${changes ? 'changes' : 'elements'}`, { timestamp });
+
+    if (changes?.epoch !== undefined && changes.epoch !== epochOf(canvas)) {
+      return res.status(409).json({ success: false, error: 'The canvas was cleared or replaced since these changes were made', epoch: epochOf(canvas) });
+    }
 
     // Record element count before sync
     const beforeCount = canvas.elements.size;
-    let successCount = 0;
-    const processedElements: ServerElement[] = [];
+    // Add server metadata
+    const stamp = (element: any): ServerElement => ({
+      ...element,
+      syncedAt: new Date().toISOString(),
+      source: 'frontend_sync',
+      syncTimestamp: timestamp
+    });
+    let touched: string[] = [];
 
     commitCanvasMutation(canvas, () => {
-      if (frontendElements.length === 0) keepSafetyCopy(canvas);
+      let next: ServerElement[];
+      if (changes) {
+        const stamped = { ...changes, upserts: changes.upserts.map((u: any) => ({ ...u, element: stamp(u.element) })) };
+        ({ elements: next, touched } = applySceneChanges<ServerElement>(canvas.elements, stamped));
+      } else {
+        next = replacement.map((element: any) => ({ ...stamp(element), id: element.id || generateId(), version: 1 }));
+        touched = [...canvas.elements.keys(), ...next.map(e => e.id)];
+      }
+      if (next.length === 0) keepSafetyCopy(canvas);
       canvas.elements.clear();
-      frontendElements.forEach((element: any, index: number) => {
-        try {
-          // Ensure element has ID, generate one if missing
-          const elementId = element.id || generateId();
-
-          // Add server metadata
-          const processedElement: ServerElement = {
-            ...element,
-            id: elementId,
-            syncedAt: new Date().toISOString(),
-            source: 'frontend_sync',
-            syncTimestamp: timestamp,
-            version: 1
-          };
-
-          canvas.elements.set(elementId, processedElement);
-          processedElements.push(processedElement);
-          successCount++;
-        } catch (elementError) {
-          logger.warn(`Failed to process element ${index}:`, elementError);
-        }
-      });
+      next.forEach(element => canvas.elements.set(element.id, element));
     });
 
-    logger.info(`Cleared existing elements: ${beforeCount} elements removed`);
-    logger.info(`Sync completed: ${successCount}/${frontendElements.length} elements synced`);
+    if (!changes) nextEpoch(canvas);
 
-    // 3. Broadcast sync event to all WebSocket clients
+    logger.info(`Sync completed: ${beforeCount} elements before, ${canvas.elements.size} after`);
+
+    // 3. Tell every tab what these elements are now; the one that sent them knows its answer by `from`.
+    const ids = [...new Set(touched)];
     broadcast(canvas, {
       type: 'elements_synced',
-      count: successCount,
+      epoch: epochOf(canvas),
+      from,
+      elements: ids.flatMap(id => canvas.elements.get(id) ?? []),
+      deletedIds: ids.filter(id => !canvas.elements.has(id)),
+      order: [...canvas.elements.keys()],
+      count: canvas.elements.size,
       timestamp: new Date().toISOString(),
       source: 'manual_sync'
-    });
+    } satisfies ElementsSyncedMessage);
 
     // 4. Return sync results
     res.json({
       success: true,
-      message: `Successfully synced ${successCount} elements`,
-      count: successCount,
+      message: `Successfully synced ${received} ${changes ? 'changes' : 'elements'}`,
+      count: received,
       syncedAt: new Date().toISOString(),
       beforeCount,
       afterCount: canvas.elements.size
@@ -1326,7 +1356,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
 
   } catch (error) {
     logger.error('Sync error:', error);
-    res.status(500).json({
+    res.status(mutationErrorStatus(error, 500)).json({
       success: false,
       error: (error as Error).message,
       details: 'Internal server error during sync operation'
@@ -1362,7 +1392,7 @@ app.post('/api/files', (req: Request, res: Response) => {
     res.json({ success: true, count: fileList.length });
   } catch (error) {
     logger.error('Error storing canvas files:', error);
-    if (!durableStateEnabled()) throw error;
+    if (!durableStateEnabled() && !(error instanceof ImageSourceError)) throw error;
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
       error: (error as Error).message
@@ -1445,6 +1475,7 @@ function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<
   canvas.files.forEach((f, id) => { filesObj[id] = f; });
   broadcast(canvas, {
     type: 'initial_elements',
+    epoch: epochOf(canvas),
     elements: Array.from(canvas.elements.values()),
     forExport: true,
     ...(canvas.files.size > 0 ? { files: filesObj } : {})
@@ -1457,7 +1488,7 @@ function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<
       requestId,
       format,
       background: background ?? true,
-      options: { background, ...rest }
+      options: { background, ...rest, maxDimension: maxDimension() }
     });
   }, 800);
 

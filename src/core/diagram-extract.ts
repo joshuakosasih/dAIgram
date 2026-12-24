@@ -1,5 +1,5 @@
 import type { ServerElement } from '../types.js';
-import { CARDINALITIES } from './diagram-layout.js';
+import { CARDINALITIES, wrapDecision } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
@@ -24,7 +24,7 @@ const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { id?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
+interface Intent { id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -93,7 +93,17 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const warnings: string[] = [];
   const boundText = new Map<string, Loose>();
   for (const element of elements) if (element.type === 'text' && element.containerId) boundText.set(element.containerId, element);
-  const textOf = (element: Loose): string => String(boundText.get(element.id)?.text ?? element.label?.text ?? element.text ?? '').trim();
+  // A bound text's `text` has the line breaks the editor wrapped it with; `originalText` is what was typed. One left behind
+  // by an update of `text` alone differs in more than its spacing.
+  const typed = (bound: ServerElement | undefined): string | undefined => {
+    const [shown, original] = [bound?.text, bound?.originalText];
+    return typeof original === 'string' && original.replace(/\s/g, '') === String(shown).replace(/\s/g, '') ? original : shown;
+  };
+  const textOf = (element: Loose): string => {
+    const text = String(typed(boundText.get(element.id)) ?? element.label?.text ?? element.text ?? '').trim();
+    const given = intentOf(element).label;
+    return given && text === wrapDecision(given).text ? given : text;
+  };
   const frameNames = new Map(elements.filter(e => e.type === 'frame').map(e => [e.id, String(e.name ?? '')]));
 
   // A card's header and body, and a zone's title, are elements of their own. They belong to the card or zone that holds them,
@@ -193,8 +203,13 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
 
   // Text written inside a shape (a class's members, an ER table's rows) is that shape's body; texts on one line make one row.
   // Text on a card, which has its body already, stays a note rather than going to the shape behind the card.
-  const innermost = (inner: ServerElement, inside: (holder: ServerElement, inner: ServerElement) => boolean): ExtractedNode | undefined =>
-    nodes.filter(n => inside(byElement.get(n.element)!, inner)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
+  const innermost = (inner: ServerElement, inside: (holder: ServerElement, inner: ServerElement) => boolean): ExtractedNode | undefined => {
+    let found: ExtractedNode | undefined;
+    for (const node of nodes) {
+      if (inside(byElement.get(node.element)!, inner) && (!found || area(byElement.get(node.element)!) < area(byElement.get(found.element)!))) found = node;
+    }
+    return found;
+  };
   const rowsOf = new Map<ExtractedNode, Loose[]>();
   for (const text of loose) {
     const owner = innermost(text, holds);
