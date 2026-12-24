@@ -133,7 +133,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
   const filename = zipped ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
 
   // Drawn as the file will be, but at 1x and without the scene. Never by the browser tab, which would reload the canvas in every open page.
-  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node', ...(settledWatermark === null ? { watermark: undefined } : { watermark: settledWatermark }) })
+  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node', watermark: settledWatermark ?? undefined })
   const shots: Shot[] = zipped
     ? frames.map((f) => ({ name: f.name, body: preview({ ...request(), frameId: f.id }) }))
     : [{ name: scope === 'frame' && frame ? frame.name : scope === 'selection' ? 'the selection' : 'the whole canvas', body: preview(request()) }]

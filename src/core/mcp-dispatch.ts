@@ -54,6 +54,7 @@ import { describeComments, resolveComments } from './comment-ops.js';
 import { fromFrameSpace, toFrameSpace } from './frames.js';
 import { exportToExcalidrawUrl } from './share-url.js';
 import { prepareFeedback } from './feedback.js';
+import { WATERMARK_MAX_LENGTH } from './watermark.js';
 import { DIAGRAM_DESIGN_GUIDE } from './design-guide.js';
 import { sceneState, ensureCanvasReadyForMcpTool, toolNeedsCanvasBeforeDispatch } from './canvas-state.js';
 
@@ -69,7 +70,7 @@ const imageRenderParams = {
   elementIds: z.array(z.string()).min(1).optional(),
   frameId: z.string().optional(),
   embedScene: z.boolean().default(false),
-  watermark: z.string().max(200).optional()
+  watermark: z.string().max(WATERMARK_MAX_LENGTH).optional()
 };
 
 // Points schema: accept both {x, y} objects and [x, y] tuples
