@@ -227,6 +227,28 @@ await check('hatched fills too large to draw are refused', async () => {
   await renderScene({ elements: [{ ...huge, fillStyle: 'solid' }], files: {} }, { format: 'svg' });
 });
 
+await check('many hatched shapes of an ordinary size still render', async () => {
+  const boxes = Array.from({ length: 4000 }, (_, i) => corner(`h${i}`, (i % 60) * 250, Math.floor(i / 60) * 120, { width: 200, height: 80, backgroundColor: '#ffc9c9', fillStyle: 'hachure' }));
+  await renderScene({ elements: boxes, files: {} }, { format: 'svg' });
+});
+
+await check('hatching is measured by its strokes: a thin pen, points larger than the declared size', async () => {
+  const fill = { backgroundColor: '#ffc9c9', fillStyle: 'hachure' };
+  const points = [[0, 0], [3e6, 0], [3e6, 3e6], [0, 3e6], [0, 0]];
+  for (const shape of [
+    corner('thin', 0, 0, { ...fill, width: 200000, height: 200000, strokeWidth: 0.01 }),
+    corner('pen', 0, 0, { ...fill, type: 'freedraw', width: 1, height: 1, points })
+  ]) {
+    await assert.rejects(renderScene({ elements: [shape], files: {} }, { format: 'svg' }), RenderError, shape.id);
+  }
+});
+
+await check('a frame export counts only the hatching on the frame', async () => {
+  const fill = { backgroundColor: '#ffc9c9', fillStyle: 'hachure' };
+  const elements = [{ id: 'f', type: 'frame', x: 0, y: 0, width: 300, height: 200 }, corner('in', 20, 20, { ...fill, frameId: 'f' }), corner('out', 5000, 5000, { ...fill, width: 3e6, height: 3e6 })];
+  await renderScene({ elements, files: {} }, { format: 'png', frameId: 'f' });
+});
+
 await check('what Excalidraw discards on opening a scene does not fail a render', async () => {
   const unseen = [
     { id: 'arrow', type: 'arrow', x: 5, y: 5, points: [[0, 0]], label: { text: 'dot' } },

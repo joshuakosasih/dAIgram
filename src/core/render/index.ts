@@ -1,4 +1,4 @@
-import { prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
+import { overlapping, prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
 import { svgToPngIsolated } from './png.js';
 import { inlineSvgImages } from './svg-images.js';
 import { embedPngScene } from '../png-scene.js';
@@ -62,7 +62,7 @@ export class RenderError extends Error {
 export const MAX_SCALE = 4;
 export const DEFAULT_PADDING = 10;
 export const DEFAULT_MAX_DIMENSION = 8192;
-const MAX_HATCHED = 1_000_000;
+const MAX_HATCH_STROKES = 500_000;
 // Past this the rasterizer's arithmetic fails, so no scale can help.
 const MAX_EXTENT = 1e12;
 
@@ -131,11 +131,28 @@ export function findFrame(elements: Record<string, any>[], frameId: string): Rec
   return frame;
 }
 
-// A hatched fill is drawn stroke by stroke, so its cost grows with the shape's size, in this process and at any scale.
+// A hatched fill is drawn stroke by stroke, so its cost grows with the number of strokes, in this process and at any scale.
+function hatchStrokes(element: Record<string, any>): number {
+  const { type, fillStyle, backgroundColor, points } = element;
+  if (fillStyle === 'solid' || !backgroundColor || backgroundColor === 'transparent' || type === 'text' || type === 'image' || type === 'frame' || type === 'magicframe') return 0;
+  const gap = Math.max(element.strokeWidth * 4, 0.1);
+  let width = Math.abs(element.width);
+  let height = Math.abs(element.height);
+  // Half the way round, as `width + height` is for a box. A line or freehand stroke is filled from its points, whatever size it declares.
+  let reach = width + height;
+  if (points) {
+    const [xs, ys] = [0, 1].map(axis => points.map((p: number[]) => p[axis]!)) as [number[], number[]];
+    const span = (values: number[]) => values.reduce((max, v) => Math.max(max, v), -Infinity) - values.reduce((min, v) => Math.min(min, v), Infinity);
+    const travel = (values: number[]) => values.reduce((sum, v, i) => sum + Math.abs(v - values.at(i - 1)!), 0);
+    [width, height] = [span(xs), span(ys)];
+    reach = (travel(xs) + travel(ys)) / 2;
+  }
+  if (fillStyle === 'dots' || fillStyle === 'dashed' || fillStyle === 'zigzag-line') return (width * height) / (gap * gap);
+  return (reach / gap) * (fillStyle === 'cross-hatch' ? 2 : 1);
+}
+
 function refuseHugeHatching(elements: Record<string, any>[]): void {
-  const hatched = elements.reduce((sum, el) => (el.fillStyle !== 'solid' && el.backgroundColor && el.backgroundColor !== 'transparent'
-    ? sum + Math.abs(el.width) + Math.abs(el.height) : sum), 0);
-  if (hatched > MAX_HATCHED) {
+  if (!(elements.reduce((sum, el) => sum + hatchStrokes(el), 0) <= MAX_HATCH_STROKES)) {
     throw new RenderError('the hatched shapes are too large to draw: give them a solid fill or make them smaller');
   }
 }
@@ -158,7 +175,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   const elements = options.elementIds ? selectElements(live, options.elementIds) : live;
   const exportingFrame = options.frameId ? findFrame(live, options.frameId) : null;
 
-  refuseHugeHatching(elements);
+  refuseHugeHatching(exportingFrame ? await overlapping(elements, exportingFrame) : elements);
   let svg = await renderSvgWithExcalidraw(elements, scene.files ?? {}, {
     background: options.background,
     viewBackgroundColor: options.viewBackgroundColor,

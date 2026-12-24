@@ -19,7 +19,8 @@ const drawsNothing = (element: Record<string, any>): boolean => {
 };
 
 /** The elements that show, none of them left on a frame that does not. */
-export function withoutUndrawn<T extends Record<string, any>>(elements: readonly T[]): T[] {
-  const unseen = new Set(elements.filter(drawsNothing).map(el => el.id));
-  return elements.filter(el => !drawsNothing(el)).map(el => (el.frameId && unseen.has(el.frameId) ? { ...el, frameId: null } : el));
+export function withoutUndrawn<T extends Record<string, any>>(elements: readonly T[], keep?: (element: T) => boolean): T[] {
+  const drops = (el: T): boolean => drawsNothing(el) && !keep?.(el);
+  const unseen = new Set(elements.filter(drops).map(el => el.id));
+  return elements.filter(el => !drops(el)).map(el => (el.frameId && unseen.has(el.frameId) ? { ...el, frameId: null } : el));
 }

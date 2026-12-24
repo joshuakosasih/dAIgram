@@ -35,6 +35,12 @@ export async function prepareScene(elements: Record<string, any>[]): Promise<Rec
   return mod.prepareServerScene(withoutUndrawn(elements).map(withDeterministicSeeds));
 }
 
+/** What Excalidraw draws when it exports a frame. */
+export async function overlapping(elements: Record<string, any>[], frame: Record<string, any>): Promise<Record<string, any>[]> {
+  const mod = await loadExcalidrawNode();
+  return mod.elementsOverlappingBBox({ elements, bounds: frame, type: 'overlap' });
+}
+
 export async function serializeSceneForPng(
   elements: Record<string, any>[],
   files: Record<string, any>,
