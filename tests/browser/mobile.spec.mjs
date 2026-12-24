@@ -87,6 +87,21 @@ test('Save now and Clear canvas are behind More', async ({ page }) => {
   await expect(menu).toHaveCount(0);
 });
 
+test('More lists a host\'s links where their group says, and not the export dialog\'s', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [
+    { label: 'Account', href: '/host-account' },
+    { label: 'Shared pictures', href: '/host-shares', group: 'file' },
+    { label: 'GitHub', href: '/host-export', group: 'export' },
+  ] } }));
+  await page.goto('/');
+  await ready(page);
+  await sync(page).tap();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Account' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Shared pictures' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'GitHub' })).toHaveCount(0);
+});
+
 test('Clear canvas is off while the canvas is locked', async ({ page }) => {
   await page.goto('/');
   await ready(page);
