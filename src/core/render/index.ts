@@ -7,6 +7,7 @@ import {
   collectFontEntriesFromSvg,
   fontFaceCss,
   fontFilesFor,
+  getFontEntry,
   needsSystemFonts,
   rewriteFontFamilies,
   withEmbeddedSvgFonts,
@@ -190,9 +191,13 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     padding: options.padding,
     exportingFrame
   });
-  if (options.watermark) svg = watermarkSvg(svg, options.watermark, options.background ? options.viewBackgroundColor : null);
-
+  // The scene's fonts are collected before the watermark's is in the SVG, or it would stand in for the default.
   const fontEntries = withEmbeddedSvgFonts(collectFontEntriesFromSvg(svg), svg);
+  if (options.watermark) {
+    svg = watermarkSvg(svg, options.watermark);
+    const own = getFontEntry(2);
+    if (!fontEntries.some(entry => entry.id === own.id)) fontEntries.push(own);
+  }
   svg = rewriteFontFamilies(svg, fontEntries);
   warnings.push(...substitutedFamilies(fontEntries));
 

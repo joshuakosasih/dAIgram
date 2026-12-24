@@ -1142,9 +1142,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   exportingFrame
                 })
                 const serialized = new XMLSerializer().serializeToString(svg)
-                const svgString = opts.watermark
-                  ? watermarkSvg(serialized, opts.watermark, data.background !== false ? appState.viewBackgroundColor : null)
-                  : serialized
+                const svgString = opts.watermark ? watermarkSvg(serialized, opts.watermark) : serialized
                 await fetch(`${canvasBase}/api/export/image/result`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },

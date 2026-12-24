@@ -407,6 +407,19 @@ await check('watermark: none unless asked for or configured; a strip under the p
   fs.writeFileSync(path.join(outDir, 'watermark.svg'), marked.data);
 });
 
+await check('watermark: a family that is not registered keeps the default font', async () => {
+  const odd = { elements: [{ id: 't', type: 'text', x: 0, y: 0, text: 'Odd family', fontSize: 20, fontFamily: 4 }], files: {} };
+  const { data } = await renderScene(odd, { format: 'svg', watermark: 'Draft' });
+  for (const face of ['Excalifont', 'Liberation Sans']) assert.ok(data.includes(`font-family: "${face}"`), face);
+});
+
+await check('watermark: a see-through background is painted once, over the strip and the added width too', async () => {
+  const box = { elements: [{ id: 'b', type: 'rectangle', x: 0, y: 0, width: 40.5, height: 30.5 }], files: {} };
+  const { data } = await renderScene(box, { format: 'svg', embedFonts: false, viewBackgroundColor: '#ff000080', watermark: 'A line wider than the picture' });
+  const [, width, height] = data.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  assert.deepEqual(data.match(/<rect[^>]*#ff000080[^>]*>/g), [`<rect x="0" y="0" width="${width}" height="${height}" fill="#ff000080"/>`]);
+});
+
 await check('render time: warm render under 500 ms', async () => {
   const t0 = performance.now();
   await renderScene(scene, { format: 'png' });

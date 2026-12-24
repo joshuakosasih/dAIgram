@@ -12,14 +12,14 @@ export async function watermarkPng(png: Blob, text: string, look: { scale: numbe
   canvas.height = Math.round(box.height * look.scale)
   const context = canvas.getContext('2d')!
   const themed = look.dark ? DARK : 'none'
-  if (look.background !== null) {
-    context.filter = themed
-    context.fillStyle = look.background
-    context.fillRect(0, 0, canvas.width, canvas.height)
-  }
-  context.filter = 'none'
   context.drawImage(image, 0, 0)
   context.filter = themed
+  // Only what the tab's picture does not cover: a see-through colour painted twice would show two tones.
+  if (look.background !== null) {
+    context.fillStyle = look.background
+    context.fillRect(0, image.height, canvas.width, canvas.height - image.height)
+    context.fillRect(image.width, 0, canvas.width - image.width, image.height)
+  }
   context.scale(look.scale, look.scale)
   context.font = `${WATERMARK_SIZE}px ${WATERMARK_FAMILY}`
   context.fillStyle = WATERMARK_COLOUR

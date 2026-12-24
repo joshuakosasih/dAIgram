@@ -25,8 +25,8 @@ export function watermarkBox(width: number, height: number, text: string): { wid
 
 const escaped = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** An Excalidraw SVG export with the text added below the drawing. `background` is null for a transparent picture. */
-export function watermarkSvg(svg: string, text: string, background: string | null): string {
+/** An Excalidraw SVG export with the text added below the drawing. */
+export function watermarkSvg(svg: string, text: string): string {
   const root = svg.match(/<svg\b[^>]*>/)?.[0];
   const box = root?.match(/\sviewBox="0 0 ([\d.e+]+) ([\d.e+]+)"/);
   const shown = root?.match(/\swidth="([\d.e+]+)"/);
@@ -38,9 +38,9 @@ export function watermarkSvg(svg: string, text: string, background: string | nul
     .replace(box[0], ` viewBox="0 0 ${made.width} ${made.height}"`)
     .replace(/\swidth="[^"]*"/, ` width="${made.width * scale}"`)
     .replace(/\sheight="[^"]*"/, ` height="${made.height * scale}"`);
-  const under = background === null ? '' : `<rect x="0" y="0" width="${made.width}" height="${made.height}" fill="${escaped(background).replace(/"/g, '&quot;')}"/>`;
   const line = `<text x="${made.x}" y="${made.y}" font-family="${WATERMARK_FAMILY}" font-size="${WATERMARK_SIZE}px" fill="${WATERMARK_COLOUR}" text-anchor="end">${escaped(text)}</text>`;
-  const end = svg.lastIndexOf('</svg>');
-  const start = svg.indexOf(root) + root.length;
-  return `${svg.slice(0, svg.indexOf(root))}${sized}${under}${svg.slice(start, end)}${line}${svg.slice(end)}`;
+  // The background is stretched, not added to: a see-through colour painted twice would show two tones.
+  const drawn = svg.replace(root, () => sized).replace(`<rect x="0" y="0" width="${box[1]}" height="${box[2]}"`, `<rect x="0" y="0" width="${made.width}" height="${made.height}"`);
+  const end = drawn.lastIndexOf('</svg>');
+  return `${drawn.slice(0, end)}${line}${drawn.slice(end)}`;
 }

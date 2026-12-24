@@ -152,3 +152,22 @@ test('a watermark typed in the export dialog is on the picture, from the server 
   const { readFileSync } = await import('node:fs');
   expect(readFileSync(await download.path(), 'utf8')).toContain('>Draft</text>');
 });
+
+test('the tab paints a see-through background once, under its picture and around it', async ({ page }) => {
+  const { build } = await import('esbuild');
+  const built = await build({ entryPoints: ['frontend/src/utils/watermarkPng.ts'], bundle: true, write: false, format: 'iife', globalName: 'drawn' });
+  await page.goto('/');
+  await page.addScriptTag({ content: built.outputFiles[0].text });
+  const alphas = await page.evaluate(async () => {
+    const picture = new OffscreenCanvas(20, 20);
+    const background = 'rgba(255, 0, 0, 0.5)';
+    Object.assign(picture.getContext('2d'), { fillStyle: background }).fillRect(0, 0, 20, 20);
+    const marked = await window.drawn.watermarkPng(await picture.convertToBlob(), 'A line wider than the picture', { scale: 1, background, dark: false });
+    const image = await createImageBitmap(marked);
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    // In the picture, beside it and under it.
+    return [[5, 5], [image.width - 2, 2], [2, image.height - 2]].map(([x, y]) => context.getImageData(x, y, 1, 1).data[3]);
+  });
+  for (const alpha of alphas) expect(Math.abs(alpha - 128)).toBeLessThanOrEqual(1);
+});
