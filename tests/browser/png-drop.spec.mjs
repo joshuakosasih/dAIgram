@@ -7,7 +7,7 @@ test('a picture that carries its scene opens when dropped on the editor, and is 
   const picture = await (await request.post('/api/export/image', { data: { format: 'png', embedScene: true, renderer: 'node' } })).json();
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
 
   // No click first: a file dragged in from outside is the only thing that happens on the page.
   await page.locator('.excalidraw').first().evaluate((target, data) => {
