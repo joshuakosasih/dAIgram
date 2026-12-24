@@ -52,3 +52,28 @@ test('a canvas with frames that already shows some of them keeps its view', asyn
   await expect.poll(() => zoom(page)).toBe(100);
   expect((await paintedBox(page, red)).right).toBeGreaterThan(250);
 });
+
+const phone = { width: 390, height: 760 };
+const arrow = (id, x, y, dx) => ({ ...rect(id, x, y), type: 'arrow', width: Math.abs(dx), height: 0, points: [[0, 0], [dx, 0]] });
+
+test.describe('a phone opening on a canvas where little or nothing is on screen', () => {
+  test.use({ viewport: phone, hasTouch: true, isMobile: true });
+
+  async function shownRed(page, request, elements) {
+    await request.post('/api/elements/sync', { data: { elements } });
+    await page.goto('/');
+    const shape = await settled(page, red);
+    expect(shape.left).toBeGreaterThanOrEqual(0);
+    expect(shape.right).toBeLessThanOrEqual(phone.width);
+  }
+
+  test('does not count a frame around the screen as something to see', async ({ page, request }) => {
+    const big = { ...frame('f', -400, -300), width: 2400, height: 1800 };
+    await shownRed(page, request, [big, { ...filled('a', 1200, 900), frameId: 'f' }]);
+  });
+
+  test('takes the bounds of an arrow running left, not its first point', async ({ page, request }) => {
+    const elements = [frame('f', -1200, 100), filled('a', -1150, 200), filled('b', -350, 200), arrow('w', -350, 240, -600)];
+    await shownRed(page, request, [{ ...elements[0], width: 1100 }, ...elements.slice(1).map(e => ({ ...e, frameId: 'f' }))]);
+  });
+});

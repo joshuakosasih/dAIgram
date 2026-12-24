@@ -8,7 +8,8 @@ import {
   exportToSvg,
   elementsOverlappingBBox,
   hashElementsVersion,
-  useHandleLibrary
+  useHandleLibrary,
+  getCommonBounds,
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
@@ -354,12 +355,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       // Content past the screen on first open reads as cut off. Frames keep their own view, unless it would show nothing at all.
       const content = api.getSceneElements()
       const { scrollX, scrollY, zoom, width, height } = api.getAppState()
-      const boxes = content.map((e) => {
-        const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
-        return { left, top, right: left + e.width * zoom.value, bottom: top + e.height * zoom.value }
-      })
-      const offScreen = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
-      const blank = !boxes.some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
+      // x/y is an arrow's first point, not its corner. A frame paints no more than its edge, so it only counts when there is nothing else.
+      const onScreen = (e: ExcalidrawElement) => {
+        const [x1, y1, x2, y2] = getCommonBounds([e])
+        return { left: (x1 + scrollX) * zoom.value, top: (y1 + scrollY) * zoom.value, right: (x2 + scrollX) * zoom.value, bottom: (y2 + scrollY) * zoom.value }
+      }
+      const offScreen = content.map(onScreen).some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
+      const shapes = content.filter((e) => e.type !== 'frame')
+      const blank = !(shapes.length ? shapes : content).map(onScreen).some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
       if (content.length && (blank || (offScreen && !content.some((e) => e.type === 'frame')))) {
         api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false })
       }
