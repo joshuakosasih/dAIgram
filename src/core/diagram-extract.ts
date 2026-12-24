@@ -193,8 +193,13 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
 
   // Text written inside a shape (a class's members, an ER table's rows) is that shape's body; texts on one line make one row.
   // Text on a card, which has its body already, stays a note rather than going to the shape behind the card.
-  const innermost = (inner: ServerElement, inside: (holder: ServerElement, inner: ServerElement) => boolean): ExtractedNode | undefined =>
-    nodes.filter(n => inside(byElement.get(n.element)!, inner)).sort((a, b) => area(byElement.get(a.element)!) - area(byElement.get(b.element)!))[0];
+  const innermost = (inner: ServerElement, inside: (holder: ServerElement, inner: ServerElement) => boolean): ExtractedNode | undefined => {
+    let found: ExtractedNode | undefined;
+    for (const node of nodes) {
+      if (inside(byElement.get(node.element)!, inner) && (!found || area(byElement.get(node.element)!) < area(byElement.get(found.element)!))) found = node;
+    }
+    return found;
+  };
   const rowsOf = new Map<ExtractedNode, Loose[]>();
   for (const text of loose) {
     const owner = innermost(text, holds);
