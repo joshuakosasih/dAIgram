@@ -229,6 +229,15 @@ export interface BatchCreatedMessage extends WebSocketMessage {
   elements: ServerElement[];
 }
 
+export interface ElementsSyncedMessage extends WebSocketMessage {
+  type: 'elements_synced';
+  /** Required: a tab saves with the epoch of the last news it merged. */
+  epoch: number;
+  elements: ServerElement[];
+  deletedIds: string[];
+  order: string[];
+}
+
 export interface SyncStatusMessage extends WebSocketMessage {
   type: 'sync_status';
   elementCount: number;

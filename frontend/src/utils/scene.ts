@@ -335,6 +335,11 @@ const labelsFollowContainer = <T extends Partial<ExcalidrawElement>>(
       : element
   )
 
+// The editor offers only these. Its drawing library knows others, whose cost has no practical limit, and a scene file can name one.
+const FILL_STYLES = new Set<unknown>(['hachure', 'cross-hatch', 'zigzag', 'solid'])
+const withKnownFill = (element: any): any =>
+  element.fillStyle && !FILL_STYLES.has(element.fillStyle) ? { ...element, fillStyle: 'hachure' } : element
+
 // A successful restore may still silently discard an unsupported or tiny
 // element. Never allow that partial scene to become a full-sync baseline.
 export const assertScenePreserved = (
@@ -396,7 +401,7 @@ export const prepareServerScene = (
     }
   }
 
-  const validated = validateAndFixBindings([...elements])
+  const validated = validateAndFixBindings(elements.map(withKnownFill))
   // Native frames express membership through the children's frameId. The
   // skeleton converter instead requires frame.children and recalculates bounds.
   const skeletons = withStableLabelIds(

@@ -108,7 +108,7 @@ test('auto-sync waits until the gesture is over, then sends the finished scene o
 
   await page.mouse.up();
   await expect.poll(() => syncs.length, { timeout: 8000 }).toBe(1);
-  expect(syncs[0].elements.filter(e => e.type === 'rectangle' && !e.isDeleted)).toHaveLength(1);
+  expect(syncs[0].changes.upserts.filter(u => u.element.type === 'rectangle')).toHaveLength(1);
 });
 
 test('text being edited is not replaced by an incoming update', async ({ page, request }) => {
