@@ -165,6 +165,10 @@ const NO_ANCHORS = new Map<string, Point & { width: number; height: number }>();
 // Excalidraw hides its theme toggle once the theme prop is set.
 const UI_OPTIONS = { canvasActions: { toggleTheme: true } };
 
+// Excalidraw has one or the other: turning either on turns the other off.
+type Snap = 'objects' | 'grid' | 'off'
+const snapState = (snap: Snap) => ({ objectsSnapModeEnabled: snap === 'objects', gridModeEnabled: snap === 'grid' })
+
 interface AppProps {
   canvasId: string
   /** The server refuses this page's writes: it views, follows along and exports. */
@@ -296,6 +300,12 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
   })
   const [dimFrames, setDimFrames] = useState<boolean>(() => {
     try { return window.localStorage.getItem('daigram-dim-frames') !== 'off' } catch { return true }
+  })
+  const [snap, setSnap] = useState<Snap>(() => {
+    try {
+      const saved = window.localStorage.getItem('daigram-snap')
+      return saved === 'grid' || saved === 'off' ? saved : 'objects'
+    } catch { return 'objects' }
   })
   const viewFrameRef = useRef<number>(0)
   const trackViewRef = useRef<boolean>(false)
@@ -1524,6 +1534,9 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
   const toggleTheme = (): void => {
     excalidrawAPI?.updateScene({ appState: { theme: theme === 'dark' ? 'light' : 'dark' } })
   }
+  const toggleSnap = (mode: Exclude<Snap, 'off'>): void => {
+    excalidrawAPI?.updateScene({ appState: snapState(snap === mode ? 'off' : mode) })
+  }
   const fileItems: MenuItem[] = [
     ...(readOnly ? [] : [{ label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked }]),
     { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
@@ -1534,7 +1547,11 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
   ]
   const settingsItems: MenuItem[] = [
     { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
-    ...(readOnly ? [] : [{ label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }]),
+    ...(readOnly ? [] : [
+      { label: 'Snap to objects', run: () => toggleSnap('objects'), checked: snap === 'objects', disabled: !excalidrawAPI },
+      { label: 'Snap to grid', run: () => toggleSnap('grid'), checked: snap === 'grid', disabled: !excalidrawAPI },
+      { label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }
+    ]),
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   const fileLinks = navLinks.filter((link) => link.group === 'file')
@@ -1833,6 +1850,12 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   console.warn('Failed to save theme to localStorage:', error)
                 }
               }
+              // Alt+S, Ctrl+' and the canvas menu change it too, so what Excalidraw says is what is remembered.
+              const snapped: Snap = appState.gridModeEnabled ? 'grid' : appState.objectsSnapModeEnabled ? 'objects' : 'off'
+              if (snapped !== snap) {
+                setSnap(snapped)
+                try { window.localStorage.setItem('daigram-snap', snapped) } catch { /* per-viewer convenience only */ }
+              }
               if (appState?.selectedElementIds && websocketRef.current?.readyState === WebSocket.OPEN) {
                 const selectedIds = Object.keys(appState.selectedElementIds)
                   .filter((id) => appState.selectedElementIds[id])
@@ -1887,6 +1910,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
               elements: [],
               appState: {
                 theme,
+                ...snapState(snap),
                 // A picture that carries its scene can be opened again; the export dialog still lets the user turn it off.
                 exportEmbedScene: true
               }
