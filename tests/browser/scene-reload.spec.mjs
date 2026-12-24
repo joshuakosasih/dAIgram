@@ -440,8 +440,13 @@ test('normal select-all deletion can still autosync an empty scene', async ({ pa
   await page.keyboard.press('v');
   await page.keyboard.press('ControlOrMeta+a');
   // A selected frame goes with what is on it, after asking.
-  page.once('dialog', d => d.accept());
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.accept(); });
+  const writes = recordSyncWrites(page);
   await page.keyboard.press('Delete');
+  // Checked in turn, so that a failure says whether the key, the save or the server lost the deletion.
+  await expect.poll(() => asked).toContain('repro-frame');
+  await expect.poll(() => writes.flatMap(r => r.postDataJSON().changes?.deletes ?? []).length).toBe(3);
   await expect.poll(() => serverScene(request)).toEqual([]);
   await page.reload();
   expect(await sync(page, request)).toEqual([]);
