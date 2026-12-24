@@ -193,6 +193,8 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 
 ## Environment variables
 
+The `AI_*` variables are listed in [Built-in AI](ai.md).
+
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `EXPRESS_SERVER_URL` | URL of the canvas server | `http://127.0.0.1:3000` |
@@ -235,8 +237,6 @@ The canvas server binds `127.0.0.1` only by default. If you expose it on a netwo
 ### Cross-site protection
 
 Any website you visit can send requests to `localhost`, and a WebSocket ignores CORS. The `/api` routes and the WebSocket therefore refuse browser requests that come from another site (`Sec-Fetch-Site`), carry a foreign `Origin`, or, on a loopback bind, use a Host name other than `localhost`, `127.0.0.1` or `[::1]` (DNS rebinding). The canvas page, the CLI and curl are unaffected. To let another web app call the API, list its origin in `ALLOWED_ORIGINS`. On a non-loopback bind (`HOST=0.0.0.0`, Docker) the Host name check is skipped, so put authentication in front. For `npm run dev`, no setting is needed: the Vite proxy keeps the page's own origin.
-
-Updates from the CLI or an agent are held while you drag, draw or edit text, and applied in order when you finish. An unfinished multi-point line or an open text box holds them until you finish it, with no time limit; only queued viewport and export requests are dropped after 10 seconds.
 
 ### Read-only requests
 
@@ -283,7 +283,7 @@ Then configure the local MCP process against the local end of the tunnel. The UR
 
 Start the tunnel before the MCP client and leave it open while tools run. In this example the MCP process and browser run on the workstation, so both can use `http://127.0.0.1:13000`; the WebSocket also follows the page's host and port. `127.0.0.1` always means the machine or container running that process. If the MCP process runs in a container, the workstation's loopback tunnel is not that container's loopback: run the tunnel in the same network namespace as the MCP process, or configure a canvas address that is reachable from the container and protect any listener exposed beyond loopback.
 
-If an Open WebUI, LM Studio, or other MCP client setup accepts only HTTP-based MCP connections, it cannot use the canvas URL in place of MCP. It needs a separately configured stdio-to-HTTP MCP bridge in front of this stdio server; bridge setup and client transport support are outside this project.
+A client that accepts only HTTP connects to `/mcp`; one that needs the older `/sse` transport needs a bridge.
 
 As a direct-LAN alternative, run the canvas process with an explicit non-loopback bind, for example from a built source checkout: `HOST=0.0.0.0 PORT=3000 node dist/server.js`. Then set the MCP process's `EXPRESS_SERVER_URL` to `http://canvas-host:3000`. The canvas container already binds `HOST=0.0.0.0`, and Compose publishes `3000:3000`; scope that port mapping or bind it to a trusted interface when possible. The CLI `start` command only auto-starts a loopback canvas, so it is not the way to create this LAN listener. The source default remains `HOST=127.0.0.1`.
 
@@ -310,7 +310,7 @@ The data-directory lock grants one process exclusive ownership of that durable s
 
 ## From source
 
-From source (Node >= 20.3):
+Needs Node 20.3 or newer.
 
 ```bash
 npm ci

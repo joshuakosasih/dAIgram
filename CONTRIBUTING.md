@@ -15,9 +15,7 @@ responses, clearing/deletion, Mermaid imports, SVG export, dropped images, and
 text measurement after fonts load. They refuse to reuse an existing server; set
 `CANVAS_TEST_PORT` if port 51910 is occupied.
 
-The MCP stdio wire test:
-
-Drives `dist/index.js` with raw JSON-RPC frames and checks both protocol eras:
+The MCP stdio wire test drives `dist/index.js` with raw JSON-RPC frames and checks both protocol eras:
 `server/discover`, tool calls sent without any handshake, refusal of unsupported
 protocol revisions and malformed `_meta` envelopes, and the legacy `initialize`
 path.

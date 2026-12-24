@@ -20,6 +20,8 @@ Agents work one frame at a time: `frame list`, `describe`, `add`, `apply`, `upda
 
 Several tabs, and agents, can work on one canvas at once. A tab saves only what it changed and takes in everyone else's changes around its unsaved ones. Two changes to one element are settled by the element's version (the other properties are not merged), and an edit beats a deletion. Clearing the canvas, restoring a snapshot and replacing it by import (or `batch` with `replace`) discard what tabs had not saved yet; replacing it through `/api/elements/sync` with `{elements}` keeps their unsaved edits.
 
+Updates from the CLI or an agent are held while you drag, draw or edit text, and applied in order when you finish. An unfinished multi-point line or an open text box holds them until you finish it, with no time limit; only queued viewport and export requests are dropped after 10 seconds.
+
 ## Comments
 
 Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on that point, or on the element under it; the pin follows the element when it moves. A plain right-click is Excalidraw's own menu; **Right-click to comment** (Settings) swaps the two. Ctrl or Cmd with a left click follows the link of an element. Click a pin for its thread, where you reply, resolve, reopen or delete. The Comments button lists them all and copies a ready prompt for your agent.
