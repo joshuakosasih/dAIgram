@@ -180,6 +180,24 @@ try {
   await check('GET /api/evidence gives the page the address template of the server', async () => {
     assert.deepEqual(await (await fetch(`${base}/api/evidence`)).json(), { urlTemplate: 'vscode://file/repo/{file}:{start}' });
   });
+  await check('POST /api/evidence/check checks against the files the caller sends, not the server\'s disk', async () => {
+    const post = async body => {
+      const response = await fetch(`${base}/api/evidence/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, ...await response.json() };
+    };
+    const made = await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [
+      { id: 'over-http', type: 'rectangle', x: 2000, y: 2000, width: 100, height: 50, customData: { evidence: { ...cited, file: './sent/pay.ts' } } },
+      { id: 'on-disk', type: 'rectangle', x: 2200, y: 2000, width: 100, height: 50, customData: { evidence: { grade: 'parsed', file: 'package.json' } } }
+    ] }) });
+    assert.ok(made.ok);
+    const report = await post({ files: { 'sent/pay.ts': source } });
+    assert.equal(report.status, 200);
+    assert.equal(report.problems.some(p => p.id === 'over-http'), false, 'the sent file holds the quote');
+    assert.equal(report.problems.find(p => p.id === 'on-disk').status, 'file-missing');
+    assert.equal((await post({ files: { 'sent/pay.ts': 'other' } })).problems.find(p => p.id === 'over-http').status, 'lines-out-of-range');
+    assert.equal((await post({})).status, 400);
+    assert.equal((await post({ files: {}, frame: 'nothing' })).status, 404);
+  });
 } finally {
   child.kill('SIGTERM');
 }

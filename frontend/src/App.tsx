@@ -1761,7 +1761,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
             const onCanvas = event.target instanceof Element && event.target.matches('canvas.interactive')
             if (api && onCanvas && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
               const { clientX, clientY } = event
-              const found = evidenceAt(api.getSceneElements(), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()))
+              const found = evidenceAt(api.getSceneElements(), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()), 6 / api.getAppState().zoom.value)
               const url = found ? evidenceUrl(evidenceTemplate, found) : null
               if (url) {
                 const press = new AbortController()

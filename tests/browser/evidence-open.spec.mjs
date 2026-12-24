@@ -171,3 +171,19 @@ test('tabbing to a badge off the screen leaves every badge where its element is'
   await page.locator('.evidence-badge').last().focus();
   expect((await first.boundingBox()).x).toBe(before.x);
 });
+
+test('Alt and a click on an arrow or its curve opens its source, and not away from it', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const lines = { grade: 'cited', file: 'a.ts', lines: [1, 1], commit: 'a1b2c3d4', quote: 'x' };
+  await add(request, [{ id: 'curve', type: 'arrow', x: 400, y: 500, width: 200, height: 160, points: [[0, 0], [100, 160], [200, 0]], roundness: { type: 2 }, customData: { evidence: lines } }]);
+  await request.put('/api/elements/ar', { data: { customData: { evidence: lines } } });
+  await page.waitForTimeout(800);
+  const url = 'https://example.test/blob/a1b2c3d4/a.ts#L1-L1';
+  await altClick(page, 450, 355); // the page is 52px below the top of the window
+  expect(await opened(page), 'just off a straight arrow').toEqual([url]);
+  await altClick(page, 450, 382);
+  expect(await opened(page), 'well off it').toHaveLength(1);
+  // Where the rounded curve runs, away from the straight segment between its points.
+  await altClick(page, 472, 691);
+  expect(await opened(page)).toHaveLength(2);
+});

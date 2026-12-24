@@ -58,3 +58,18 @@ export function checkEvidence(elements: readonly ServerElement[], read: (file: s
   }
   return { reports, invalid };
 }
+
+/** The answer of a check: what was looked at, what does not hold, and the quotes that prove little. */
+export function summarizeEvidence({ reports, invalid }: ReturnType<typeof checkEvidence>) {
+  const problems = reports.filter(r => r.status !== 'ok' && r.status !== 'unchecked');
+  const weak = reports.filter(r => r.status === 'ok' && r.evidence.grade === 'cited' && isWeakQuote(r.evidence.quote!));
+  return {
+    checked: reports.length,
+    ok: reports.filter(r => r.status === 'ok').length,
+    unchecked: reports.filter(r => r.status === 'unchecked').length,
+    problems: problems.map(({ id, label, evidence: e, status }) => ({ id, ...(label ? { label } : {}), status, file: e.file, lines: e.lines })),
+    // Not a failure: the quote is there, it just proves little.
+    ...(weak.length ? { weak: weak.map(({ id, label, evidence: e }) => ({ id, ...(label ? { label } : {}), quote: e.quote, file: e.file, lines: e.lines })) } : {}),
+    ...(invalid.length ? { invalid } : {})
+  };
+}
