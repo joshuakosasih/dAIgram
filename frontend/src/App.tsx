@@ -391,9 +391,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const remeasure = (api: ExcalidrawImperativeAPI): void => {
     const current = api.getSceneElements()
     const prepared = prepareServerScene(current, { refreshDimensions: true })
-    const merge = ledgerRef.current.merge(current as never, { elements: [], deletedIds: [] }, { prepare: (elements) => elements })
+    const relaid = ledgerRef.current.relaying(current as never)
     applySceneUpdateWithoutAutoSync(api, { elements: withDeleted(prepared as never, api.getSceneElementsIncludingDeleted() as never) as never, captureUpdate: CaptureUpdateAction.NEVER })
-    merge.commit(api.getSceneElements() as never)
+    relaid(api.getSceneElements() as never)
     if (hasUnsaved(api)) setTimeout(() => scheduleAutoSyncRef.current(), 0)
   }
 

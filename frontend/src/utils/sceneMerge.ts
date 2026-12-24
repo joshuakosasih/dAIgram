@@ -7,7 +7,7 @@ type Element = MergeElement & Record<string, any>
 interface Held {
   /** The page's own element when the two last agreed; another one now is an unsaved edit. */
   sig: string
-  /** The stored element's revision: none when the server has no such element yet. */
+  /** The stored revision: none if the server has no such element, '' if it took a save whose revision is not yet heard. */
   rev?: string
   /** The stored form is one only the page can expand; rewritten along with the next save. */
   normalize?: boolean
@@ -104,6 +104,20 @@ export class SceneLedger {
     for (const [id, sig] of sent.upserts) this.held.set(id, { sig, rev: '' })
     for (const id of sent.deletes) this.held.delete(id)
     this.order = sent.order
+  }
+
+  /** The page is about to lay out its own scene again: call the result once it has, and what was saved still is. */
+  relaying(live: readonly Element[]): (shown: readonly Element[]) => void {
+    const saved = new Map(live.filter((e) => !this.edited(e)).map((e) => [e.id, e]))
+    const orderSaved = !this.reordered(live)
+    return (shown) => {
+      for (const element of shown) {
+        const before = saved.get(element.id)
+        const known = this.held.get(element.id)
+        if (before && known) this.held.set(element.id, { ...known, sig: sigOf(element), normalize: known.normalize || !sameContent(before, element) })
+      }
+      if (orderSaved) this.order = shown.map((e) => e.id)
+    }
   }
 
   /** The whole stored scene: what this tab knew of and it lacks has been deleted. */

@@ -21,6 +21,7 @@ import {
   ElementUpdatedMessage,
   ElementDeletedMessage,
   BatchCreatedMessage,
+  ElementsSyncedMessage,
   SyncStatusMessage,
   InitialElementsMessage,
   Snapshot,
@@ -1147,7 +1148,7 @@ app.post('/api/elements/order', (req: Request, res: Response) => {
     ordered.forEach(element => canvas.elements.set(element.id, element));
   });
   // Not a clear and a batch: a tab would drop its unsaved edits on the clear.
-  broadcast(canvas, { type: 'elements_synced', elements: ordered, deletedIds: [], order: ordered.map(e => e.id) });
+  broadcast(canvas, { type: 'elements_synced', epoch: epochOf(canvas), elements: ordered, deletedIds: [], order: ordered.map(e => e.id) } satisfies ElementsSyncedMessage);
   res.json({ success: true, count: picked.length });
 });
 
@@ -1332,7 +1333,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
       count: canvas.elements.size,
       timestamp: new Date().toISOString(),
       source: 'manual_sync'
-    });
+    } satisfies ElementsSyncedMessage);
 
     // 4. Return sync results
     res.json({

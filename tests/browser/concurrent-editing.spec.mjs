@@ -312,6 +312,41 @@ test('the label a page makes for an agent\'s shape stays on the shape in the sta
   await expect.poll(async () => (await stored(request)).map(e => e.id)).toEqual(['a', 'a-label', 'b']);
 });
 
+test('a change of stacking order does not let a later save slip past a clear', async ({ browser, request, contextOptions }) => {
+  const tab = await open(browser, contextOptions);
+  expect((await request.post('/api/elements/order', { data: { ids: ['keep'], to: 'front' } })).ok()).toBeTruthy();
+  await expect.poll(async () => (await shown(tab.page)).map(e => e.id)).toEqual(['other', 'keep']);
+  await tab.page.locator('.excalidraw').focus();
+  tab.hold();
+  await drag(tab.page, BLUE, 150);
+  await tab.saving();
+  expect((await request.delete('/api/elements/clear')).ok()).toBeTruthy();
+  await expect.poll(() => shownIds(tab.page)).toEqual([]);
+  tab.release();
+  await tab.page.waitForTimeout(2500);
+  expect(await ids(request)).toEqual([]);
+});
+
+// A font that arrives late makes the page lay its text out again, which must not use up what the ledger set aside.
+test('laying the page out again keeps a label set aside for a deleted shape', async () => {
+  const { SceneLedger } = await import('../../frontend/src/utils/sceneMerge.ts');
+  const { revisionOf } = await import('../../dist/core/scene-merge.js');
+  const ledger = new SceneLedger();
+  const merge = (all, elements) => {
+    const result = ledger.merge(all, { elements, deletedIds: [] }, { prepare: merged => merged });
+    result.commit((result.scene ?? all).filter(e => !e.isDeleted));
+    return result.scene;
+  };
+  const shape = { id: 'a', type: 'rectangle', seed: 1, version: 1 };
+  const made = { id: 'a-label', type: 'text', containerId: 'a', seed: 2, version: 1 };
+  merge([], [shape]);
+  const deleted = [{ ...shape, version: 2, isDeleted: true }];
+  merge(deleted, [{ ...made, normalized: { from: [], to: revisionOf(made) } }]);
+  const restored = [{ ...shape, version: 3 }];
+  ledger.relaying(restored)(restored);
+  expect(merge(restored, []).map(e => e.id)).toEqual(['a', 'a-label']);
+});
+
 for (const [name, send] of [
   ['clear', request => request.delete('/api/elements/clear')],
   ['replacement', request => request.post('/api/elements/batch', { data: { replace: true, elements: [{ id: 'new', type: 'ellipse', x: 0, y: 0 }] } })],
