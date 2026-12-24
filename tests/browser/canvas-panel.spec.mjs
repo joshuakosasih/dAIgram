@@ -333,3 +333,30 @@ test('an image dropped on an untouched page is saved', async ({ page, request })
   await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.map(e => e.type)).toEqual(['image']);
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
+
+test('a host can name the app', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Acme board' })).toBeVisible();
+  await expect(page).toHaveTitle('Acme board');
+});
+
+test('a page whose session ended says so and links to the host\'s sign-in', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], signIn: '/login' } }));
+  let ended = false;
+  let open;
+  await page.route('**/api/mode', route => (ended ? route.fulfill({ status: 401, json: { success: false } }) : route.continue()));
+  await page.routeWebSocket(/.*/, ws => {
+    if (ended) { ws.close({ code: 1006 }); return; }
+    ws.connectToServer();
+    open = ws;
+  });
+  await page.goto('/');
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  ended = true;
+  await open.close({ code: 4000 });
+  const alert = page.getByRole('alert').filter({ hasText: 'signed out' });
+  await expect(alert.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  ended = false;
+  await expect(alert).toBeHidden();
+});
