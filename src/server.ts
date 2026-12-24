@@ -44,6 +44,7 @@ import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
 import { renderScene, RenderError, MAX_SCALE } from './core/render/index.js';
+import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
 import { findFrame, inFrame, listFrames } from './core/frames.js';
 import { convertMermaid, MermaidInputError } from './core/render/excalidraw-node/mermaid.js';
@@ -193,6 +194,8 @@ function normalizeLineBreakMarkup(text: string): string {
 
 function prepareFileWrites(canvas: Canvas, fileList: unknown[]): ExcalidrawFile[] {
   const durable = durableStateEnabled();
+  // Every entry, also one that is skipped below: the request is broadcast to the tabs as it came.
+  assertDataUrls(fileList);
 
   // Preserve the pre-persistence endpoint exactly when durability is disabled:
   // valid entries overwrite in request order, omitted metadata uses the same
@@ -1361,7 +1364,7 @@ app.post('/api/files', (req: Request, res: Response) => {
     res.json({ success: true, count: fileList.length });
   } catch (error) {
     logger.error('Error storing canvas files:', error);
-    if (!durableStateEnabled()) throw error;
+    if (!durableStateEnabled() && !(error instanceof ImageSourceError)) throw error;
     res.status(mutationErrorStatus(error, 400)).json({
       success: false,
       error: (error as Error).message

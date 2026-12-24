@@ -10,6 +10,7 @@ import {
 } from './canvas-client.js';
 import { sanitizeFilePath, IMPORT_FILE_EXTENSIONS } from './normalize.js';
 import { decodeSceneInput } from './scene-input.js';
+import { assertDataUrls } from './image-sources.js';
 import { anchorElbowArrows, expandElementsForExport } from './expand-elements.js';
 
 export interface ExportedScene {
@@ -88,6 +89,13 @@ export async function importScene(options: {
     throw new Error('No elements found in the import data');
   }
 
+  const importFiles = sceneData.files;
+  const fileList = importFiles && typeof importFiles === 'object'
+    ? Object.values(importFiles)
+    : [];
+  // Before anything is written: a file that is refused must not leave its elements behind.
+  assertDataUrls(fileList);
+
   // Batch create the imported elements
   // A file written by 0.7 has right-angled arrows with no fixed point.
   const elementsToCreate = anchorElbowArrows(importElements).map(el => ({
@@ -99,10 +107,6 @@ export async function importScene(options: {
   }));
 
   let importedFileCount = 0;
-  const importFiles = sceneData.files;
-  const fileList = importFiles && typeof importFiles === 'object'
-    ? Object.values(importFiles)
-    : [];
   const durableStateEnabled = fileList.length > 0
     ? await isDurableCanvasStateEnabled()
     : false;
