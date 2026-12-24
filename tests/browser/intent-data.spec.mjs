@@ -9,7 +9,7 @@ const target = { ...base, id: 'orders', type: 'rectangle', x: 300, y: 250, width
 test('the extra data on an element survives an edit in the browser', async ({ page, request }) => {
   expect((await request.post('/api/elements/sync', { data: { elements: [target] } })).ok()).toBeTruthy();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
   const box = await paintedBox(page, BLUE);
   const [x, y] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
@@ -18,7 +18,7 @@ test('the extra data on an element survives an edit in the browser', async ({ pa
   await page.mouse.down();
   await page.mouse.move(x + 150, y + 90, { steps: 8 });
   await page.mouse.up();
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
 
   const stored = async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'orders');
   await expect.poll(async () => (await stored()).x).not.toBe(300);
@@ -29,7 +29,7 @@ test('the server can tell the open canvas to select elements, so a change made f
   const second = { ...target, id: 'queue', x: 700, y: 250, customData: { intent: { id: 'queue', kind: 'box' } } };
   expect((await request.post('/api/elements/sync', { data: { elements: [target, second] } })).ok()).toBeTruthy();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
 
   expect((await request.post('/api/elements/select', { data: { ids: ['queue'] } })).ok()).toBeTruthy();
@@ -39,7 +39,7 @@ test('the server can tell the open canvas to select elements, so a change made f
 test('elements created and selected straight after are selected, even when several arrive together', async ({ page, request }) => {
   expect((await request.post('/api/elements/sync', { data: { elements: [target] } })).ok()).toBeTruthy();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
 
   const fresh = ['a', 'b', 'c'].map((id, i) => ({ id: `fresh-${id}`, type: 'rectangle', x: 900, y: 100 + i * 100, width: 100, height: 60 }));

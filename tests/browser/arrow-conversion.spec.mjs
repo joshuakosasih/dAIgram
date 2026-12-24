@@ -11,13 +11,13 @@ const outline = (point, b) => {
   if (inside) return Math.min(point[0] - b.x, b.x + b.width - point[0], point[1] - b.y, b.y + b.height - point[1]);
   return Math.hypot(Math.max(b.x - point[0], 0, point[0] - (b.x + b.width)), Math.max(b.y - point[1], 0, point[1] - (b.y + b.height)));
 };
-const sync = async page => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); };
+const sync = async page => { await page.getByRole('button', { name: 'Save now', exact: true }).click(); await page.waitForTimeout(700); };
 
 async function open(page, request, arrow) {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [A, B, arrow] } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await sync(page);
 }

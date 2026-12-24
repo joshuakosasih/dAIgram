@@ -9,7 +9,7 @@ const start = () => [box('keep', 200, 200, '#a5d8ff', 'a0'), box('other', 500, 2
 
 const stored = async request => (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
 const ids = async request => (await stored(request)).map(e => e.id).sort();
-const syncButton = page => page.getByRole('button', { name: 'Sync to Backend', exact: true });
+const syncButton = page => page.getByRole('button', { name: 'Save now', exact: true });
 
 async function seed(request, elements) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();

@@ -22,7 +22,7 @@ test('arrows of an exported and imported diagram stay joined when a shape moves'
   const box = (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'a');
   await page.mouse.click(box.x + 3, box.y + box.height / 2 + 52);
   await page.keyboard.press('Shift+ArrowRight');
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'a').x).toBeGreaterThan(box.x);
   expect((await arrows(request)).map(a => Boolean(a.startBinding && a.endBinding))).toEqual([true, true, true]);
 });

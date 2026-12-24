@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 const stamp = Date.now().toString(36);
 const panel = page => page.getByRole('complementary', { name: 'Canvases' });
 const toggle = page => page.getByRole('button', { name: 'Canvases', exact: true });
-const ready = page => expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+const ready = page => expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
 
 async function make(request, name) {
   return (await (await request.post('/api/canvases', { data: { name } })).json()).canvas;
@@ -148,7 +148,7 @@ test('File menu: Export & share opens the export dialog, Open file replaces the 
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await page.goto('/');
   const file = page.getByRole('button', { name: 'File', exact: true });
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await file.click();
   await page.getByRole('menuitem', { name: 'Export & share…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export and share' });
@@ -182,7 +182,7 @@ test('the export dialog renders on the server: a frame or the selection, with th
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [{ label: 'Share', href: '/host-share', group: 'export' }] } }));
   await page.route('**/host-share**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><p id="host">shared</p>' }));
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export & share…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export and share' });
@@ -210,7 +210,7 @@ const sceneIds = async (request, canvas) => (await (await request.get(`/c/${canv
 async function syncIds(page, request, canvas) {
   await ready(page);
   const done = page.waitForResponse(r => r.url().endsWith(`/c/${canvas}/api/elements/sync`) && r.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   expect((await done).ok()).toBeTruthy();
   return sceneIds(request, canvas);
 }

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 const shape = (id, x, y, w = 100, h = 60) => ({ id, type: 'rectangle', x, y, width: w, height: h });
-const syncButton = page => page.getByRole('button', { name: 'Sync to Backend', exact: true });
+const syncButton = page => page.getByRole('button', { name: 'Save now', exact: true });
 
 test('the page keeps a routed arrow\'s path, and a sync writes the same path back', async ({ page, request }) => {
   await request.post('/api/elements/batch', { data: { replace: true, elements: [shape('A', 0, 0), shape('W', 200, -60, 40, 180), shape('C', 400, 0),

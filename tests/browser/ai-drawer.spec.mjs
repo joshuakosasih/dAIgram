@@ -11,7 +11,7 @@ const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('')
 async function open(page, request, elements = []) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
 }
 
 // The server side is covered by check-ai-api.mjs; here the page talks to a stand-in.
@@ -259,7 +259,7 @@ test('the chat survives a reload and carries on from it, New chat clears it, and
   await expect(page.getByRole('log')).toContainText('Added a box.');
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await chat(page).click();
   await expect(page.getByRole('log')).toContainText('Added a box.');
   await message(page).fill('make it blue');
@@ -553,7 +553,7 @@ test('a message a page of this origin left is sent as the canvas opens, once, on
   expect(ai.runs[0]).toEqual({ message: 'draw the features', history: [] });
   await expect(message(page)).toHaveValue('');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await chat(page).click();
   expect(ai.runs.length).toBe(1);
 });
@@ -563,7 +563,7 @@ test('a left message waits for a model to be connected, and one for another canv
   await open(page, request);
   await page.evaluate(() => sessionStorage.setItem('daigram-chat-message', JSON.stringify({ canvas: 'other', message: 'not here' })));
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await expect(page.getByRole('region', { name: 'Connect an AI' })).toBeHidden();
 
   await page.evaluate(() => sessionStorage.setItem('daigram-chat-message', JSON.stringify({ canvas: 'main', message: 'draw the features' })));

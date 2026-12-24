@@ -16,7 +16,7 @@ const draw = async (request, nodes) => {
   await request.post('/mcp', { headers: { accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'layout_diagram', arguments: { nodes, edges: [] } } } });
 };
 const open = async page => { await page.goto('/'); await page.waitForTimeout(2000); };
-const synced = async (page, request) => { await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(); await page.waitForTimeout(700); return elements(request); };
+const synced = async (page, request) => { await page.getByRole('button', { name: 'Save now', exact: true }).click(); await page.waitForTimeout(700); return elements(request); };
 const parts = (all, id) => [all.find(e => e.id === id), all.find(e => e.type === 'text' && e.containerId === id)];
 
 test('the label of a database sits below its lid and of a queue beside its end, and stays there when moved', async ({ page, request }) => {

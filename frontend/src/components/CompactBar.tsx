@@ -12,6 +12,7 @@ interface Props {
   aiOpen: boolean
   syncing: boolean
   canSync: boolean
+  syncFailed: boolean
   menuItems: MenuItem[]
   navLinks: NavLink[]
   onPanel: () => void
@@ -42,12 +43,14 @@ export function CompactBar(props: Props): JSX.Element {
       </button>
       <button className={props.aiOpen ? 'btn-primary' : 'btn-secondary'} onClick={props.onAi} aria-pressed={props.aiOpen}>Chat</button>
       </>)}
-      <button className="btn-secondary" onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-haspopup="menu" aria-label="More">⋯</button>
+      <button className="btn-secondary" onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-haspopup="menu" aria-label={props.syncFailed ? 'More (not saved)' : 'More'}>
+        ⋯{props.syncFailed && <span className="unsaved-mark" />}
+      </button>
       {moreOpen && (
         <>
           <div className="more-backdrop" onClick={close} />
           <div className="more-menu" role="menu">
-            {!props.readOnly && <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Syncing…' : 'Sync to backend'}</button>}
+            {!props.readOnly && <button role="menuitem" onClick={() => { close(); props.onSync() }} disabled={!props.canSync}>{props.syncing ? 'Saving…' : props.syncFailed ? 'Save now (not saved)' : 'Save now'}</button>}
             {props.menuItems.map((item) => (
               <button key={item.label} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled} onClick={() => { close(); item.run() }}>{item.checked ? '✓ ' : ''}{item.label}</button>
             ))}
