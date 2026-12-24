@@ -62,6 +62,9 @@ export class RenderError extends Error {
 export const MAX_SCALE = 4;
 export const DEFAULT_PADDING = 10;
 export const DEFAULT_MAX_DIMENSION = 8192;
+const MAX_HATCHED = 1_000_000;
+// Past this the rasterizer's arithmetic fails, so no scale can help.
+const MAX_EXTENT = 1e12;
 
 export function maxDimension(): number {
   const raw = Number(process.env.DAIGRAM_RENDER_MAX_DIM);
@@ -128,11 +131,20 @@ export function findFrame(elements: Record<string, any>[], frameId: string): Rec
   return frame;
 }
 
+// A hatched fill is drawn stroke by stroke, so its cost grows with the shape's size, in this process and at any scale.
+function refuseHugeHatching(elements: Record<string, any>[]): void {
+  const hatched = elements.reduce((sum, el) => (el.fillStyle !== 'solid' && el.backgroundColor && el.backgroundColor !== 'transparent'
+    ? sum + Math.abs(el.width) + Math.abs(el.height) : sum), 0);
+  if (hatched > MAX_HATCHED) {
+    throw new RenderError('the hatched shapes are too large to draw: give them a solid fill or make them smaller');
+  }
+}
+
 function svgDimensions(svg: string): { width: number; height: number } {
   const root = svg.match(/^<svg[^>]*>/)?.[0] ?? '';
-  const width = Number(root.match(/\swidth="([\d.]+)"/)?.[1]);
-  const height = Number(root.match(/\sheight="([\d.]+)"/)?.[1]);
-  return { width: Number.isFinite(width) ? width : 0, height: Number.isFinite(height) ? height : 0 };
+  const width = Number(root.match(/\swidth="([^"]+)"/)?.[1]);
+  const height = Number(root.match(/\sheight="([^"]+)"/)?.[1]);
+  return { width, height };
 }
 
 export async function renderScene(scene: RenderableScene, rawOptions: RenderOptions): Promise<RenderResult> {
@@ -146,6 +158,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   const elements = options.elementIds ? selectElements(live, options.elementIds) : live;
   const exportingFrame = options.frameId ? findFrame(live, options.frameId) : null;
 
+  refuseHugeHatching(elements);
   let svg = await renderSvgWithExcalidraw(elements, scene.files ?? {}, {
     background: options.background,
     viewBackgroundColor: options.viewBackgroundColor,
@@ -173,10 +186,18 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   let scale = options.scale;
   const largest = Math.max(width, height);
   const limit = maxDimension();
+  if (!(largest <= MAX_EXTENT)) {
+    throw new RenderError('the scene spreads too far for a PNG: export SVG, or a part of it');
+  }
   if (largest > 0 && largest * scale > limit) {
-    // May go below 1 when the scene itself is larger than the limit; the cap
+    // May go far below 1 when the scene itself is larger than the limit; the cap
     // exists to bound memory, so the image shrinks rather than failing.
-    scale = Math.max(0.1, Math.floor((limit / largest) * 1000) / 1000);
+    const exact = limit / largest;
+    const step = 10 ** (Math.floor(Math.log10(exact)) - 2);
+    scale = Number((Math.floor(exact / step) * step).toPrecision(3));
+    if (Math.min(width, height) * scale < 1) {
+      throw new RenderError(`the scene is too large and narrow for a PNG within ${limit}px: export SVG, or a part of it`);
+    }
     warnings.push(`scale reduced to ${scale} so the image stays within ${limit}px`);
   }
   const loadSystemFonts = options.systemFonts ?? needsSystemFonts(elements);

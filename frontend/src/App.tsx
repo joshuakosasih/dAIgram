@@ -101,6 +101,7 @@ interface ExportImageOptions {
   scale?: number;
   padding?: number;
   elementIds?: string[];
+  maxDimension?: number;
   frameId?: string;
   embedScene?: boolean;
 }
@@ -1111,7 +1112,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   files,
                   mimeType: 'image/png',
                   // exportToCanvas takes the scale from here, not from appState.exportScale.
-                  getDimensions: (width: number, height: number) => ({ width: width * exportScale, height: height * exportScale, scale: exportScale }),
+                  getDimensions: (width: number, height: number) => {
+                    const scale = Math.min(exportScale, (opts.maxDimension ?? Infinity) / Math.max(width, height))
+                    return { width: width * scale, height: height * scale, scale }
+                  },
                   exportPadding: opts.padding,
                   exportingFrame
                 })

@@ -49,9 +49,9 @@ function marked(elements: readonly ServerElement[], marks: ReadonlyMap<string, M
 }
 
 /** The text of each column's row of a table drawn with its columns as shapes. */
-function rowTexts(node: ExtractedNode, elements: readonly ServerElement[]): Map<string, string> {
+function rowTexts(node: ExtractedNode, elements: readonly ServerElement[], byId: ReadonlyMap<string, ServerElement>): Map<string, string> {
   const textIn = (id: string): string => {
-    const own = elements.find(e => e.id === id) as (ServerElement & { label?: { text?: string } }) | undefined;
+    const own = byId.get(id) as (ServerElement & { label?: { text?: string } }) | undefined;
     const text = own?.label?.text ?? elements.find(e => e.type === 'text' && e.containerId === id && !e.isDeleted)?.text;
     return String(text ?? '').replace(/\s+/g, ' ').trim();
   };
@@ -64,13 +64,33 @@ function pair<T extends { id: string }>(before: readonly T[], after: readonly T[
   const taken = new Set<T>();
   const join = (a: T, b: T | undefined): void => { if (b) { pairs.set(a, b); taken.add(b); } };
   // Ids can repeat (a copied group keeps its own), so each is taken once.
-  for (const a of before) join(a, after.find(b => !taken.has(b) && b.id === a.id));
+  const byId = queues(after, b => b.id);
+  for (const a of before) join(a, byId.get(a.id)?.shift());
+  const byName = new Map<string, Set<T>>();
+  for (const b of after) {
+    if (taken.has(b)) continue;
+    const key = norm(name(b));
+    (byName.get(key) ?? byName.set(key, new Set()).get(key)!).add(b);
+  }
   for (const a of before) {
     if (pairs.has(a)) continue;
-    const named = after.filter(b => !taken.has(b) && norm(name(b)) === norm(name(a)));
-    if (named.length === 1) join(a, named[0]);
+    const named = byName.get(norm(name(a)));
+    if (named?.size !== 1) continue;
+    const [only] = named;
+    join(a, only);
+    named.clear();
   }
   return pairs;
+}
+
+/** The items of each key, in their order. */
+function queues<T>(items: Iterable<T>, key: (item: T) => string): Map<string, T[]> {
+  const found = new Map<string, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    (found.get(k) ?? found.set(k, []).get(k)!).push(item);
+  }
+  return found;
 }
 
 /** What an arrow says besides the two things it joins. */
@@ -85,22 +105,50 @@ function said(edge: ExtractedEdge): Record<string, string> {
   };
 }
 /** The editor keeps a label's line wraps in its text, which are not a change; its letter case and numbering are. */
-const reads = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-const alike = (a: ExtractedEdge, b: ExtractedEdge): boolean => Object.entries(said(a)).every(([what, value]) => reads(said(b)[what]!, value));
+const unwrapped = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const reads = (a: string, b: string): boolean => unwrapped(a) === unwrapped(b);
 
-/** A group's outline and its title. */
-function framed(elements: readonly ServerElement[], group: ExtractedDiagram['groups'][number]): string[] {
-  const title = elements.filter(e => {
+// A name is repeated by every group and arrow that touches it, so one very long label would multiply in the report.
+const LONGEST_NAME = 200;
+const short = (name: string): string => (name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME)}…` : name);
+// Likewise a group's members: many groups that hold the same many nodes would list them all, group by group.
+const MOST_MEMBERS = 50;
+
+/** Marks the outline and the title of each group. */
+function markGroups(marks: Map<string, Mark>, elements: readonly ServerElement[], groups: readonly ExtractedDiagram['groups'][number][], as: Mark): void {
+  const ids = new Set(groups.map(g => g.id));
+  for (const group of groups) marks.set(group.element, as);
+  for (const e of elements) {
     const intent = (e.customData as { intent?: { part?: string; group?: string } } | undefined)?.intent;
-    return intent?.part === 'label' && intent.group === group.id;
-  });
-  return [group.element, ...title.map(e => e.id)];
+    if (intent?.part === 'label' && ids.has(intent.group!)) marks.set(e.id, as);
+  }
+}
+
+/** The name of a node or group by its id. */
+function namesOf(diagram: ExtractedDiagram): (id: string) => string {
+  const labels = new Map<string, string>();
+  for (const item of [...diagram.nodes, ...diagram.groups]) if (item.label && !labels.has(item.id)) labels.set(item.id, item.label);
+  return id => short(labels.get(id) || id);
+}
+
+/** Writes out who is in a group. The names are sorted once, not per group. */
+function membersIn(diagram: ExtractedDiagram, nameOf: (id: string) => string): (ids: readonly string[]) => string {
+  const sorted = diagram.nodes.map(n => [nameOf(n.id), n.id] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return ids => {
+    const wanted = new Set(ids);
+    const names: string[] = [];
+    for (const [name, id] of sorted) {
+      if (names.length === MOST_MEMBERS) break;
+      if (wanted.has(id)) names.push(name);
+    }
+    return names.join(', ') + (ids.length > names.length ? ` and ${ids.length - names.length} more` : '');
+  };
 }
 
 /** A node's colour, by name. */
-function colourOf(node: ExtractedNode, elements: readonly ServerElement[]): string {
+function colourOf(node: ExtractedNode, byId: ReadonlyMap<string, ServerElement>): string {
   // A cylinder or a cloud is painted on its pieces and a card on its title bar; what another node holds is not its colour.
-  const painted = elements.find(e => e.id === (node.parts?.header ?? (isShapeKind(node.kind) ? node.contents?.[0] : undefined) ?? node.element));
+  const painted = byId.get(node.parts?.header ?? (isShapeKind(node.kind) ? node.contents?.[0] : undefined) ?? node.element);
   const stroke = String(painted?.strokeColor ?? '');
   return Object.entries(PALETTE).find(([, colour]) => colour.stroke === stroke)?.[0] ?? stroke;
 }
@@ -115,26 +163,30 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const groups = pair(before.groups, after.groups, g => g.label);
   // The older diagram's ids as the newer one has them.
   const now = new Map([...nodes, ...groups].map(([a, b]) => [a.id, b.id]));
-  const nameIn = (diagram: ExtractedDiagram, id: string): string => diagram.nodes.find(n => n.id === id)?.label || diagram.groups.find(g => g.id === id)?.label || id;
-  const edgeName = (diagram: ExtractedDiagram, e: ExtractedEdge): string => `${nameIn(diagram, e.from)} → ${nameIn(diagram, e.to)}`;
+  const [nameBefore, nameAfter] = [namesOf(before), namesOf(after)];
+  const edgeName = (nameOf: (id: string) => string, e: ExtractedEdge): string => `${nameOf(e.from)} → ${nameOf(e.to)}`;
 
   // Arrows that say the same are paired first, so one that changed is not mistaken for a neighbour that did not.
   const edges = new Map<ExtractedEdge, ExtractedEdge>();
   const free = new Set(after.edges);
   const sameWay = (a: ExtractedEdge, b: ExtractedEdge): boolean => now.get(a.from) === b.from && now.get(a.to) === b.to;
-  const otherWay = (a: ExtractedEdge, b: ExtractedEdge): boolean => now.get(a.from) === b.to && now.get(a.to) === b.from;
-  const rules: Array<(a: ExtractedEdge, b: ExtractedEdge) => boolean> = [
-    (a, b) => sameWay(a, b) && alike(a, b),
-    (a, b) => sameWay(a, b) && a.element === b.element,
-    (a, b) => sameWay(a, b) && reads(a.label ?? '', b.label ?? ''),
-    sameWay,
-    otherWay
+  // What has to be equal for a pair, as a key: an older arrow's is made with its ends as the newer diagram has them.
+  type Rule = (e: ExtractedEdge, from: string, to: string) => unknown[];
+  const rules: Array<{ key: Rule; reversed?: true }> = [
+    { key: (e, from, to) => [from, to, ...Object.values(said(e)).map(unwrapped)] },
+    { key: (e, from, to) => [from, to, e.element] },
+    { key: (e, from, to) => [from, to, unwrapped(e.label ?? '')] },
+    { key: (_e, from, to) => [from, to] },
+    { key: (_e, from, to) => [from, to], reversed: true }
   ];
-  for (const rule of rules) {
+  for (const { key, reversed } of rules) {
+    const found = queues(free, e => JSON.stringify(key(e, e.from, e.to)));
     for (const edge of before.edges) {
       if (edges.has(edge)) continue;
-      const found = [...free].find(other => rule(edge, other));
-      if (found) { edges.set(edge, found); free.delete(found); }
+      const [from, to] = [now.get(edge.from), now.get(edge.to)];
+      if (from === undefined || to === undefined) continue;
+      const other = found.get(JSON.stringify(reversed ? key(edge, to, from) : key(edge, from, to)))?.shift();
+      if (other) { edges.set(edge, other); free.delete(other); }
     }
   }
 
@@ -142,10 +194,11 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const mark = (marks: Map<string, Mark>, ids: readonly string[], as: Mark): void => { for (const id of ids) marks.set(id, as); };
   const changed: Comparison['changed'] = [];
 
+  const [inBefore, inAfter] = [beforeElements, afterElements].map(elements => new Map([...elements].reverse().map(e => [e.id, e]))) as [Map<string, ServerElement>, Map<string, ServerElement>];
   for (const [old, node] of nodes) {
     const differs: Comparison['changed'] = [];
     if (!reads(old.label, node.label)) differs.push({ name: old.label || old.id, what: 'label', before: old.label, after: node.label });
-    const [hue, newHue] = [colourOf(old, beforeElements), colourOf(node, afterElements)];
+    const [hue, newHue] = [colourOf(old, inBefore), colourOf(node, inAfter)];
     if (hue !== newHue) differs.push({ name: node.label || node.id, what: 'colour', before: hue, after: newHue });
     if (cites(old.evidence) !== cites(node.evidence)) differs.push({ name: node.label || node.id, what: 'evidence', before: cites(old.evidence), after: cites(node.evidence) });
     if (old.kind !== node.kind) differs.push({ name: node.label || node.id, what: 'kind', before: old.kind, after: node.kind });
@@ -157,7 +210,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     changed.push(...differs);
     mark(marksBefore, drawnWith(old), 'changed');
     mark(marksAfter, drawnWith(node), 'changed');
-    const [oldRows, newRows] = [rowTexts(old, beforeElements), rowTexts(node, afterElements)];
+    const [oldRows, newRows] = [rowTexts(old, beforeElements, inBefore), rowTexts(node, afterElements, inAfter)];
     for (const [column, text] of oldRows) mark(marksBefore, [old.columns![column]!], !newRows.has(column) ? 'removed' : newRows.get(column) === text ? 'kept' : 'changed');
     for (const [column, text] of newRows) mark(marksAfter, [node.columns![column]!], !oldRows.has(column) ? 'added' : oldRows.get(column) === text ? 'kept' : 'changed');
   }
@@ -165,27 +218,29 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   for (const [old, edge] of edges) {
     const differs: Comparison['changed'] = Object.entries(said(old))
       .filter(([what, value]) => !reads(said(edge)[what]!, value))
-      .map(([what, value]) => ({ name: edgeName(before, old), what, before: value, after: said(edge)[what]! }));
-    if (!sameWay(old, edge)) differs.push({ name: edgeName(before, old), what: 'direction', before: edgeName(before, old), after: edgeName(after, edge) });
+      .map(([what, value]) => ({ name: edgeName(nameBefore, old), what, before: value, after: said(edge)[what]! }));
+    if (!sameWay(old, edge)) differs.push({ name: edgeName(nameBefore, old), what: 'direction', before: edgeName(nameBefore, old), after: edgeName(nameAfter, edge) });
     if (!differs.length) continue;
     changed.push(...differs);
     mark(marksBefore, [old.element], 'changed');
     mark(marksAfter, [edge.element], 'changed');
   }
 
+  const [membersBefore, membersAfter] = [membersIn(before, nameBefore), membersIn(after, nameAfter)];
+  const regrouped: Array<[ExtractedDiagram['groups'][number], ExtractedDiagram['groups'][number]]> = [];
   for (const [old, group] of groups) {
-    const members = (diagram: ExtractedDiagram, ids: readonly string[]): string => ids.map(id => nameIn(diagram, id)).sort().join(', ');
     const differs: Comparison['changed'] = [];
-    if (!reads(old.label, group.label)) differs.push({ name: old.label, what: 'label', before: old.label, after: group.label });
-    const kept = old.nodes.map(id => now.get(id));
-    if (kept.length !== group.nodes.length || kept.some(id => !id || !group.nodes.includes(id))) {
-      differs.push({ name: old.label, what: 'members', before: members(before, old.nodes), after: members(after, group.nodes) });
+    if (!reads(old.label, group.label)) differs.push({ name: short(old.label), what: 'label', before: short(old.label), after: short(group.label) });
+    const is = new Set(group.nodes);
+    if (old.nodes.length !== group.nodes.length || old.nodes.some(id => !is.has(now.get(id)!))) {
+      differs.push({ name: short(old.label), what: 'members', before: membersBefore(old.nodes), after: membersAfter(group.nodes) });
     }
     if (!differs.length) continue;
     changed.push(...differs);
-    mark(marksBefore, framed(beforeElements, old), 'changed');
-    mark(marksAfter, framed(afterElements, group), 'changed');
+    regrouped.push([old, group]);
   }
+  markGroups(marksBefore, beforeElements, regrouped.map(([old]) => old), 'changed');
+  markGroups(marksAfter, afterElements, regrouped.map(([, group]) => group), 'changed');
 
   const gone = {
     nodes: before.nodes.filter(n => !nodes.has(n)),
@@ -198,15 +253,17 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     edges: [...free],
     groups: after.groups.filter(g => !keptGroups.has(g))
   };
-  mark(marksBefore, [...gone.nodes.flatMap(drawnWith), ...gone.edges.map(e => e.element), ...gone.groups.flatMap(g => framed(beforeElements, g))], 'removed');
-  mark(marksAfter, [...came.nodes.flatMap(drawnWith), ...came.edges.map(e => e.element), ...came.groups.flatMap(g => framed(afterElements, g))], 'added');
+  mark(marksBefore, [...gone.nodes.flatMap(drawnWith), ...gone.edges.map(e => e.element)], 'removed');
+  mark(marksAfter, [...came.nodes.flatMap(drawnWith), ...came.edges.map(e => e.element)], 'added');
+  markGroups(marksBefore, beforeElements, gone.groups, 'removed');
+  markGroups(marksAfter, afterElements, came.groups, 'added');
 
-  const listed = (diagram: ExtractedDiagram, of: typeof gone) => ({
+  const listed = (nameOf: (id: string) => string, of: typeof gone) => ({
     nodes: of.nodes.map(n => n.label || n.id),
-    edges: of.edges.map(e => edgeName(diagram, e)),
-    groups: of.groups.map(g => g.label || g.id)
+    edges: of.edges.map(e => edgeName(nameOf, e)),
+    groups: of.groups.map(g => short(g.label || g.id))
   });
-  const [added, removed] = [listed(after, came), listed(before, gone)];
+  const [added, removed] = [listed(nameAfter, came), listed(nameBefore, gone)];
   const same = [...Object.values(added), ...Object.values(removed), changed].every(list => list.length === 0);
   const warnings = [...new Set([...before.warnings, ...after.warnings])];
   return { comparison: { same, added, removed, changed, ...(warnings.length ? { warnings } : {}) }, scenes: { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) } };

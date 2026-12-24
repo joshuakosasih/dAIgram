@@ -1,5 +1,6 @@
 import { loadExcalidrawNode, getDomWindow } from './dom.js';
 import { fnv1a } from '../../expand-elements.js';
+import { withoutUndrawn } from '../../scene-input.js';
 
 // Render a scene to SVG with Excalidraw's own exporter running under jsdom.
 
@@ -31,7 +32,7 @@ function withDeterministicSeeds(element: Record<string, any>): Record<string, an
 // so headless renders match what the user sees.
 export async function prepareScene(elements: Record<string, any>[]): Promise<Record<string, any>[]> {
   const mod = await loadExcalidrawNode();
-  return mod.prepareServerScene(elements.map(withDeterministicSeeds));
+  return mod.prepareServerScene(withoutUndrawn(elements).map(withDeterministicSeeds));
 }
 
 export async function serializeSceneForPng(

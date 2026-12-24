@@ -205,6 +205,40 @@ await check('png: scale is clamped to the max dimension with a warning', async (
   }
 });
 
+const corner = (id, x, y, extra = {}) => ({ id, type: 'rectangle', x, y, width: 100, height: 60, ...extra });
+
+await check('png: the max dimension holds however far the scene spreads', async () => {
+  for (const far of [1e7, 1e10]) {
+    const result = await renderScene({ elements: [corner('a', 0, 0), corner('b', far, far)], files: {} }, { format: 'png', scale: 2 });
+    const dims = pngDimensions(Buffer.from(result.data, 'base64'));
+    assert.ok(Math.max(dims.width, dims.height) <= 8192 && dims.width > 8000, `${dims.width}x${dims.height}`);
+  }
+});
+
+await check('png: a scene that no scale can draw is refused', async () => {
+  for (const b of [corner('b', 1e7, 0), corner('b', 1e300, 1e300)]) {
+    await assert.rejects(renderScene({ elements: [corner('a', 0, 0), b], files: {} }, { format: 'png' }), RenderError);
+  }
+});
+
+await check('hatched fills too large to draw are refused', async () => {
+  const huge = corner('a', 0, 0, { width: 1e7, height: 1e7, backgroundColor: '#ffc9c9', fillStyle: 'hachure' });
+  await assert.rejects(renderScene({ elements: [huge], files: {} }, { format: 'svg' }), RenderError);
+  await renderScene({ elements: [{ ...huge, fillStyle: 'solid' }], files: {} }, { format: 'svg' });
+});
+
+await check('what Excalidraw discards on opening a scene does not fail a render', async () => {
+  const unseen = [
+    { id: 'arrow', type: 'arrow', x: 5, y: 5, points: [[0, 0]], label: { text: 'dot' } },
+    { id: 'line', type: 'line', x: 5, y: 5, points: [] },
+    { id: 'stroke', type: 'freedraw', x: 5, y: 5, points: [[0, 0]] },
+    { id: 'frame', type: 'frame', x: 5, y: 5, width: 0, height: 0 },
+    { id: 'empty', type: 'text', x: 5, y: 5, width: 0, height: 0, text: '' }
+  ];
+  const result = await renderScene({ elements: [corner('a', 0, 0, { frameId: 'frame' }), ...unseen], files: {} }, { format: 'png' });
+  assert.equal(result.width, 120);
+});
+
 await check('elementIds: renders only the subset plus bound text', async () => {
   const result = await renderScene(scene, { format: 'svg', elementIds: ['shape'] });
   assert.ok(result.data.includes('Bound label'));
