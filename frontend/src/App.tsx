@@ -977,6 +977,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             await preloadCanvasFonts()
             if (generation !== sceneGenerationRef.current) return
             applyServerScene(ledgerRef.current.wholeScene(data.elements as never), generation, (data as any).files)
+            flightRef.current?.done()
           }
           break
 

@@ -1,4 +1,4 @@
-import { inOrder, outranks, revisionOf } from '../../../src/core/scene-merge'
+import { canonicalJson, inOrder, outranks, revisionOf } from '../../../src/core/scene-merge'
 import type { MergeElement, SceneChanges } from '../../../src/core/scene-merge'
 
 type Element = MergeElement & Record<string, any>
@@ -29,11 +29,7 @@ export interface Sent {
 const sigOf = (e: Element): string => `${e.version}:${e.versionNonce}`
 
 const NOT_CONTENT = new Set(['version', 'versionNonce', 'updated', 'createdAt', 'updatedAt', 'syncedAt', 'source', 'syncTimestamp'])
-const contentOf = (value: unknown): string => JSON.stringify(value, (key, v) =>
-  NOT_CONTENT.has(key) ? undefined
-    : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
-    : v)
-const sameContent = (a: Element, b: Element): boolean => contentOf(a) === contentOf(b)
+const sameContent = (a: Element, b: Element): boolean => canonicalJson(a, NOT_CONTENT) === canonicalJson(b, NOT_CONTENT)
 
 const boundIds = (e: Element): string => ((e.boundElements ?? []) as { id: string }[]).map((b) => b.id).sort().join()
 // Written through the API and never saved by a page, or holding shorthand the page turns into elements of their own.

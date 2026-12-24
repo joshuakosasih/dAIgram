@@ -17,9 +17,15 @@ export interface SceneChanges<T extends MergeElement = MergeElement> {
   order?: string[];
 }
 
+// JSON with every object's keys in order, leaving out the keys named: durable storage does not keep their order.
+export const canonicalJson = (value: unknown, without?: ReadonlySet<string>): string => JSON.stringify(value, (key, v) =>
+  without?.has(key) ? undefined
+    : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, (v as Record<string, unknown>)[k]]))
+    : v);
+
 /** Names one state of a stored element: FNV-1a of its JSON, so no write path has to remember to stamp it. */
 export function revisionOf(element: object): string {
-  const json = JSON.stringify(element);
+  const json = canonicalJson(element);
   let hash = 0x811c9dc5;
   for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 0x01000193);
   return `${json.length}.${(hash >>> 0).toString(36)}`;

@@ -1310,7 +1310,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
       from,
       elements: ids.flatMap(id => canvas.elements.get(id) ?? []),
       deletedIds: ids.filter(id => !canvas.elements.has(id)),
-      ...(!changes || changes.order ? { order: [...canvas.elements.keys()] } : {}),
+      order: [...canvas.elements.keys()],
       count: canvas.elements.size,
       timestamp: new Date().toISOString(),
       source: 'manual_sync'
