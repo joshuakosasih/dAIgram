@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { getHealth } from './canvas-client.js';
+import { getHealth, type HealthStatus } from './canvas-client.js';
 import { issuesUrl, packageVersion, versionMismatch } from './version.js';
 
 // A GitHub issue link carries its text in the URL, which stops being accepted a little past 8000 characters.
@@ -12,19 +12,25 @@ export interface Feedback {
   title: string;
   /** What the person will read and send: their text and the diagnostics. */
   body: string;
-  /** A copy kept on this machine, or undefined when none could be written. */
+  /** A copy kept on this machine: absent for the page's reports, and when none could be written. */
   savedTo?: string;
   issueUrl?: string;
-  /** Whether the link carries only the start of the body (the whole of it is in the saved copy). */
+  /** Whether the link carries only the start of the body. */
   truncated: boolean;
 }
 
+/** The canvas server writing its own report: it knows its health without asking over HTTP, and which browser is in front. */
+export interface FeedbackSource {
+  health: HealthStatus;
+  browser?: string;
+}
+
 /** What helps to reproduce a report: versions, platform and renderers. Never anything from the diagram. */
-async function diagnostics(): Promise<string> {
+async function diagnostics(source?: FeedbackSource): Promise<string> {
   const cli = packageVersion();
-  const lines = [`- daigram CLI: ${cli}`];
+  const lines = source ? [] : [`- daigram CLI: ${cli}`];
   try {
-    const health = await getHealth(1500);
+    const health = source?.health ?? await getHealth(1500);
     lines.push(`- daigram server: ${health.version ?? 'older than 0.4.0 (no version reported)'}`, `- platform: ${process.platform} ${process.arch}, Node ${process.version}`);
     if (health.renderers) lines.push(`- renderers: headless ${health.renderers.node ? 'yes' : 'no'}, browser tabs ${health.renderers.browser}`);
     lines.push(`- canvas saved to disk: ${health.durable_state_enabled ? 'yes' : 'no'}`);
@@ -33,6 +39,7 @@ async function diagnostics(): Promise<string> {
   } catch {
     lines.push(`- platform: ${process.platform} ${process.arch}, Node ${process.version}`, '- daigram server: not running here');
   }
+  if (source?.browser) lines.push(`- browser: ${source.browser}`);
   return `## Diagnostics\n\n${lines.join('\n')}`;
 }
 
@@ -69,20 +76,23 @@ function saveCopy(dir: string, content: string): string {
 
 /**
  * Writes a report up for sending: the text, the diagnostics, a copy on this machine and a GitHub issue link with both filled
- * in. Nothing is sent: the person opens the link, reads it and decides.
+ * in. Nothing is sent: the person opens the link, reads it and decides. With a `source` no copy is written: the page shows
+ * the whole report, and the server may be another machine than the person's, asked any number of times.
  */
-export async function prepareFeedback(text: string, title?: string, { diagnose = true }: { diagnose?: boolean } = {}): Promise<Feedback> {
+export async function prepareFeedback(text: string, title?: string, { diagnose = true, source }: { diagnose?: boolean; source?: FeedbackSource } = {}): Promise<Feedback> {
   const clean = wellFormed(text);
   const heading = wellFormed(clip(title?.trim() || firstLine(clean), MAX_TITLE));
-  const body = `${clean.trim()}${diagnose ? `\n\n${await diagnostics()}` : ''}\n`;
+  const body = `${clean.trim()}${diagnose ? `\n\n${await diagnostics(source)}` : ''}\n`;
 
   let savedTo: string | undefined;
-  try {
-    const dir = path.join(os.homedir(), '.daigram', 'feedback');
-    fs.mkdirSync(dir, { recursive: true });
-    savedTo = saveCopy(dir, `# ${heading}\n\n${body}`);
-  } catch {
-    savedTo = undefined;
+  if (!source) {
+    try {
+      const dir = path.join(os.homedir(), '.daigram', 'feedback');
+      fs.mkdirSync(dir, { recursive: true });
+      savedTo = saveCopy(dir, `# ${heading}\n\n${body}`);
+    } catch {
+      savedTo = undefined;
+    }
   }
 
   const base = issuesUrl();
@@ -91,7 +101,9 @@ export async function prepareFeedback(text: string, title?: string, { diagnose =
   const where = savedTo ? `~/.daigram/feedback/${path.basename(savedTo)}` : 'the saved copy';
   const prefix = `${base}/new?title=${encodeURIComponent(heading)}&body=`;
   const whole = prefix.length + encodeURIComponent(body).length <= MAX_URL;
-  const note = `\n\n[…cut: the whole report is in ${where}; paste it here]\n`;
+  const note = source
+    ? '\n\n[…cut: copy the whole report from the Feedback dialog and paste it here]\n'
+    : `\n\n[…cut: the whole report is in ${where}; paste it here]\n`;
   const shown = whole ? body : `${fitInLink(prefix + encodeURIComponent(note), body)}${note}`;
   return { title: heading, body, savedTo, truncated: !whole, issueUrl: `${prefix}${encodeURIComponent(shown)}` };
 }

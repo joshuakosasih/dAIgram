@@ -45,7 +45,7 @@ const OVERLAP_MIN = 4;
 // An arrow end this close to a shape counts as touching it.
 const TOUCH = 12;
 
-interface Box { x: number; y: number; w: number; h: number }
+export interface Box { x: number; y: number; w: number; h: number }
 type Pt = [number, number];
 
 const boxOf = (e: ServerElement): Box => ({ x: e.x, y: e.y, w: e.width ?? 0, h: e.height ?? 0 });
@@ -67,7 +67,7 @@ export const arrowEnds = (arrow: ServerElement): [string | undefined, string | u
 };
 
 // Two segments cross when each has the other's ends on its two sides. Ends that touch, or runs that lie along one another, do not count.
-const cross = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {
+export const cross = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {
   const side = (p: Pt, q: Pt, r: Pt): number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 };
@@ -84,9 +84,29 @@ function textNeeds(text: string, fontSize: number, width: number): { w: number; 
   return { w: widest, h: lines * fontSize * LINE_EM };
 }
 
-/** The size of a text that has just been changed, before the browser measures it again. */
-export const estimatedTextSize = (text: string, fontSize: number): { width: number; height: number } => {
-  const { w, h } = textNeeds(text, fontSize, Infinity);
+// The lines of a paragraph wrapped at its spaces, as the editor wraps it: a word longer than a line is broken.
+function wrapAt(paragraph: string, length: number): string[] {
+  const lines: string[] = [];
+  for (const word of paragraph.split(' ')) {
+    for (let at = 0; at === 0 || at < word.length; at += length) {
+      const part = word.slice(at, at + length);
+      const last = lines.at(-1);
+      if (last !== undefined && last.length + 1 + part.length <= length) lines[lines.length - 1] = `${last} ${part}`;
+      else lines.push(part);
+    }
+  }
+  return lines;
+}
+
+function wrappedNeeds(text: string, fontSize: number, width: number): { w: number; h: number } {
+  const perLine = Math.max(1, Math.floor(width / (fontSize * CHAR_EM)));
+  const lines = text.split('\n').flatMap(paragraph => wrapAt(paragraph, perLine));
+  return { w: Math.max(...lines.map(line => line.length)) * fontSize * CHAR_EM, h: lines.length * fontSize * LINE_EM };
+}
+
+/** The size of a text that has just been changed, before the browser measures it again; `width` is that of a text kept to one. */
+export const estimatedTextSize = (text: string, fontSize: number, width = Infinity): { width: number; height: number } => {
+  const { w, h } = wrappedNeeds(text, fontSize, width);
   return { width: Math.ceil(w), height: Math.ceil(h) };
 };
 
@@ -103,26 +123,44 @@ export function pathOf(arrow: ServerElement): Pt[] {
   return points.length >= 2 ? points.map(([px, py]): Pt => [arrow.x + px, arrow.y + py]) : [[arrow.x, arrow.y], [arrow.x + (arrow.width ?? 0), arrow.y + (arrow.height ?? 0)]];
 }
 
-// Where an arrow's label is drawn: where its text element is, or else centred on the middle of its path, as the editor puts it.
+// Where the editor centres an arrow's label: on the middle point of an odd number of points, else halfway along the middle segment.
+export function labelAnchor(path: readonly Pt[]): Pt {
+  const mid = Math.floor(path.length / 2);
+  if (path.length % 2 === 1) return path[mid]!;
+  const [a, b] = [path[mid - 1]!, path[mid]!];
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+/** The text and size of an arrow's label; null when it has none. */
+export function arrowLabel(arrow: ServerElement, bound?: ServerElement): { text: string; w: number; h: number } | null {
+  if (bound?.width && bound.height) return { text: bound.text ?? '', w: bound.width, h: bound.height };
+  const label = (arrow as { label?: { text?: string; fontSize?: number } }).label;
+  const text = bound?.text ?? label?.text;
+  if (!text) return null;
+  const fontSize = Number(bound?.fontSize ?? label?.fontSize ?? 14);
+  // The editor wraps an arrow's label to this width.
+  return { text, ...wrappedNeeds(text, fontSize, Math.max(0.7 * extentOf(arrow).w, 11 * fontSize)) };
+}
+
+// The blank above and below the letters in a line box: a line that only grazes it hides nothing.
+const LEADING = 2;
+/** A label's box trimmed to its letters. */
+export const lettersOf = (box: Box): Box => ({ ...box, y: box.y + LEADING, h: box.h - 2 * LEADING });
+
+// Where an arrow's label is drawn: where its text element is, or else where the editor would put it on this path.
 function labelBoxOf(arrow: ServerElement, path: readonly Pt[], text?: ServerElement): { box: Box; text: string } | null {
   if (text?.width && text.height) return { box: boxOf(text), text: text.text ?? '' };
-  const label = (arrow as { label?: { text?: string; fontSize?: number } }).label;
-  if (!label?.text) return null;
-  const lengths = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i]![0], p[1] - path[i]![1]));
-  let left = lengths.reduce((a, b) => a + b, 0) / 2;
-  const at = lengths.findIndex(len => (left -= len) <= 0);
-  if (at < 0) return null;
-  const [a, b, len] = [path[at]!, path[at + 1]!, lengths[at]!];
-  const t = len ? 1 + left / len : 0;
-  const size = textNeeds(label.text, label.fontSize ?? 14, Infinity);
-  return { box: { x: a[0] + (b[0] - a[0]) * t - size.w / 2, y: a[1] + (b[1] - a[1]) * t - size.h / 2, w: size.w, h: size.h }, text: label.text };
+  const label = arrowLabel(arrow, text);
+  if (!label) return null;
+  const [x, y] = labelAnchor(path);
+  return { box: { x: x - label.w / 2, y: y - label.h / 2, w: label.w, h: label.h }, text: label.text };
 }
 
 const crossesInterior = (a: Pt, b: Pt, r: Box): boolean =>
   Math.max(a[0], b[0]) > r.x && Math.min(a[0], b[0]) < r.x + r.w && Math.max(a[1], b[1]) > r.y && Math.min(a[1], b[1]) < r.y + r.h;
 
 // Right-angled paths are checked exactly; a slanted segment is sampled along its length.
-function segmentCrosses(a: Pt, b: Pt, r: Box): boolean {
+export function segmentCrosses(a: Pt, b: Pt, r: Box): boolean {
   // Most shapes are nowhere near a segment; one comparison of boxes settles those before any sampling.
   if (!crossesInterior(a, b, r)) return false;
   if (a[0] === b[0] || a[1] === b[1]) return true;
@@ -137,14 +175,15 @@ function segmentCrosses(a: Pt, b: Pt, r: Box): boolean {
 // The share of a shape's width and height that text can use, as Excalidraw lays a label out: the rectangle inscribed in a diamond is
 // half of it each way, in an ellipse 0.707, less the 5 px it keeps clear (10 across). A rectangle has all of it, less our padding.
 const INSCRIBED: Record<string, number> = { diamond: 0.5, ellipse: Math.SQRT1_2 };
-const clearance = (shape: ServerElement): number => (shape.type in INSCRIBED ? 10 : 2 * PADDING);
-const roomOf = (shape: ServerElement): { w: number; h: number } => {
+// A label the browser measured needs only the 5 px the editor keeps: a box it grew for its label would otherwise be reported.
+const clearance = (shape: ServerElement, measured: boolean): number => (measured || shape.type in INSCRIBED ? 10 : 2 * PADDING);
+const roomOf = (shape: ServerElement, measured = false): { w: number; h: number } => {
   const share = INSCRIBED[shape.type] ?? 1;
-  return { w: Math.max(10, (shape.width ?? 0) * share - clearance(shape)), h: (shape.height ?? 0) * share - clearance(shape) };
+  return { w: Math.max(10, (shape.width ?? 0) * share - clearance(shape, measured)), h: (shape.height ?? 0) * share - clearance(shape, measured) };
 };
 
 /** The size a shape's label needs, without padding; null when it has no label. */
-export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: number; h: number } | null {
+export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: number; h: number; measured?: boolean } | null {
   // A label is a bound text element once the browser has saved it, and `label: { text }` (or `text`) on the shape before.
   const text = String(bound?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').trim();
   if (!text || shape.type === 'image') return null;
@@ -154,7 +193,7 @@ export function labelNeeds(shape: ServerElement, bound?: ServerElement): { w: nu
   // a label that has grown keeps its old size, which then holds clearly less than the characters need.
   const characters = text.replace(/\s/g, '').length;
   const least = characters * fontSize * CHAR_EM * fontSize * LINE_EM;
-  if (bound?.width && bound.height && bound.width * bound.height >= STALE_SHARE * least) return { w: bound.width, h: bound.height };
+  if (bound?.width && bound.height && bound.width * bound.height >= STALE_SHARE * least) return { w: bound.width, h: bound.height, measured: true };
   return estimate;
 }
 
@@ -163,9 +202,33 @@ export function fittedSize(shape: ServerElement, bound?: ServerElement): { width
   const needs = labelNeeds(shape, bound);
   if (!needs) return null;
   const share = INSCRIBED[shape.type] ?? 1;
-  const width = Math.max(shape.width ?? 0, Math.ceil((needs.w + clearance(shape)) / share));
-  const height = Math.max(shape.height ?? 0, Math.ceil((needs.h + clearance(shape)) / share));
-  return width > (shape.width ?? 0) + 2 || height > (shape.height ?? 0) + 2 ? { width, height } : null;
+  const grown = (w: number, h: number, measured = false): { width: number; height: number } => ({
+    width: Math.max(shape.width ?? 0, Math.ceil((w + clearance(shape, measured)) / share)),
+    height: Math.max(shape.height ?? 0, Math.ceil((h + clearance(shape, measured)) / share))
+  });
+  const size = grown(needs.w, needs.h, needs.measured);
+  if (size.width <= (shape.width ?? 0) + 2 && size.height <= (shape.height ?? 0) + 2) return null;
+  if (shape.type !== 'diamond') return size;
+  // A measured label stays as it is until a browser wraps it again, so the shape must hold it that way too.
+  return widenedDiamond(shape, bound, (w, h) => {
+    const wrapped = grown(w, h);
+    return needs.measured ? { width: Math.max(wrapped.width, size.width), height: Math.max(wrapped.height, size.height) } : wrapped;
+  });
+}
+
+// Text has only half of a diamond's width, so growing to the lines it wraps to now would make a tall sliver: the line length
+// is picked that brings the diamond nearest to twice as wide as it is high.
+function widenedDiamond(shape: ServerElement, bound: ServerElement | undefined, grown: (w: number, h: number) => { width: number; height: number }): { width: number; height: number } {
+  const text = String(bound?.originalText ?? bound?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '').trim();
+  const fontSize = Number(bound?.fontSize ?? shape.fontSize ?? 20);
+  const typed = text.split('\n');
+  const longest = Math.max(...typed.map(line => line.length));
+  const word = Math.max(...text.split(/\s/).map(part => part.length));
+  const wrapped = Array.from({ length: longest - word + 1 }, (_, i) => typed.flatMap(line => wrapAt(line, word + i)));
+  const off = (size: { width: number; height: number }): number => Math.abs(Math.log(size.width / size.height / 2));
+  return wrapped
+    .map(lines => grown(Math.max(...lines.map(line => line.length)) * fontSize * CHAR_EM, lines.length * fontSize * LINE_EM))
+    .reduce((best, next) => (off(next) < off(best) ? next : best));
 }
 
 const onLifeline = (e?: ServerElement): boolean => ['lifeline', 'port'].includes((e?.customData?.intent as { part?: string } | undefined)?.part ?? '');
@@ -189,7 +252,7 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const box = boxOf(s);
     const needs = labelNeeds(s, boundText.get(s.id));
     if (!needs) continue;
-    const { w: roomW, h: roomH } = roomOf(s);
+    const { w: roomW, h: roomH } = roomOf(s, needs.measured);
     // What a diamond or an ellipse can show of a label is its inscribed part, so that is what is weighed against the label.
     const share = INSCRIBED[s.type] ?? 1;
     const usable = { w: box.w * share, h: box.h * share };
@@ -236,10 +299,11 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     }
     const drawn = labelBoxOf(arrow, path, boundText.get(arrow.id));
     if (drawn) {
+      const letters = lettersOf(drawn.box);
       for (const other of arrows) {
         if (other.id === arrow.id) continue;
         const line = paths.get(other.id)!;
-        if (line.slice(1).some((p, i) => segmentCrosses(line[i]!, p, drawn.box))) {
+        if (line.slice(1).some((p, i) => segmentCrosses(line[i]!, p, letters))) {
           add('label-crossed', [other.id, arrow.id], `arrow ${other.id} runs through the label "${drawn.text}" of arrow ${arrow.id}: re-route one of them with route_arrows, or move a shape`);
         }
       }

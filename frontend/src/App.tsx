@@ -52,6 +52,7 @@ import { canvasBaseOf } from './utils/canvasPath'
 import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
+import { FeedbackDialog } from './components/FeedbackDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { NavLink } from './utils/navLinks'
@@ -1469,6 +1470,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const sceneReady = !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'
   // Excalidraw owns the theme: onChange copies it back to the prop and storage. Setting the prop here would be undone by that.
   const toggleTheme = (): void => {
@@ -1512,6 +1514,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
           onClose={() => setExportOpen(false)}
         />
       )}
+      {feedbackOpen && <FeedbackDialog base={canvasBase} onClose={() => setFeedbackOpen(false)} />}
       {compact ? (
         <CompactBar
           panelOpen={canvasPanelOpen}
@@ -1523,7 +1526,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
-          menuItems={[...fileItems, ...settingsItems]}
+          menuItems={[...fileItems, ...settingsItems, ...(readOnly ? [] : [{ label: 'Feedback…', run: () => setFeedbackOpen(true) }])]}
           navLinks={navLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
@@ -1543,6 +1546,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
             </button>
             <HeaderMenu label="File" items={fileItems} links={fileLinks} />
             <HeaderMenu label="Settings" items={settingsItems} links={[]} />
+            {!readOnly && <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>}
             <h1>daigram</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
