@@ -1,13 +1,12 @@
 import { tools as mcpTools } from '../core/mcp-tools.js';
 import { callExcalidrawTool } from '../core/mcp-dispatch.js';
-import { getElementFromCanvas, getElements } from '../core/canvas-client.js';
+import { getElementFromCanvas, getElements, withCanvas } from '../core/canvas-client.js';
 import { withCompanions } from '../core/bulk-ops.js';
 import { arrowEnds } from '../core/layout-check.js';
 import type { ServerElement } from '../types.js';
 import { assertOnFrame, frameScope } from '../core/frame-ops.js';
 import { describeComments } from '../core/comment-ops.js';
 import type { ToolSpec } from './types.js';
-import { withCanvas } from '../core/canvas-client.js';
 import type { CanvasReach } from './canvas-reach.js';
 
 // Canvas work only. Nothing here reaches a shell, a file, the network or a whole-canvas wipe.
