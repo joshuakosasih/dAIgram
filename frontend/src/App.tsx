@@ -46,7 +46,7 @@ import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
 import type { CanvasComment, Point } from './utils/comments'
 import type { ServerElement } from './utils/scene'
-import { SceneLedger } from './utils/sceneMerge'
+import { SceneLedger, withDeleted } from './utils/sceneMerge'
 import type { Remote, Sent } from './utils/sceneMerge'
 import { canvasBaseOf } from './utils/canvasPath'
 import { HeaderMenu } from './components/HeaderMenu'
@@ -117,6 +117,7 @@ interface WebSocketMessage {
   deletedIds?: string[];
   order?: string[];
   from?: string;
+  epoch?: number;
   count?: number;
   timestamp?: string;
   source?: string;
@@ -133,6 +134,7 @@ interface WebSocketMessage {
 
 interface ApiResponse {
   success: boolean;
+  epoch?: number;
   elements?: ServerElement[];
   element?: ServerElement;
   files?: Record<string, unknown>;
@@ -390,7 +392,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     const current = api.getSceneElements()
     const prepared = prepareServerScene(current, { refreshDimensions: true })
     const merge = ledgerRef.current.merge(current as never, { elements: [], deletedIds: [] }, { prepare: (elements) => elements })
-    applySceneUpdateWithoutAutoSync(api, { elements: [...prepared, ...api.getSceneElementsIncludingDeleted().filter((e) => e.isDeleted)], captureUpdate: CaptureUpdateAction.NEVER })
+    applySceneUpdateWithoutAutoSync(api, { elements: withDeleted(prepared as never, api.getSceneElementsIncludingDeleted() as never) as never, captureUpdate: CaptureUpdateAction.NEVER })
     merge.commit(api.getSceneElements() as never)
     if (hasUnsaved(api)) setTimeout(() => scheduleAutoSyncRef.current(), 0)
   }
@@ -465,6 +467,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       }
       await preloadCanvasFonts()
       if (generation !== sceneGenerationRef.current) return
+      ledgerRef.current.epoch = result.epoch
       applyServerScene(ledgerRef.current.wholeScene(result.elements as never), generation, filesResult.files)
       // The stored scene has the answer to a save whose own message the load replaced.
       flightRef.current?.done()
@@ -970,12 +973,16 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       switch (data.type) {
         case 'initial_elements':
           {
+            // Re-sent before a browser export. Applying it would cut off a shape being drawn, and this tab has the news anyway.
+            if ((data as any).forExport && sceneLoadStatusRef.current === 'ready' &&
+                (canvasBusy() || deferredSceneMessagesRef.current.length > 0 || flushingDeferredRef.current)) break
             const generation = pauseSceneSync()
             dropObsoleteSceneUpdates()
             if (!Array.isArray(data.elements)) throw new Error('Invalid initial scene')
             // Measure the first scene with the real fonts, not a fallback
             await preloadCanvasFonts()
             if (generation !== sceneGenerationRef.current) return
+            ledgerRef.current.epoch = data.epoch
             applyServerScene(ledgerRef.current.wholeScene(data.elements as never), generation, (data as any).files)
             flightRef.current?.done()
           }
@@ -1017,6 +1024,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
         case 'elements_synced': {
           if (!Array.isArray(data.elements) || !Array.isArray(data.deletedIds)) throw new Error('Invalid synced changes')
+          ledgerRef.current.epoch = data.epoch
           const flight = flightRef.current
           const own = !!flight && data.from === flight.from
           if (own) ledgerRef.current.acknowledge(flight!.sent)
@@ -1039,6 +1047,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         case 'canvas_cleared':
           console.log('Canvas cleared by server')
           ledgerRef.current.reset()
+          ledgerRef.current.epoch = data.epoch
           if (flightRef.current) flightRef.current.sent = { upserts: new Map(), deletes: new Set(), order: [] }
           applySceneUpdateWithoutAutoSync(excalidrawAPI, { elements: [], captureUpdate: CaptureUpdateAction.NEVER })
           applyServerScene({ elements: [], deletedIds: [] }, pauseSceneSync())
@@ -1358,6 +1367,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       } else {
         const error: ApiResponse = await response.json()
         console.error('Sync failed:', error.error)
+        // Cleared or replaced meanwhile: what is still unsaved once the news is merged is sent again.
+        saved = response.status === 409
         if (!silent) {
           setSyncStatus('error')
         }

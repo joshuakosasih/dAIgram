@@ -1,4 +1,4 @@
-import { canonicalJson, inOrder, outranks, revisionOf } from '../../../src/core/scene-merge'
+import { canonicalJson, inOrder, isPageMade, outranks, revisionOf, unchangedSince } from '../../../src/core/scene-merge'
 import type { MergeElement, SceneChanges } from '../../../src/core/scene-merge'
 
 type Element = MergeElement & Record<string, any>
@@ -28,7 +28,7 @@ export interface Sent {
 
 const sigOf = (e: Element): string => `${e.version}:${e.versionNonce}`
 
-const NOT_CONTENT = new Set(['version', 'versionNonce', 'updated', 'createdAt', 'updatedAt', 'syncedAt', 'source', 'syncTimestamp'])
+const NOT_CONTENT = new Set(['version', 'versionNonce', 'updated', 'createdAt', 'updatedAt', 'syncedAt', 'source', 'syncTimestamp', 'normalized'])
 const sameContent = (a: Element, b: Element): boolean => canonicalJson(a, NOT_CONTENT) === canonicalJson(b, NOT_CONTENT)
 
 const boundIds = (e: Element): string => ((e.boundElements ?? []) as { id: string }[]).map((b) => b.id).sort().join()
@@ -36,7 +36,21 @@ const boundIds = (e: Element): string => ((e.boundElements ?? []) as { id: strin
 const needsPage = (stored: Element, shown: Element): boolean =>
   stored.seed === undefined || !!stored.label || !!stored.start || !!stored.end || boundIds(stored) !== boundIds(shown)
 
+/** The scene with the deleted elements of `all` put back where they were, so that undo restores the stacking order. */
+export function withDeleted<T extends Element>(scene: readonly T[], all: readonly T[]): T[] {
+  const shown = new Set(scene.map((e) => e.id))
+  const after = new Map<string | undefined, T[]>()
+  let anchor: string | undefined
+  for (const e of all) {
+    if (shown.has(e.id)) anchor = e.id
+    else if (e.isDeleted) after.set(anchor, [...(after.get(anchor) ?? []), e])
+  }
+  return [...(after.get(undefined) ?? []), ...scene.flatMap((e) => [e, ...(after.get(e.id) ?? [])])]
+}
+
 export class SceneLedger {
+  /** The canvas's epoch as of the last news merged. */
+  epoch: number | undefined
   private held = new Map<string, Held>()
   private order: string[] = []
 
@@ -63,14 +77,15 @@ export class SceneLedger {
     const deletes = [...this.held].flatMap(([id, h]) => (h.rev !== undefined && !present.has(id) ? [{ id, base: h.rev }] : []))
     const reordered = this.reordered(live)
     if (!always && upserts.length === 0 && deletes.length === 0 && !reordered) return null
-    let unplaced = false
     for (const element of live) {
       const held = this.held.get(element.id)
       if (!held?.normalize || this.edited(element)) continue
-      unplaced ||= !held.rev
       upserts.push({ element, base: held.rev || undefined, normalize: true })
     }
-    return { upserts, deletes, ...(reordered || unplaced ? { order: live.map((e) => e.id) } : {}) }
+    // A label the page made sits beside its shape; the server, told nothing, would put it on top.
+    const known = new Set(this.order)
+    const unplaced = upserts.some((u) => !u.base && known.has(u.element.id))
+    return { upserts, deletes, epoch: this.epoch, ...(reordered || unplaced ? { order: live.map((e) => e.id) } : {}) }
   }
 
   sending(changes: SceneChanges<Element>, live: readonly Element[]): Sent {
@@ -121,9 +136,12 @@ export class SceneLedger {
       const rev = revisionOf(stored)
       if (known?.rev === rev) continue
       const local = mine.get(stored.id)
+      // Another page's label for a shape this one has deleted, which the server is about to hear of.
+      if (!local && stored.containerId && !mine.has(stored.containerId) && this.held.get(stored.containerId)?.rev !== undefined && isPageMade(stored)) continue
       const next = { ...local, ...stored }
       const pending = local ? unsaved.has(stored.id) : known?.rev !== undefined
-      if (pending && (own || (local && outranks(local, stored) && !sameContent(local, next)))) {
+      const rewritten = !!known?.rev && unchangedSince(stored, known.rev)
+      if (pending && (own || rewritten || (local && outranks(local, stored) && !sameContent(local, next)))) {
         held.set(stored.id, { sig: '', rev })
         continue
       }
@@ -149,7 +167,11 @@ export class SceneLedger {
 
     let next = [...merged.values()]
     if (remote.order && !orderUnsaved) {
-      const sorted = inOrder(next, (e) => e.id, remote.order)
+      // Labels the server does not have yet stay with their shapes.
+      const stored = new Set(remote.order)
+      const labels = next.filter((e) => !stored.has(e.id) && e.containerId && !held.get(e.id)?.rev && !unsaved.has(e.id))
+      const order = remote.order.flatMap((id) => [id, ...labels.filter((e) => e.containerId === id).map((e) => e.id)])
+      const sorted = inOrder(next, (e) => e.id, order)
       changed ||= sorted.some((e, i) => e !== next[i])
       next = sorted
     }
@@ -183,8 +205,6 @@ export class SceneLedger {
         : source.versionNonce
       return { ...element, version: source.version ?? element.version, versionNonce: nonce }
     })
-    // Deleted elements stay for undo to bring back.
-    const shown = new Set(scene.map((e) => e.id))
-    return { scene: [...scene, ...all.filter((e) => e.isDeleted && !shown.has(e.id))], commit }
+    return { scene: withDeleted(scene, all), commit }
   }
 }

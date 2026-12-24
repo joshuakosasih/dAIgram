@@ -274,6 +274,7 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   canvas.files.forEach((f, id) => { filesObj[id] = f; });
   const initialMessage: InitialElementsMessage & { files?: Record<string, ExcalidrawFile> } = {
     type: 'initial_elements',
+    epoch: epochOf(canvas),
     elements: Array.from(canvas.elements.values()),
     ...(canvas.files.size > 0 ? { files: filesObj } : {})
   };
@@ -480,6 +481,7 @@ app.get('/api/elements', (req: Request, res: Response) => {
     res.json({
       success: true,
       elements: elementsArray,
+      epoch: epochOf(canvas),
       count: elementsArray.length
     });
   } catch (error) {
@@ -655,6 +657,11 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
   }
 });
 
+// Counts the clears and replacements of a canvas, so that changes made before one are not applied after it.
+const epochs = new WeakMap<Canvas, number>();
+const epochOf = (canvas: Canvas): number => epochs.get(canvas) ?? 0;
+const nextEpoch = (canvas: Canvas): void => { epochs.set(canvas, epochOf(canvas) + 1); };
+
 // A clear or replace cannot be undone, so the scene it discards is kept as a snapshot first. Call inside commitCanvasMutation.
 const SAFETY_COPIES = 3;
 const SAFETY_PREFIX = 'auto-';
@@ -673,9 +680,11 @@ app.delete('/api/elements/clear', (req: Request, res: Response) => {
   try {
     const count = canvas.elements.size;
     commitCanvasMutation(canvas, () => { keepSafetyCopy(canvas); canvas.elements.clear(); });
+    nextEpoch(canvas);
 
     broadcast(canvas, {
       type: 'canvas_cleared',
+      epoch: epochOf(canvas),
       timestamp: new Date().toISOString()
     });
 
@@ -1034,8 +1043,10 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
 
     // Publish only after clear + replacement have reached one checkpoint.
     if (replace) {
+      nextEpoch(canvas);
       broadcast(canvas, {
         type: 'canvas_cleared',
+        epoch: epochOf(canvas),
         timestamp: new Date().toISOString()
       });
       logger.info(`Canvas replaced: ${replacedCount} existing elements removed`);
@@ -1276,6 +1287,10 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
     const received: number = changes ? changes.upserts.length + changes.deletes.length : replacement.length;
     logger.info(`Sync request received: ${received} ${changes ? 'changes' : 'elements'}`, { timestamp });
 
+    if (changes?.epoch !== undefined && changes.epoch !== epochOf(canvas)) {
+      return res.status(409).json({ success: false, error: 'The canvas was cleared or replaced since these changes were made', epoch: epochOf(canvas) });
+    }
+
     // Record element count before sync
     const beforeCount = canvas.elements.size;
     // Add server metadata
@@ -1301,12 +1316,15 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
       next.forEach(element => canvas.elements.set(element.id, element));
     });
 
+    if (!changes) nextEpoch(canvas);
+
     logger.info(`Sync completed: ${beforeCount} elements before, ${canvas.elements.size} after`);
 
     // 3. Tell every tab what these elements are now; the one that sent them knows its answer by `from`.
     const ids = [...new Set(touched)];
     broadcast(canvas, {
       type: 'elements_synced',
+      epoch: epochOf(canvas),
       from,
       elements: ids.flatMap(id => canvas.elements.get(id) ?? []),
       deletedIds: ids.filter(id => !canvas.elements.has(id)),
@@ -1447,6 +1465,7 @@ function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<
   canvas.files.forEach((f, id) => { filesObj[id] = f; });
   broadcast(canvas, {
     type: 'initial_elements',
+    epoch: epochOf(canvas),
     elements: Array.from(canvas.elements.values()),
     forExport: true,
     ...(canvas.files.size > 0 ? { files: filesObj } : {})

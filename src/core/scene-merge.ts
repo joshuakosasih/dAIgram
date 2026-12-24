@@ -15,7 +15,33 @@ export interface SceneChanges<T extends MergeElement = MergeElement> {
   deletes: { id: string; base: string }[];
   /** Every element id in stacking order, when the order changed. */
   order?: string[];
+  /** The canvas's epoch the changes were made in; a clear or a replacement starts another. */
+  epoch?: number;
 }
+
+/** Left on a stored element by a rewrite nobody asked for: the revisions it stands in for, and the one it made. */
+interface Rewrite {
+  from: string[];
+  to: string;
+}
+
+const plain = <T extends object>(element: T): T => {
+  const { normalized: _normalized, ...rest } = element as T & { normalized?: Rewrite };
+  return rest as T;
+};
+
+// Any other write changes the element, and the mark no longer counts.
+const rewrite = (element: object): Rewrite | undefined => {
+  const mark = (element as { normalized?: Rewrite }).normalized;
+  return mark && revisionOf(plain(element)) === mark.to ? mark : undefined;
+};
+
+/** Whether nothing but a page's own rewriting has happened to the element since the revision `base`. */
+export const unchangedSince = (element: object, base: string): boolean =>
+  revisionOf(element) === base || !!rewrite(element)?.from.includes(base);
+
+/** An element a page made out of another's shorthand, which nobody has touched since. */
+export const isPageMade = (element: object): boolean => rewrite(element)?.from.length === 0;
 
 // JSON with every object's keys in order, leaving out the keys named: durable storage does not keep their order.
 export const canonicalJson = (value: unknown, without?: ReadonlySet<string>): string => JSON.stringify(value, (key, v) =>
@@ -57,27 +83,39 @@ export function applySceneChanges<T extends MergeElement>(
   for (const { id, base } of changes.deletes) {
     touched.add(id);
     const current = next.get(id);
-    if (current && revisionOf(current) !== base) kept.add(id);
+    if (current && !unchangedSince(current, base)) kept.add(id);
   }
   for (const { id } of changes.deletes) {
     // A shape that stays keeps its label.
     const container = next.get(id)?.containerId;
-    if (!kept.has(id) && !(container && kept.has(container))) next.delete(id);
+    if (kept.has(id) || (container && kept.has(container))) continue;
+    if (!next.delete(id)) continue;
+    // A label another page made for it, which this one has not been told of yet.
+    for (const label of next.values()) {
+      if (label.containerId === id && isPageMade(label)) {
+        next.delete(label.id);
+        touched.add(label.id);
+      }
+    }
   }
 
-  const offered = new Set(changes.upserts.map(u => u.element.id));
-  for (const { element, base, normalize } of changes.upserts) {
+  // Containers first: a label is only wanted if its container is there.
+  const upserts = [...changes.upserts].sort((a, b) => Number(!!a.element.containerId) - Number(!!b.element.containerId));
+  for (const { element: sent, base, normalize } of upserts) {
+    const element = plain(sent);
     const current = next.get(element.id);
     touched.add(element.id);
     if (current) {
-      const unchanged = base !== undefined && revisionOf(current) === base;
+      const unchanged = base !== undefined && unchangedSince(current, base);
       if (!unchanged && (normalize || !outranks(element, current))) continue;
-    } else if (normalize && (base !== undefined || (element.containerId && !next.has(element.containerId) && !offered.has(element.containerId)))) {
+    } else if (normalize && (base !== undefined || (element.containerId && !next.has(element.containerId)))) {
       continue;
     }
     // Past the stored version even if the page's numbering fell behind it.
     const version = current ? Math.max(element.version ?? 1, (current.version ?? 0) + 1) : element.version ?? 1;
-    next.set(element.id, { ...element, version });
+    const taken = { ...element, version };
+    const from = current ? [...(rewrite(current)?.from ?? []), revisionOf(current)].slice(-5) : [];
+    next.set(element.id, normalize ? { ...taken, normalized: { from, to: revisionOf(taken) } } : taken);
   }
 
   for (const element of next.values()) {

@@ -220,3 +220,81 @@ test('two idle tabs stop saving: news from the server is not sent back', async (
   const after = await stored(request);
   expect(after.filter(e => e.type === 'text' && e.containerId === 'a')).toHaveLength(1);
 });
+
+test('a browser export does not cut off the shape being drawn', async ({ browser, request, contextOptions }) => {
+  const { page } = await open(browser, contextOptions);
+  await page.keyboard.press('r');
+  await page.mouse.move(300, 500);
+  await page.mouse.down();
+  await page.mouse.move(340, 540, { steps: 4 });
+  expect((await request.post('/api/elements', { data: { id: 'agent', type: 'ellipse', x: 800, y: 500, width: 100, height: 60 } })).ok()).toBeTruthy();
+  const exported = request.post('/api/export/image', { data: { format: 'png', renderer: 'browser' } });
+  await page.waitForTimeout(1500); // the export re-sends the scene, then asks for the picture
+  await page.mouse.move(500, 650, { steps: 8 });
+  await page.mouse.up();
+  expect((await exported).ok()).toBeTruthy();
+  await expect.poll(async () => (await stored(request)).filter(e => e.type === 'rectangle' && e.width === 200 && e.height === 150).length).toBe(1);
+});
+
+test('undoing a deletion puts the shape back where it was in the stack, also after news', async ({ browser, request, contextOptions }) => {
+  const { page } = await open(browser, contextOptions);
+  await remove(page, BLUE);
+  await expect.poll(() => ids(request)).toEqual(['other']);
+  expect((await request.put('/api/elements/other', { data: { x: 520 } })).ok()).toBeTruthy();
+  await expect.poll(async () => (await shown(page))[0].x).toBe(520);
+  await page.locator('.excalidraw').focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await stored(request)).map(e => e.id)).toEqual(['keep', 'other']);
+  expect((await shown(page)).map(e => e.id)).toEqual(['keep', 'other']);
+});
+
+// As an agent leaves them: shorthand only a page turns into elements.
+async function seedShorthand(request) {
+  expect((await request.delete('/api/elements/clear')).ok()).toBeTruthy();
+  expect((await request.post('/api/elements/batch', { data: { elements: [
+    { id: 'a', type: 'rectangle', x: 200, y: 200, width: 140, height: 90, backgroundColor: '#a5d8ff', fillStyle: 'solid', label: { text: 'A' } },
+    { id: 'b', type: 'rectangle', x: 200, y: 400, width: 240, height: 190, backgroundColor: '#ffc9c9', fillStyle: 'solid' },
+  ] } })).ok()).toBeTruthy();
+}
+
+test('another tab rewriting an agent\'s shapes does not bring back a deleted one', async ({ browser, request, contextOptions }) => {
+  await seedShorthand(request);
+  const [mover, deleter] = [await open(browser, contextOptions), await open(browser, contextOptions)];
+  [mover, deleter].forEach(tab => tab.hold());
+  await remove(deleter.page, RED);
+  await drag(mover.page, BLUE, -50);
+  for (const tab of [mover, deleter]) await tab.saving();
+  mover.release();
+  await expect.poll(async () => (await stored(request)).find(e => e.id === 'a').y).toBe(150);
+  deleter.release();
+  await expect.poll(() => ids(request)).toEqual(['a', 'a-label']);
+  for (const tab of [mover, deleter]) await expect.poll(() => shownIds(tab.page)).toEqual(['a', 'a-label']);
+});
+
+test('the label a page makes for an agent\'s shape stays on the shape in the stack', async ({ browser, request, contextOptions }) => {
+  await seedShorthand(request);
+  const { page } = await open(browser, contextOptions);
+  expect((await request.post('/api/elements/order', { data: { ids: ['b'], to: 'front' } })).ok()).toBeTruthy();
+  await expect.poll(async () => (await shown(page)).map(e => e.id)).toEqual(['a', 'a-label', 'b']);
+  await page.locator('.excalidraw').focus();
+  await drag(page, BLUE, -50);
+  await expect.poll(async () => (await stored(request)).map(e => e.id)).toEqual(['a', 'a-label', 'b']);
+});
+
+for (const [name, send] of [
+  ['clear', request => request.delete('/api/elements/clear')],
+  ['replacement', request => request.post('/api/elements/batch', { data: { replace: true, elements: [{ id: 'new', type: 'ellipse', x: 0, y: 0 }] } })],
+]) {
+  test(`a save on its way during a ${name} does not put elements back`, async ({ browser, request, contextOptions }) => {
+    const tab = await open(browser, contextOptions);
+    tab.hold();
+    await drag(tab.page, BLUE, 150);
+    await tab.saving();
+    expect((await send(request)).ok()).toBeTruthy();
+    const after = await ids(request);
+    await expect.poll(() => shownIds(tab.page)).toEqual(after);
+    tab.release();
+    await tab.page.waitForTimeout(2500);
+    expect(await ids(request)).toEqual(after);
+  });
+}

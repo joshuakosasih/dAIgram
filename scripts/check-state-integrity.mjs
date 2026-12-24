@@ -188,6 +188,19 @@ async function checkSyncMergesChanges() {
   const copies = (await request('/api/snapshots')).body.snapshots.filter(s => s.name.startsWith('auto-')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   assert(copies[0].elementCount === 3, 'changes that empty the canvas must keep a copy of it');
   assert((await request('/api/elements/sync', { method: 'POST', ...json({ changes: { upserts: [{}], deletes: [] } }) })).status === 400, 'malformed changes must be refused');
+
+  // A page's own rewriting of what an agent wrote does not count as an edit against a deletion.
+  await request('/api/elements', { method: 'POST', ...json({ id: 's', type: 'rectangle', x: 0, y: 0 }) });
+  const unwritten = revisionOf((await scene()).get('s'));
+  await post({ upserts: [{ element: box('s'), base: unwritten, normalize: true }, { element: box('s-label', { type: 'text', containerId: 's', text: 'S' }), normalize: true }] });
+  await post({ deletes: [{ id: 's', base: unwritten }] });
+  assert((await scene()).size === 0, 'a rewrite must not defeat a deletion, and the label it made goes with its shape');
+
+  await post({ upserts: [{ element: box('c') }] });
+  const { epoch } = (await request('/api/elements')).body;
+  await request('/api/elements/clear', { method: 'DELETE' });
+  assert((await post({ epoch, upserts: [{ element: box('c', { version: 9 }) }] })).status === 409, 'changes made before a clear must be refused');
+  assert((await scene()).size === 0, 'refused changes must not be stored');
 }
 
 async function checkSnapshotsAreImmutable() {
