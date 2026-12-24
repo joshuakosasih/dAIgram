@@ -104,6 +104,15 @@ try {
     assert.equal((await post_json('/api/import', { type: 'excalidraw', elements, daigram: { canvas: 7 } })).body.origin, undefined);
     assert.deepEqual((await post_json('/api/import', { type: 'excalidraw', elements, daigram: { canvas: 'abc', frame: 5 } })).body.origin, { canvas: 'abc' });
   });
+
+  await check('what Excalidraw discards on opening a file is not put on the canvas', async () => {
+    const elements = [{ id: 'kept', type: 'rectangle', x: 0, y: 0, width: 100, height: 50 }, { id: 'dot', type: 'arrow', x: 5, y: 5, points: [[0, 0]] }];
+    assert.equal((await post_json('/api/import?mode=replace', { type: 'excalidraw', elements })).body.imported, 1);
+    assert.deepEqual((await live()).map(e => e.id), ['kept']);
+    const joined = [...elements, { id: 'other', type: 'rectangle', x: 300, y: 0, width: 100, height: 50 }, { id: 'link', type: 'arrow', x: 0, y: 0, points: [], start: { id: 'kept' }, end: { id: 'other' } }];
+    assert.equal((await post_json('/api/import?mode=replace', { type: 'excalidraw', elements: joined })).body.imported, 3);
+    assert.equal((await live()).find(e => e.id === 'link').points.length, 2);
+  });
 } finally {
   child.kill('SIGTERM');
 }

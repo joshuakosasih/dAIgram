@@ -7,7 +7,6 @@ import {
   exportToBlob,
   exportToSvg,
   elementsOverlappingBBox,
-  hashElementsVersion,
   useHandleLibrary
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
@@ -47,6 +46,8 @@ import type { CommentDraft } from './components/CommentLayer'
 import { elementAt, pinPoint, upsertComment } from './utils/comments'
 import type { CanvasComment, Point } from './utils/comments'
 import type { ServerElement } from './utils/scene'
+import { SceneLedger, withDeleted } from './utils/sceneMerge'
+import type { Remote, Sent } from './utils/sceneMerge'
 import { canvasBaseOf } from './utils/canvasPath'
 import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
@@ -101,6 +102,7 @@ interface ExportImageOptions {
   scale?: number;
   padding?: number;
   elementIds?: string[];
+  maxDimension?: number;
   frameId?: string;
   embedScene?: boolean;
 }
@@ -113,6 +115,10 @@ interface WebSocketMessage {
   element?: ServerElement;
   elements?: ServerElement[];
   elementId?: string;
+  deletedIds?: string[];
+  order?: string[];
+  from?: string;
+  epoch?: number;
   count?: number;
   timestamp?: string;
   source?: string;
@@ -129,6 +135,7 @@ interface WebSocketMessage {
 
 interface ApiResponse {
   success: boolean;
+  epoch?: number;
   elements?: ServerElement[];
   element?: ServerElement;
   files?: Record<string, unknown>;
@@ -141,7 +148,7 @@ type SyncStatus = 'idle' | 'syncing' | 'success' | 'error';
 type SceneLoadStatus = 'loading' | 'ready' | 'failed';
 const AUTO_SYNC_DEBOUNCE_MS = 1200;
 const SCENE_MUTATIONS = new Set([
-  'element_created', 'element_updated', 'element_deleted', 'elements_batch_created'
+  'element_created', 'element_updated', 'element_deleted', 'elements_batch_created', 'elements_synced'
 ]);
 // A full scene load makes these obsolete.
 const SCENE_UPDATES = new Set([...SCENE_MUTATIONS, 'canvas_cleared']);
@@ -236,10 +243,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const syncInFlightRef = useRef<boolean>(false)
   const suppressAutoSyncCountRef = useRef<number>(0)
   const userInteractedRef = useRef<boolean>(false)
-  // Version hash of the scene the server holds. Excalidraw calls onChange on
-  // every re-render, including the one each sync causes, so autosync only
-  // runs when the scene differs from this.
-  const serverSceneHashRef = useRef<number | null>(null)
+  // What the server holds. Excalidraw calls onChange on every re-render, so autosync runs only when the scene differs from it.
+  const ledgerRef = useRef(new SceneLedger())
+  // The save in flight. It ends when the server's `elements_synced` for it has been merged.
+  const flightRef = useRef<{ from: string; sent: Sent; done: () => void } | null>(null)
+  const tabIdRef = useRef(Math.random().toString(36).slice(2))
+  const saveCountRef = useRef(0)
   const deferredSceneMessagesRef = useRef<{ data: WebSocketMessage; at: number }[]>([])
   const flushingDeferredRef = useRef<boolean>(false)
   // Image files the server already holds, so each sync uploads only new ones
@@ -314,29 +323,36 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
   }
 
+  const hasUnsaved = (api: ExcalidrawImperativeAPI): boolean => ledgerRef.current.changes(api.getSceneElements() as never) !== null
+
   const openedOnContentRef = useRef(false)
   const applyServerScene = (
-    incoming: readonly Partial<ExcalidrawElement>[],
+    remote: Remote,
     generation: number,
     files?: Record<string, unknown>,
-    opts: { refreshDimensions?: boolean; keepUnsynced?: boolean } = {}
+    opts: { refreshDimensions?: boolean; own?: boolean } = {}
   ): void => {
     const api = excalidrawAPIRef.current
     if (!api || generation !== sceneGenerationRef.current) return
-    // A merge or re-measure applies the browser's own scene, so edits not yet synced must stay unsynced.
-    const keepUnsynced = !!opts.keepUnsynced && hashElementsVersion(api.getSceneElements()) !== serverSceneHashRef.current
+    const previous = api.getSceneElementsIncludingDeleted()
     // Prepare everything before replacing the visible scene. restoreElements()
     // can silently filter elements, so both conversion and API readback need checks.
-    const prepared = prepareServerScene(incoming, opts)
-    const previous = api.getSceneElementsIncludingDeleted()
+    let prepared: ExcalidrawElement[] = []
+    const merge = ledgerRef.current.merge(previous as never, remote, {
+      own: opts.own,
+      sent: opts.own ? undefined : flightRef.current?.sent,
+      prepare: (elements) => (prepared = prepareServerScene(elements.map((e) => cleanElementForExcalidraw(e as never)), opts)) as never
+    })
     try {
       if (files) {
         api.addFiles(Object.values(files) as Parameters<typeof api.addFiles>[0])
         rememberServerFiles(files)
       }
-      applySceneUpdateWithoutAutoSync(api, { elements: prepared, captureUpdate: CaptureUpdateAction.NEVER })
-      assertScenePreserved(prepared, api.getSceneElements())
-      if (!keepUnsynced) serverSceneHashRef.current = hashElementsVersion(api.getSceneElements())
+      if (merge.scene) {
+        applySceneUpdateWithoutAutoSync(api, { elements: merge.scene as never, captureUpdate: CaptureUpdateAction.NEVER })
+        assertScenePreserved(prepared, api.getSceneElements())
+      }
+      merge.commit(api.getSceneElements() as never)
     } catch (error) {
       applySceneUpdateWithoutAutoSync(api, { elements: previous, captureUpdate: CaptureUpdateAction.NEVER })
       throw error
@@ -344,7 +360,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     sceneLoadStatusRef.current = 'ready'
     setSceneLoadStatus('ready')
     // The caller cancelled the pending sync and this update's own onChange is suppressed.
-    if (keepUnsynced) setTimeout(() => scheduleAutoSyncRef.current(), 0)
+    if (hasUnsaved(api)) setTimeout(() => scheduleAutoSyncRef.current(), 0)
     const link = takeElementLink()
     if (link) {
       // Put the link back so the address bar still shows it
@@ -362,7 +378,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
       }
     }
-    if (prepared.length) openedOnContentRef.current = true
+    if (api.getSceneElements().length) openedOnContentRef.current = true
   }
 
   useEffect(() => {
@@ -372,6 +388,15 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       }
     }
   }, [])
+
+  const remeasure = (api: ExcalidrawImperativeAPI): void => {
+    const current = api.getSceneElements()
+    const prepared = prepareServerScene(current, { refreshDimensions: true })
+    const relaid = ledgerRef.current.relaying(current as never)
+    applySceneUpdateWithoutAutoSync(api, { elements: withDeleted(prepared as never, api.getSceneElementsIncludingDeleted() as never) as never, captureUpdate: CaptureUpdateAction.NEVER })
+    relaid(api.getSceneElements() as never)
+    if (hasUnsaved(api)) setTimeout(() => scheduleAutoSyncRef.current(), 0)
+  }
 
   // The first scene waits for the Latin fonts (preloadCanvasFonts). Fonts
   // that arrive later, such as CJK subsets or a preload that timed out, find
@@ -386,10 +411,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       timer = setTimeout(() => {
         const api = excalidrawAPIRef.current
         if (!api || sceneLoadStatusRef.current !== 'ready') return
-        const current = api.getSceneElements()
-        if (!current.some(el => el.type === 'text')) return
+        if (!api.getSceneElements().some(el => el.type === 'text')) return
         try {
-          applyServerScene(current, sceneGenerationRef.current, undefined, { refreshDimensions: true, keepUnsynced: true })
+          remeasure(api)
         } catch (error) {
           console.warn('Could not re-measure text after fonts loaded:', error)
         }
@@ -444,7 +468,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       }
       await preloadCanvasFonts()
       if (generation !== sceneGenerationRef.current) return
-      applyServerScene(result.elements.map(cleanElementForExcalidraw), generation, filesResult.files)
+      ledgerRef.current.epoch = result.epoch
+      applyServerScene(ledgerRef.current.wholeScene(result.elements as never), generation, filesResult.files)
+      // The stored scene has the answer to a save whose own message the load replaced.
+      flightRef.current?.done()
     } catch (error) {
       failSceneLoad(error, generation)
     }
@@ -487,6 +514,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       if (websocketRef.current !== socket) return
       setIsConnected(false)
       pauseSceneSync()
+      flightRef.current?.done()
 
       // The canvas is gone or cannot be loaded: reconnecting would only ask again.
       if (event.code === 4404 || event.code === 4410 || event.code === 1011) {
@@ -936,49 +964,28 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
 
     try {
-      const currentElements = excalidrawAPI.getSceneElements()
-      const mergeAndApplySceneElements = (incomingElements: Partial<ExcalidrawElement>[]): void => {
-        if (incomingElements.length === 0) return
-
-        const incomingById = new Map<string, Partial<ExcalidrawElement>>()
-        incomingElements.forEach((element) => {
-          if (element.id) {
-            incomingById.set(element.id, element)
-          }
-        })
-
-        const mergedElements: Partial<ExcalidrawElement>[] = currentElements.map((element) => {
-          const incoming = incomingById.get(element.id)
-          if (!incoming) return element
-          incomingById.delete(element.id)
-          return { ...element, ...incoming }
-        })
-
-        mergedElements.push(...incomingById.values())
-
-        // `refreshDimensions` re-wraps bound text from its `originalText`. An
-        // update can resize a container (`update_element` with a new width),
-        // and without this the label keeps the line breaks computed for the old
-        // box — the shape grows, the text stays broken where it was.
-        applyServerScene(mergedElements, pauseSceneSync(), undefined, { refreshDimensions: true, keepUnsynced: true })
+      // What changed, merged into the page's scene. An update can resize a shape, so its label is wrapped again.
+      const mergeChange = (remote: Remote, own = false): void =>
+        applyServerScene(remote, pauseSceneSync(), undefined, { refreshDimensions: true, own })
+      const upsert = (elements: ServerElement[]): void => {
+        if (elements.length > 0) mergeChange({ elements: elements as never, deletedIds: [] })
       }
 
       switch (data.type) {
         case 'initial_elements':
           {
-            // The server re-sends its scene before a browser export. Applying it would discard edits not yet synced.
+            // Re-sent before a browser export. Applying it would cut off a shape being drawn, and this tab has the news anyway.
             if ((data as any).forExport && sceneLoadStatusRef.current === 'ready' &&
-                hashElementsVersion(excalidrawAPI.getSceneElements()) !== serverSceneHashRef.current) {
-              scheduleAutoSyncRef.current()
-              break
-            }
+                (canvasBusy() || deferredSceneMessagesRef.current.length > 0 || flushingDeferredRef.current)) break
             const generation = pauseSceneSync()
             dropObsoleteSceneUpdates()
             if (!Array.isArray(data.elements)) throw new Error('Invalid initial scene')
             // Measure the first scene with the real fonts, not a fallback
             await preloadCanvasFonts()
             if (generation !== sceneGenerationRef.current) return
-            applyServerScene(data.elements.map(cleanElementForExcalidraw), generation, (data as any).files)
+            ledgerRef.current.epoch = data.epoch
+            applyServerScene(ledgerRef.current.wholeScene(data.elements as never), generation, (data as any).files)
+            flightRef.current?.done()
           }
           break
 
@@ -998,42 +1005,37 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
         case 'element_created':
           if (!data.element) throw new Error('Missing created element')
-          if (data.element) {
-            const cleanedNewElement = cleanElementForExcalidraw(data.element)
-            // Rebuild against full scene so text/container bindings remain intact.
-            mergeAndApplySceneElements([cleanedNewElement])
-          }
+          upsert([data.element])
           break
 
         case 'element_updated':
           if (!data.element) throw new Error('Missing updated element')
-          if (data.element) {
-            const cleanedUpdatedElement = cleanElementForExcalidraw(data.element)
-            // Convert with full scene context so text metrics/container placement can refresh.
-            mergeAndApplySceneElements([cleanedUpdatedElement])
-          }
+          upsert([data.element])
           break
 
         case 'element_deleted':
           if (!data.elementId) throw new Error('Missing deleted element ID')
-          if (data.elementId) {
-            const filteredElements = currentElements.filter(el => el.id !== data.elementId)
-            applyServerScene(filteredElements, pauseSceneSync(), undefined, { keepUnsynced: true })
-          }
+          mergeChange({ elements: [], deletedIds: [data.elementId] })
           break
 
         case 'elements_batch_created':
           if (!Array.isArray(data.elements)) throw new Error('Invalid element batch')
-          if (data.elements) {
-            const cleanedBatchElements = data.elements.map(cleanElementForExcalidraw)
-            mergeAndApplySceneElements(cleanedBatchElements)
-          }
+          upsert(data.elements)
           break
 
-        case 'elements_synced':
-          console.log(`Sync confirmed by server: ${data.count} elements`)
-          // Sync confirmation already handled by HTTP response
+        case 'elements_synced': {
+          if (!Array.isArray(data.elements) || !Array.isArray(data.deletedIds)) throw new Error('Invalid synced changes')
+          ledgerRef.current.epoch = data.epoch
+          const flight = flightRef.current
+          const own = !!flight && data.from === flight.from
+          if (own) ledgerRef.current.acknowledge(flight!.sent)
+          try {
+            mergeChange({ elements: data.elements as never, deletedIds: data.deletedIds, order: data.order }, own)
+          } finally {
+            if (own) flight!.done()
+          }
           break
+        }
 
         case 'sync_status':
           console.log(`Server sync status: ${data.count} elements`)
@@ -1045,7 +1047,11 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
         case 'canvas_cleared':
           console.log('Canvas cleared by server')
-          applyServerScene([], pauseSceneSync())
+          ledgerRef.current.reset()
+          ledgerRef.current.epoch = data.epoch
+          if (flightRef.current) flightRef.current.sent = { upserts: new Map(), deletes: new Set(), order: [] }
+          applySceneUpdateWithoutAutoSync(excalidrawAPI, { elements: [], captureUpdate: CaptureUpdateAction.NEVER })
+          applyServerScene({ elements: [], deletedIds: [] }, pauseSceneSync())
           break
 
         case 'export_image_request':
@@ -1111,7 +1117,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
                   files,
                   mimeType: 'image/png',
                   // exportToCanvas takes the scale from here, not from appState.exportScale.
-                  getDimensions: (width: number, height: number) => ({ width: width * exportScale, height: height * exportScale, scale: exportScale }),
+                  getDimensions: (width: number, height: number) => {
+                    const scale = Math.min(exportScale, (opts.maxDimension ?? Infinity) / Math.max(width, height))
+                    return { width: width * scale, height: height * scale, scale }
+                  },
                   exportPadding: opts.padding,
                   exportingFrame
                 })
@@ -1262,13 +1271,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
   }
 
-  // Data format conversion for backend
-  const convertToBackendFormat = (element: ExcalidrawElement): ServerElement => {
-    return {
-      ...element
-    } as ServerElement
-  }
-
   // Format sync time display
   const formatSyncTime = (time: Date | null): string => {
     if (!time) return ''
@@ -1304,18 +1306,17 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
 
     syncInFlightRef.current = true
+    let saved = false
     if (!silent) {
       setSyncStatus('syncing')
     }
 
     try {
-      // 1. Get current elements
-      const currentElements = api.getSceneElements()
-      const syncedHash = hashElementsVersion(currentElements)
-      console.log(`Syncing ${currentElements.length} elements to backend`)
-
-      // Filter out deleted elements
-      const activeElements = currentElements.filter(el => !el.isDeleted)
+      // 1. What changed since the server last agreed. A save asked for by hand is sent even when nothing did.
+      const activeElements = api.getSceneElements()
+      const changes = ledgerRef.current.changes(activeElements as never, !silent)
+      if (!changes) return
+      console.log(`Syncing ${changes.upserts.length} changed and ${changes.deletes.length} deleted elements to backend`)
 
       // 2. Upload image files the server lacks, before the elements that use
       // them. An image element only holds a fileId; without the file the
@@ -1337,24 +1338,28 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         serverFileIdsRef.current.add(file.id)
       }
 
-      // 3. Convert to backend format
-      const backendElements = activeElements.map(convertToBackendFormat)
-
-      // 4. Send to backend
+      // 3. Send to backend
+      const from = `${tabIdRef.current}:${++saveCountRef.current}`
+      let done = (): void => {}
+      const merged = new Promise<void>((resolve) => { done = resolve })
+      flightRef.current = { from, done, sent: ledgerRef.current.sending(changes, activeElements as never) }
       const response = await fetch(`${canvasBase}/api/elements/sync`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          elements: backendElements,
+          changes,
+          from,
           timestamp: new Date().toISOString()
         })
       })
 
       if (response.ok) {
         const result: ApiResponse = await response.json()
-        serverSceneHashRef.current = syncedHash
+        // Until its message is merged, a second save would be made on a stale view of the server.
+        await Promise.race([merged, new Promise((resolve) => setTimeout(resolve, 30_000))])
+        saved = true
         setLastSyncTime(new Date())
         console.log(`Sync successful: ${result.count} elements synced`)
 
@@ -1366,6 +1371,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       } else {
         const error: ApiResponse = await response.json()
         console.error('Sync failed:', error.error)
+        // Cleared or replaced meanwhile: what is still unsaved once the news is merged is sent again.
+        saved = response.status === 409
         if (!silent) {
           setSyncStatus('error')
         }
@@ -1376,7 +1383,10 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         setSyncStatus('error')
       }
     } finally {
+      flightRef.current = null
       syncInFlightRef.current = false
+      // Edits made while it was on its way. A failed save waits for the next change instead of repeating itself.
+      if (saved) setTimeout(() => scheduleAutoSyncRef.current(), 0)
     }
   }
 
@@ -1390,7 +1400,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     if (suppressAutoSyncCountRef.current > 0 || canvasBusy()) {
       return
     }
-    if (hashElementsVersion(excalidrawAPI.getSceneElements()) === serverSceneHashRef.current) {
+    if (!hasUnsaved(excalidrawAPI)) {
       return
     }
     if (autoSyncTimerRef.current) {
@@ -1418,7 +1428,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     }
     for (let waited = 0; syncInFlightRef.current && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
     const api = excalidrawAPIRef.current
-    if (api && hashElementsVersion(api.getSceneElements()) !== serverSceneHashRef.current) await syncToBackend({ silent: true })
+    if (api && hasUnsaved(api)) await syncToBackend({ silent: true })
     if (token === switchToken.current) onSwitch(id, frameId)
   }
 

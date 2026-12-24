@@ -18,6 +18,10 @@ test('a browser PNG export honours the scale', async ({ page, request }) => {
   const two = await render(2);
   expect(two.width).toBe(one.width * 2);
   expect(two.height).toBe(one.height * 2);
+
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'far', type: 'rectangle', x: 20000, y: 100, width: 200, height: 100 }] } });
+  await page.waitForTimeout(1500);
+  expect((await render(1)).width).toBe(8192);
 });
 
 test('every frame can be downloaded as one zip', async ({ page, request }) => {

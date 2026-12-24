@@ -1,6 +1,7 @@
-import { prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
-import { svgToPngIsolated } from './png.js';
-import { inlineSvgImages } from './svg-images.js';
+import { overlapping, prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
+import { inlineSymbolImages, svgToPngIsolated } from './png.js';
+import { inlineSvgImages, localImagesOnly } from './svg-images.js';
+import { isDataUrl } from '../image-sources.js';
 import { embedPngScene } from '../png-scene.js';
 import {
   collectFontEntriesFromSvg,
@@ -62,6 +63,9 @@ export class RenderError extends Error {
 export const MAX_SCALE = 4;
 export const DEFAULT_PADDING = 10;
 export const DEFAULT_MAX_DIMENSION = 8192;
+const MAX_HATCH_STROKES = 500_000;
+// Past this the rasterizer's arithmetic fails, so no scale can help.
+const MAX_EXTENT = 1e12;
 
 export function maxDimension(): number {
   const raw = Number(process.env.DAIGRAM_RENDER_MAX_DIM);
@@ -128,11 +132,33 @@ export function findFrame(elements: Record<string, any>[], frameId: string): Rec
   return frame;
 }
 
+// A hatched fill is drawn stroke by stroke, so its cost grows with the number of strokes, in this process and at any scale.
+function hatchStrokes(element: Record<string, any>): number {
+  const { type, fillStyle, backgroundColor, points } = element;
+  if (fillStyle === 'solid' || !backgroundColor || backgroundColor === 'transparent' || type === 'text' || type === 'image' || type === 'frame' || type === 'magicframe') return 0;
+  // Capped: the filler also steps through the shape unit by unit, so a very thick pen must not make a huge one look cheap.
+  const gap = Math.min(Math.max(element.strokeWidth * 4, 0.1), 20);
+  // Half the way round, as `width + height` is for a box. A line or freehand stroke is filled from its points, whatever size it declares.
+  let reach = Math.abs(element.width) + Math.abs(element.height);
+  if (points) {
+    const [xs, ys] = [0, 1].map(axis => points.map((p: number[]) => p[axis]!)) as [number[], number[]];
+    const travel = (values: number[]) => values.reduce((sum, v, i) => sum + Math.abs(v - values.at(i - 1)!), 0);
+    reach = (travel(xs) + travel(ys)) / 2;
+  }
+  return (reach / gap) * (fillStyle === 'cross-hatch' ? 2 : 1);
+}
+
+function refuseHugeHatching(elements: Record<string, any>[]): void {
+  if (!(elements.reduce((sum, el) => sum + hatchStrokes(el), 0) <= MAX_HATCH_STROKES)) {
+    throw new RenderError('the hatched shapes are too large to draw: give them a solid fill or make them smaller');
+  }
+}
+
 function svgDimensions(svg: string): { width: number; height: number } {
   const root = svg.match(/^<svg[^>]*>/)?.[0] ?? '';
-  const width = Number(root.match(/\swidth="([\d.]+)"/)?.[1]);
-  const height = Number(root.match(/\sheight="([\d.]+)"/)?.[1]);
-  return { width: Number.isFinite(width) ? width : 0, height: Number.isFinite(height) ? height : 0 };
+  const width = Number(root.match(/\swidth="([^"]+)"/)?.[1]);
+  const height = Number(root.match(/\sheight="([^"]+)"/)?.[1]);
+  return { width, height };
 }
 
 export async function renderScene(scene: RenderableScene, rawOptions: RenderOptions): Promise<RenderResult> {
@@ -146,7 +172,15 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   const elements = options.elementIds ? selectElements(live, options.elementIds) : live;
   const exportingFrame = options.frameId ? findFrame(live, options.frameId) : null;
 
-  let svg = await renderSvgWithExcalidraw(elements, scene.files ?? {}, {
+  // The last line: a scene from a file or the command line has not been through the server's checks.
+  const given = Object.entries(scene.files ?? {});
+  const usable = given.filter(([, file]) => isDataUrl(file?.dataURL));
+  const files = Object.fromEntries(usable);
+  const refused = given.filter(([, file]) => file?.dataURL).length - usable.length;
+  if (refused > 0) warnings.push(`${refused} image(s) left out: their dataURL is not a data: URL`);
+
+  refuseHugeHatching(exportingFrame ? await overlapping(elements, exportingFrame) : elements);
+  let svg = await renderSvgWithExcalidraw(elements, files, {
     background: options.background,
     viewBackgroundColor: options.viewBackgroundColor,
     dark: options.dark,
@@ -173,10 +207,18 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   let scale = options.scale;
   const largest = Math.max(width, height);
   const limit = maxDimension();
+  if (!(largest <= MAX_EXTENT)) {
+    throw new RenderError('the scene spreads too far for a PNG: export SVG, or a part of it');
+  }
   if (largest > 0 && largest * scale > limit) {
-    // May go below 1 when the scene itself is larger than the limit; the cap
-    // exists to bound memory, so the image shrinks rather than failing.
-    scale = Math.max(0.1, Math.floor((limit / largest) * 1000) / 1000);
+    // May go far below 1 when the scene itself is larger than the limit; the cap
+    // exists to bound memory, so the image shrinks, and fails only when a side would vanish.
+    const exact = limit / largest;
+    const step = 10 ** (Math.floor(Math.log10(exact)) - 2);
+    scale = Number((Math.floor(exact / step) * step).toPrecision(3));
+    if (Math.min(width, height) * scale < 1) {
+      throw new RenderError(`the scene is too large and narrow for a PNG within ${limit}px: export SVG, or a part of it`);
+    }
     warnings.push(`scale reduced to ${scale} so the image stays within ${limit}px`);
   }
   const loadSystemFonts = options.systemFonts ?? needsSystemFonts(elements);
@@ -184,7 +226,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     warnings.push('non-Latin text detected: system fonts were used, so output may differ across machines');
   }
 
-  const png = await svgToPngIsolated(inlineSvgImages(svg), {
+  const png = await svgToPngIsolated(localImagesOnly(inlineSymbolImages(inlineSvgImages(svg))), {
     scale,
     fontFiles: fontFilesFor(fontEntries),
     loadSystemFonts,
@@ -192,7 +234,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   });
   let embedded = '';
   if (options.embedScene) {
-    embedded = await serializeSceneForPng(elements, scene.files ?? {}, {
+    embedded = await serializeSceneForPng(elements, files, {
       ...scene.appState,
       viewBackgroundColor: options.viewBackgroundColor,
       gridSize: scene.appState?.gridSize ?? null
