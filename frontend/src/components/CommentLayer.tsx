@@ -187,6 +187,7 @@ export function CommentLayer(props: Props): JSX.Element {
 type PanelProps = Pick<Props, 'comments' | 'showResolved' | 'onOpen' | 'onAskAi'> & {
   onShowResolved: (show: boolean) => void
   onCopyPrompt: () => void
+  rightClickComments: boolean
 }
 
 export function CommentPanel(props: PanelProps): JSX.Element {
@@ -215,7 +216,7 @@ export function CommentPanel(props: PanelProps): JSX.Element {
             </button>
           </li>
         ))}
-        {comments.length === 0 && <li className="comment-empty">Ctrl+right-click (Cmd on a Mac) the canvas to leave one.</li>}
+        {comments.length === 0 && <li className="comment-empty">{props.rightClickComments ? 'Right-click' : 'Ctrl+right-click (Cmd on a Mac)'} the canvas to leave one.</li>}
       </ul>
     </aside>
   )

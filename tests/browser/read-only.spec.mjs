@@ -94,6 +94,7 @@ test('the narrow layout of a read-only page has no editing controls either', asy
   await view.getByRole('button', { name: 'More' }).click();
   await expect(view.getByRole('menuitem', { name: 'Export & share…' })).toBeVisible();
   for (const name of ['Save now', 'Open file…', 'Clear canvas', 'Feedback…']) await expect(view.getByRole('menuitem', { name })).toHaveCount(0);
+  await expect(view.getByRole('menuitemcheckbox', { name: 'Right-click to comment' })).toHaveCount(0);
   await view.screenshot({ path: test.info().outputPath('read-only-narrow.png') });
   await context.close();
 });

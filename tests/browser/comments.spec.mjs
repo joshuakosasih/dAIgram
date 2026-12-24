@@ -260,3 +260,59 @@ test('a failed save shows a notice and keeps the draft open', async ({ page, req
   await expect(page.getByRole('status').filter({ hasText: 'limited to 200' })).toBeVisible();
   await expect(box).toBeVisible();
 });
+
+test('"Right-click to comment" swaps the plain right-click and Ctrl+right-click, and is remembered', async ({ page, request }) => {
+  await openCanvas(page, request);
+  const toggle = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: /Right-click to comment/ }).click();
+  };
+  const draft = page.getByRole('dialog', { name: 'New comment' });
+  await toggle();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+
+  await page.mouse.click(700, 500, { button: 'right' });
+  await expect(draft).toBeVisible();
+  await expect(page.locator('.context-menu')).toHaveCount(0);
+  await draft.getByRole('textbox').fill('plain');
+  await page.keyboard.press('Enter');
+  await expect(pin(page, 1)).toBeVisible();
+
+  await page.keyboard.down('Control');
+  await page.mouse.click(600, 450, { button: 'right' });
+  await page.keyboard.up('Control');
+  await expect(page.locator('.context-menu')).toBeVisible();
+  await expect(draft).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await toggle();
+  await page.mouse.click(600, 450, { button: 'right' });
+  await expect(page.locator('.context-menu')).toBeVisible();
+  await expect(draft).toHaveCount(0);
+});
+
+test('a comment can be left outside every frame while the current frame is in focus', async ({ page, request }) => {
+  const frame = { ...base, id: 'f', type: 'frame', name: 'F', x: 200, y: 200, width: 500, height: 400, index: 'a1' };
+  await openCanvas(page, request, [{ ...target, frameId: 'f' }, frame]);
+  await expect(page.locator('.frame-dim')).toBeVisible();
+  await comment(page, { x: 1000, y: 500 }, 'Outside');
+  await expect(pin(page, 1)).toBeVisible();
+  expect((await comments(request))[0].anchorElementId).toBeUndefined();
+});
+
+test('with "Right-click to comment" on, a right-click on a frame\'s name comments, and one on the name being typed does not', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('daigram-right-click', 'comment'));
+  await openCanvas(page, request, [{ ...base, id: 'f', type: 'frame', name: 'Payments', x: 300, y: 250, width: 500, height: 400, index: 'a1' }, target]);
+  const name = page.locator('[id*="-frame-name-"]');
+  const draft = page.getByRole('dialog', { name: 'New comment' });
+  await name.click({ button: 'right' });
+  await expect(draft).toBeVisible();
+  await expect(page.locator('.context-menu')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(draft).toHaveCount(0);
+
+  await name.dblclick();
+  await name.locator('input').click({ button: 'right' });
+  await expect(draft).toHaveCount(0);
+});
