@@ -163,6 +163,8 @@ const UI_OPTIONS = { canvasActions: { toggleTheme: true } };
 
 interface AppProps {
   canvasId: string
+  /** The server refuses this page's writes: it views, follows along and exports. */
+  readOnly: boolean
   takeElementLink: () => string | null
   navLinks: NavLink[]
   locked: boolean
@@ -171,7 +173,8 @@ interface AppProps {
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
-function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
+function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
+  const locked = userLocked || readOnly
   const canvasBase = canvasBaseOf(canvasId)
   const [evidenceTemplate, setEvidenceTemplate] = useState<string | null>(null)
   useEffect(() => {
@@ -206,7 +209,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   // The shapes and components Excalidraw lacks (a cylinder, a cloud, a person, a table, a lifeline) are added to the Library once
   // each, by id: a deleted one stays deleted, and one added in a later version arrives. Earlier versions stored just "1" for the first four.
   useEffect(() => {
-    if (!excalidrawAPI) return
+    if (!excalidrawAPI || readOnly) return
     let added: string[] = []
     try {
       const stored: unknown = JSON.parse(window.localStorage?.getItem(SHAPES_ADDED_KEY) ?? '[]')
@@ -271,7 +274,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   const [openCommentId, setOpenCommentId] = useState<string | null>(null)
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null)
   const [commentsPanelOpen, setCommentsPanelOpen] = useState<boolean>(false)
-  const [aiOpen, setAiOpen] = useState<boolean>(() => handedMessage(canvasId) !== null)
+  const [aiOpen, setAiOpen] = useState<boolean>(() => !readOnly && handedMessage(canvasId) !== null)
   const [aiRequest, setAiRequest] = useState<{ id: number; text: string } | null>(null)
   // On a narrow screen the panel covers the canvas, so it starts closed whatever was left open on a wide one.
   const [canvasPanelOpen, setCanvasPanelOpen] = useState<boolean>(() => {
@@ -309,7 +312,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
   }
 
   const canSyncScene = (): boolean =>
-    sceneLoadStatusRef.current === 'ready' && websocketRef.current?.readyState === WebSocket.OPEN
+    !readOnly && sceneLoadStatusRef.current === 'ready' && websocketRef.current?.readyState === WebSocket.OPEN
 
   const applySceneUpdateWithoutAutoSync = (
     api: ExcalidrawImperativeAPI,
@@ -503,7 +506,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       if (websocketRef.current !== socket) return
       setIsConnected(true)
       void loadExistingElements()
-      void loadComments()
+      if (!readOnly) void loadComments()
     }
 
     socket.onmessage = (event: MessageEvent) => {
@@ -649,7 +652,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   const startCommentDraft = (clientX: number, clientY: number, box: DOMRect): void => {
     const api = excalidrawAPIRef.current
-    if (!api) return
+    if (!api || readOnly) return
     const { zoom } = api.getAppState()
     const point = toScene(clientX, clientY, box)
     setOpenCommentId(null)
@@ -745,8 +748,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     if (!api || !target) return false
     const { scrollX, scrollY, zoom } = api.getAppState()
     const left = glideEndRef.current ?? { scrollX, scrollY, zoom: zoom.value }
-    setTrail((views) => [...views, left])
     const end = viewAfter(api, () => api.scrollToContent(target, target.type === 'frame' ? { fitToViewport: true, viewportZoomFactor: 0.92, animate: false } : { fitToViewport: false, animate: false }))
+    // In view mode Excalidraw opens the link again as the button comes up; a view left twice would make Back stay put.
+    if (Math.abs(end.scrollX - left.scrollX) > 1 || Math.abs(end.scrollY - left.scrollY) > 1 || end.zoom !== left.zoom) setTrail((views) => [...views, left])
     glideView(api, end)
     return true
   }
@@ -1269,11 +1273,25 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         default:
           console.log('Unknown WebSocket message type:', data.type)
       }
+      if (readOnly && SCENE_MUTATIONS.has(data.type)) void fetchMissingFiles(excalidrawAPI)
     } catch (error) {
       console.error('Error processing WebSocket message:', error, data)
       if (data.type === 'initial_elements' || data.type === 'canvas_cleared' || SCENE_MUTATIONS.has(data.type)) {
         failSceneLoad(error)
       }
+    }
+  }
+
+  // A viewer is sent only the pictures on the canvas, so an element can bring back a stored one this page never had.
+  const fetchMissingFiles = async (api: ExcalidrawImperativeAPI): Promise<void> => {
+    const held = api.getFiles()
+    if (!api.getSceneElements().some((e) => e.type === 'image' && e.fileId && !held[e.fileId])) return
+    try {
+      const response = await fetch(`${canvasBase}/api/files`, { signal: AbortSignal.timeout(10000) })
+      const { files } = await response.json() as ApiResponse
+      if (files) api.addFiles(Object.values(files) as Parameters<typeof api.addFiles>[0])
+    } catch (error) {
+      console.warn('Could not fetch the pictures:', error)
     }
   }
 
@@ -1464,12 +1482,12 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     excalidrawAPI?.updateScene({ appState: { theme: theme === 'dark' ? 'light' : 'dark' } })
   }
   const fileItems: MenuItem[] = [
-    { label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked },
+    ...(readOnly ? [] : [{ label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked }]),
     { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
     { label: 'Export & share…', run: () => setExportOpen(true), disabled: !sceneReady },
     { label: 'Find on canvas', run: () => excalidrawAPI && showSearch(excalidrawAPI), disabled: !sceneReady },
     { label: 'Help', run: () => excalidrawAPI && showHelp(excalidrawAPI), disabled: !sceneReady },
-    { label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }
+    ...(readOnly ? [] : [{ label: 'Clear canvas', run: () => void clearCanvas(), disabled: !sceneReady || locked }])
   ]
   const settingsItems: MenuItem[] = [
     { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
@@ -1506,13 +1524,14 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         <CompactBar
           panelOpen={canvasPanelOpen}
           connected={isConnected}
+          readOnly={readOnly}
           locked={locked}
           openComments={openComments}
           commentsOpen={commentsPanelOpen}
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
-          menuItems={[...fileItems, ...settingsItems, { label: 'Feedback…', run: () => setFeedbackOpen(true) }]}
+          menuItems={[...fileItems, ...settingsItems, ...(readOnly ? [] : [{ label: 'Feedback…', run: () => setFeedbackOpen(true) }])]}
           navLinks={[...fileLinks, ...headerLinks]}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
@@ -1532,7 +1551,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </button>
             <HeaderMenu label="File" items={fileItems} links={fileLinks} />
             <HeaderMenu label="Settings" items={settingsItems} links={[]} />
-            <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>
+            {!readOnly && <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>}
             <h1>daigram</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
@@ -1541,11 +1560,13 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             )}
           </div>
           <div className="controls">
+            {readOnly && <span className="view-only">View only</span>}
             <div className="status">
               <div className={`status-dot ${isConnected ? 'status-connected' : 'status-disconnected'}`}></div>
               <span>{isConnected ? 'Connected' : 'Disconnected'}</span>
             </div>
 
+            {!readOnly && (<>
             {/* Sync Controls */}
             <div className="sync-controls">
               <button
@@ -1592,6 +1613,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             >
               Chat
             </button>
+            </>)}
 
           </div>
         </div>
@@ -1624,6 +1646,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
         {canvasPanelOpen && (
           <CanvasPanel
             currentId={canvasId}
+            readOnly={readOnly}
             onHide={toggleCanvasPanel}
             onSwitch={(id, frameId) => void switchCanvas(id, frameId)}
             frames={{
@@ -1821,7 +1844,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </div>
           )
         })()}
-        {sceneLoadStatus === 'ready' && canvasId === 'main' && sceneElements.every((e) => e.isDeleted) && <TutorialHint onOpen={() => void switchCanvas('tutorial')} />}
+        {sceneLoadStatus === 'ready' && !readOnly && canvasId === 'main' && sceneElements.every((e) => e.isDeleted) && <TutorialHint onOpen={() => void switchCanvas('tutorial')} />}
         {actionable && viewState && (() => {
           const change = (elements: readonly ExcalidrawElement[], select?: string): void => {
             excalidrawAPI?.updateScene({ elements: [...elements], ...(select ? { appState: { selectedElementIds: { [select]: true } } } : {}), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
@@ -1872,7 +1895,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             onSelect={(id) => excalidrawAPI?.updateScene({ appState: { selectedElementIds: { [id]: true } }, captureUpdate: CaptureUpdateAction.NEVER })}
           />
         )}
-        <CommentLayer
+        {!readOnly && <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}
           toScreen={sceneToLayer}
@@ -1890,17 +1913,17 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onShowResolved={setShowResolvedComments}
           onCopyPrompt={() => void copyAgentPrompt()}
           onAskAi={askAi}
-        />
+        />}
         {commentNotice && <div className="comment-notice" role="status">{commentNotice}</div>}
         </div>
         {/* Beside the canvas, not over it: over it, the chat covered Excalidraw's Library. */}
-        <AiDrawer
+        {!readOnly && <AiDrawer
           canvasId={canvasId}
           open={aiOpen}
           activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
           request={aiRequest}
           onClose={() => setAiOpen(false)}
-        />
+        />}
       </div>
     </div>
   )
