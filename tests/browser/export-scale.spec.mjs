@@ -57,7 +57,7 @@ test('the preview and the download have an edit auto-sync has not sent yet, and 
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 0, y: 100, width: 100, height: 100 }] } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(700, 600);
   await page.keyboard.press('r');
@@ -97,7 +97,7 @@ test('opening the dialog on an untouched page writes nothing, though the page ti
   let syncs = 0;
   page.on('request', r => { if (r.url().endsWith('/api/elements/sync')) syncs++; });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   const dialog = await openExport(page);
   await expect(dialog.getByRole('img').first()).toBeVisible();
@@ -110,7 +110,7 @@ test('opening the dialog in the middle of a line keeps what an agent just added'
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 0, y: 100, width: 100, height: 100 }] } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await page.mouse.click(700, 700);
   await page.keyboard.press('l');
