@@ -611,7 +611,7 @@ export async function callExcalidrawTool(
             type: 'text',
             text: params.format === 'svg'
               ? result.data
-              : `Base64 ${params.format} data (${result.data.length} chars, ${details}). Use filePath to save to disk.`
+              : `Base64 ${params.format} data (${result.data.length} chars, ${details}). get_canvas_screenshot returns the picture itself; filePath saves it to disk.`
           }]
         };
       }

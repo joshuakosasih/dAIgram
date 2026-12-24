@@ -2,6 +2,8 @@
 // The MCP server over HTTP: each URL works on its own canvas, and a website cannot reach it.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
@@ -9,10 +11,13 @@ import { freePort } from './lib/free-port.mjs';
 const serverPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'server.js');
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
-const child = spawn('node', [serverPath], {
-  env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' },
+const dir = mkdtempSync(join(tmpdir(), 'daigram-mcp-http-'));
+const start = (on, extra) => spawn('node', [serverPath], {
+  env: { ...process.env, PORT: String(on), HOST: '127.0.0.1', EXPRESS_SERVER_URL: `http://127.0.0.1:${on}`, ENABLE_CANVAS_SYNC: 'true', DAIGRAM_EXPORT_DIR: dir, ...extra },
   stdio: 'ignore',
 });
+const child = start(port, { DAIGRAM_MCP_HTTP_FILES: '' });
+let optedIn;
 
 let failed = 0;
 async function check(name, fn) {
@@ -22,27 +27,32 @@ async function check(name, fn) {
   }
 }
 
-const json = (path, method, body, headers = {}) => fetch(`${base}${path}`, {
+const json = (path, method, body, headers = {}, on = base) => fetch(`${on}${path}`, {
   method,
   headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 // The reply is one server-sent event.
-const rpc = async (path, method, params, headers) => {
-  const res = await json(path, 'POST', { jsonrpc: '2.0', id: 1, method, params }, headers);
+const rpc = async (path, method, params, headers, on) => {
+  const res = await json(path, 'POST', { jsonrpc: '2.0', id: 1, method, params }, headers, on);
   const text = await res.text();
   const data = text.split('\n').find(line => line.startsWith('data: '));
   return { status: res.status, body: data ? JSON.parse(data.slice(6)) : null };
 };
+const tool = async (path, name, args, on) => (await rpc(path, 'tools/call', { name, arguments: args }, undefined, on)).body.result;
 const ids = async prefix => (await (await fetch(`${base}${prefix}/api/elements`)).json()).elements.map(e => e.id);
 
-try {
+const healthy = async (on, server) => {
   const deadline = Date.now() + 20000;
   for (;;) {
-    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
-    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    try { if ((await fetch(`${on}/health`)).ok) return; } catch { /* starting */ }
+    if (Date.now() > deadline || server.exitCode !== null) throw new Error('the server did not start');
     await new Promise(r => setTimeout(r, 100));
   }
+};
+
+try {
+  await healthy(base, child);
   const other = (await (await json('/api/canvases', 'POST', { name: 'Http mcp' })).json()).canvas.id;
 
   await check('/mcp lists the tools', async () => {
@@ -89,7 +99,36 @@ try {
     const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'text/plain', accept: 'application/json, text/event-stream' }, body: 'x' });
     assert.ok(res.status >= 400 && res.status < 500, `status ${res.status}`);
   });
+  await check('file paths are refused over HTTP, data in the call and the reply still works', async () => {
+    writeFileSync(join(dir, 'there.json'), JSON.stringify({ type: 'excalidraw', elements: [] }));
+    for (const [name, args] of [
+      ['export_scene', { filePath: join(dir, 'scene.json') }],
+      ['import_scene', { filePath: join(dir, 'there.json'), mode: 'merge' }],
+      ['export_to_image', { format: 'svg', filePath: join(dir, 'picture.svg') }],
+    ]) {
+      const result = await tool(`/c/${other}/mcp`, name, args);
+      assert.equal(result.isError, true, name);
+      assert.match(result.content[0].text, /DAIGRAM_MCP_HTTP_FILES/, name);
+    }
+    assert.deepEqual(['scene.json', 'picture.svg'].filter(f => existsSync(join(dir, f))), []);
+    const scene = (await tool(`/c/${other}/mcp`, 'export_scene', {})).content[0].text;
+    assert.ok(JSON.parse(scene).elements.length > 0);
+    assert.equal((await tool(`/c/${other}/mcp`, 'import_scene', { data: scene, mode: 'replace' })).isError ?? false, false);
+    assert.match((await tool(`/c/${other}/mcp`, 'export_to_image', { format: 'svg' })).content[0].text, /<svg/);
+  });
+
+  await check('an operator can allow file paths over HTTP', async () => {
+    const second = await freePort();
+    const on = `http://127.0.0.1:${second}`;
+    optedIn = start(second, { DAIGRAM_MCP_HTTP_FILES: '1' });
+    await healthy(on, optedIn);
+    const result = await tool('/mcp', 'export_scene', { filePath: join(dir, 'allowed.json') }, on);
+    assert.equal(result.isError ?? false, false, result.content[0].text);
+    assert.ok(existsSync(join(dir, 'allowed.json')));
+  });
 } finally {
   child.kill('SIGTERM');
+  optedIn?.kill('SIGTERM');
+  rmSync(dir, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

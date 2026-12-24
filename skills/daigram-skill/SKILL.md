@@ -261,7 +261,7 @@ Given a picture of a diagram (screenshot, whiteboard photo), read it yourself an
 - A person wants to change such a picture by hand: `edit diagram.excalidraw.png` opens it in the browser and saves back into the same file until Ctrl+C (run it in the background and give them the address it prints)
 - Share link: `share` — encrypts the scene and returns a shareable excalidraw.com URL (or a self-hosted instance when `DAIGRAM_SHARE_UPLOAD_URL` / `DAIGRAM_SHARE_BASE_URL` are set)
 
-MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. CLI file I/O is unrestricted by this setting.
+MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. Over HTTP MCP `filePath` is off unless the server has `DAIGRAM_MCP_HTTP_FILES=1`. CLI file I/O is unrestricted by this setting.
 
 This is how diagrams live in a repo: commit the `.excalidraw` file, and re-`import` + edit + `export` it when the architecture changes.
 

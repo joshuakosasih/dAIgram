@@ -17,6 +17,10 @@ const SERVER_VERSION = packageVersion();
 // a cacheable operation.
 const STATIC_SURFACE_CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' as const };
 
+const FILES_REFUSED =
+  'filePath is off over HTTP MCP (the server operator can set DAIGRAM_MCP_HTTP_FILES=1). ' +
+  'Leave it out: export_scene returns the scene, import_scene takes data, export_to_image returns SVG and get_canvas_screenshot a PNG.';
+
 /**
  * Builds a fresh MCP server instance exposing the Excalidraw toolkit.
  *
@@ -43,6 +47,9 @@ export function createExcalidrawMcpServer(ctx?: McpRequestContext): McpServer {
     }
   );
 
+  // Every canvas of a server shares one file directory, so an HTTP caller held to its own canvas could reach the others' files.
+  const noFiles = ctx?.requestInfo !== undefined && process.env.DAIGRAM_MCP_HTTP_FILES !== '1';
+
   for (const tool of tools) {
     server.registerTool(
       tool.name,
@@ -53,7 +60,9 @@ export function createExcalidrawMcpServer(ctx?: McpRequestContext): McpServer {
         // for both, so reuse it verbatim rather than re-authoring the schemas.
         inputSchema: fromJsonSchema<Record<string, unknown>>(tool.inputSchema as JsonSchemaType)
       },
-      async (args: Record<string, unknown>) => callExcalidrawTool(tool.name, args)
+      async (args: Record<string, unknown>) => noFiles && args.filePath
+        ? { content: [{ type: 'text' as const, text: FILES_REFUSED }], isError: true }
+        : callExcalidrawTool(tool.name, args)
     );
   }
 

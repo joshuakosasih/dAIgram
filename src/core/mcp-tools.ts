@@ -582,7 +582,7 @@ export const tools: Tool[] = [
       properties: {
         filePath: {
           type: 'string',
-          description: 'Optional file path to write the scene to (.excalidraw for raw JSON, .excalidraw.md for the Obsidian Excalidraw plugin format)'
+          description: 'Optional file path to write the scene to (.excalidraw for raw JSON, .excalidraw.md for the Obsidian Excalidraw plugin format). Over HTTP MCP only if the server allows it.'
         }
       }
     }
@@ -595,7 +595,7 @@ export const tools: Tool[] = [
       properties: {
         filePath: {
           type: 'string',
-          description: 'Path to a .excalidraw JSON, Obsidian .excalidraw.md, or embedded-scene PNG file (such as .excalidraw.png)'
+          description: 'Path to a .excalidraw JSON, Obsidian .excalidraw.md, or embedded-scene PNG file (such as .excalidraw.png). Over HTTP MCP only if the server allows it.'
         },
         data: {
           type: 'string',
@@ -623,7 +623,7 @@ export const tools: Tool[] = [
         },
         filePath: {
           type: 'string',
-          description: 'Optional file path to save the image (.png or .svg, matching format)'
+          description: 'Optional file path to save the image (.png or .svg, matching format). Over HTTP MCP only if the server allows it.'
         },
         ...IMAGE_RENDER_PROPERTIES
       },
