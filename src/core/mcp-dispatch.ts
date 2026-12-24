@@ -159,7 +159,8 @@ const ResourceSchema = z.object({
  */
 export async function callExcalidrawTool(
   name: string,
-  args: Record<string, unknown> | undefined
+  args: Record<string, unknown> | undefined,
+  { overHttp = false }: { overHttp?: boolean } = {}
 ): Promise<CallToolResult> {
   try {
     logger.info(`Handling tool call: ${name}`);
@@ -748,7 +749,8 @@ export async function callExcalidrawTool(
       }
       case 'submit_feedback': {
         const params = z.object({ text: z.string().min(1).max(20000), title: z.string().max(120).optional(), diagnostics: z.boolean().optional() }).parse(args);
-        const result = await prepareFeedback(params.text, params.title, { diagnose: params.diagnostics ?? true });
+        // An HTTP caller is elsewhere: a copy would fill the server's disk, and its path means nothing to them.
+        const result = await prepareFeedback(params.text, params.title, { diagnose: params.diagnostics ?? true, save: !overHttp });
         return json({ ...result, next: 'Nothing has been sent. Give the user issueUrl to open, read and send as a GitHub issue.' });
       }
       case 'list_frames':

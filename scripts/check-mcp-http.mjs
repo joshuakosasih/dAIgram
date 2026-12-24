@@ -13,7 +13,7 @@ const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const dir = mkdtempSync(join(tmpdir(), 'daigram-mcp-http-'));
 const start = (on, extra) => spawn('node', [serverPath], {
-  env: { ...process.env, PORT: String(on), HOST: '127.0.0.1', EXPRESS_SERVER_URL: `http://127.0.0.1:${on}`, ENABLE_CANVAS_SYNC: 'true', DAIGRAM_EXPORT_DIR: dir, ...extra },
+  env: { ...process.env, PORT: String(on), HOST: '127.0.0.1', EXPRESS_SERVER_URL: `http://127.0.0.1:${on}`, ENABLE_CANVAS_SYNC: 'true', DAIGRAM_EXPORT_DIR: dir, HOME: dir, ...extra },
   stdio: 'ignore',
 });
 const child = start(port, { DAIGRAM_MCP_HTTP_FILES: '' });
@@ -115,6 +115,13 @@ try {
     assert.ok(JSON.parse(scene).elements.length > 0);
     assert.equal((await tool(`/c/${other}/mcp`, 'import_scene', { data: scene, mode: 'replace' })).isError ?? false, false);
     assert.match((await tool(`/c/${other}/mcp`, 'export_to_image', { format: 'svg' })).content[0].text, /<svg/);
+  });
+
+  await check('feedback over HTTP leaves no copy on the server', async () => {
+    const result = JSON.parse((await tool('/mcp', 'submit_feedback', { text: 'It works' })).content[0].text);
+    assert.match(result.body, /It works/);
+    assert.equal(result.savedTo, undefined);
+    assert.equal(existsSync(join(dir, '.daigram', 'feedback')), false);
   });
 
   await check('an operator can allow file paths over HTTP', async () => {

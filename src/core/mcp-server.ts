@@ -47,8 +47,9 @@ export function createExcalidrawMcpServer(ctx?: McpRequestContext): McpServer {
     }
   );
 
+  const overHttp = ctx?.requestInfo !== undefined;
   // Every canvas of a server shares one file directory, so an HTTP caller held to its own canvas could reach the others' files.
-  const noFiles = ctx?.requestInfo !== undefined && process.env.DAIGRAM_MCP_HTTP_FILES !== '1';
+  const noFiles = overHttp && process.env.DAIGRAM_MCP_HTTP_FILES !== '1';
 
   for (const tool of tools) {
     server.registerTool(
@@ -62,7 +63,7 @@ export function createExcalidrawMcpServer(ctx?: McpRequestContext): McpServer {
       },
       async (args: Record<string, unknown>) => noFiles && args.filePath
         ? { content: [{ type: 'text' as const, text: FILES_REFUSED }], isError: true }
-        : callExcalidrawTool(tool.name, args)
+        : callExcalidrawTool(tool.name, args, { overHttp })
     );
   }
 
