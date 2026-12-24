@@ -493,6 +493,13 @@
         .dialog-body legend { padding: 0 6px; font-size: 13px; color: #6b6b76; }
         .dialog-body label { display: flex; align-items: center; gap: 8px; font-size: 15px; }
         .dialog-body select { margin-left: 6px; padding: 4px 6px; }
+        .dialog-body label.dialog-sub { margin-left: 24px; }
+        .dialog-preview { flex: none; display: flex; align-items: center; justify-content: safe center; gap: 10px; height: min(220px, 28vh); padding: 8px; box-sizing: border-box; overflow-x: auto; border: 1px solid #e3e3e8; border-radius: 8px; font-size: 13px; color: #6b6b76; background: repeating-conic-gradient(#f0f0f3 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+        .dialog-preview figure { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; max-width: 100%; margin: 0; flex: none; }
+        .dialog-preview img { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; }
+        .dialog-preview figure:not(:only-of-type) { width: 46%; }
+        .dialog-preview figcaption { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dialog-preview span { flex: none; }
         .dialog-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .dialog-note { font-size: 14px; color: #2f9e44; }
         .dialog-hint { margin: 0; font-size: 14px; color: #6b6b76; overflow-wrap: anywhere; }
@@ -504,7 +511,8 @@
         .dialog-actions a.btn-primary, .dialog-actions a.btn-secondary { padding: 8px 16px; border-radius: 4px; font-size: 14px; font-weight: 500; text-decoration: none; }
         .dialog-panel { flex: 1; min-height: 420px; width: 100%; border: 0; background: #f5f5f5; }
         .app[data-theme="dark"] .dialog { background: #2b2b33; color: #e3e3e8; }
-        .app[data-theme="dark"] .dialog-head, .app[data-theme="dark"] .dialog-body fieldset, .app[data-theme="dark"] .dialog-report { border-color: #4a4a55; }
+        .app[data-theme="dark"] .dialog-head, .app[data-theme="dark"] .dialog-body fieldset, .app[data-theme="dark"] .dialog-report, .app[data-theme="dark"] .dialog-preview { border-color: #4a4a55; }
+        .app[data-theme="dark"] .dialog-preview { color: #b0b0ba; background: repeating-conic-gradient(#26262d 0 25%, #1e1e24 0 50%) 0 0 / 16px 16px; }
         .app[data-theme="dark"] .dialog-field input, .app[data-theme="dark"] .dialog-field textarea { background: #1f1f25; color: #e3e3e8; border-color: #4a4a55; }
         .table-controls { position: absolute; z-index: 4; display: flex; gap: 4px; transform: translate(-50%, 8px); pointer-events: auto; }
         .table-controls button { width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 18px; }

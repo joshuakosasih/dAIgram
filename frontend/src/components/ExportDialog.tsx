@@ -13,31 +13,94 @@ interface Props {
   activeFrame: string | null
   dark: boolean
   panels: NavLink[]
+  // Changes whenever the server's scene does.
+  revision: number
+  // The server draws the pictures, so it has to hold what the page shows.
+  save: () => Promise<void>
   onClose: () => void
 }
 
-type Scope = 'canvas' | 'frame' | 'selection' | 'frames'
+type Scope = 'canvas' | 'frame' | 'selection'
+
+interface Shot { name: string; body: Record<string, unknown> }
+
+// Each frame shown is one render on the server.
+const PREVIEW_LIMIT = 12
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
-async function render(base: string, body: Record<string, unknown>): Promise<Blob> {
-  const response = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+async function render(base: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
   const data = await response.json().catch(() => null) as { success?: boolean; data?: string; format?: string; error?: string } | null
   if (!response.ok || !data?.success || !data.data) throw new Error(data?.error ?? 'Could not render the picture')
   const bytes = Uint8Array.from(atob(data.data), (c) => c.charCodeAt(0))
   return new Blob([bytes], { type: data.format === 'svg' ? 'image/svg+xml' : 'image/png' })
 }
 
+// null until the first value has held still.
+function useSettled(value: number | null): number | null {
+  const [settled, setSettled] = useState<number | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), 300)
+    return () => clearTimeout(timer)
+  }, [value])
+  return settled
+}
+
+// Give it a key made from the shots: it draws them once.
+function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element {
+  const [urls, setUrls] = useState<string[]>([])
+  const [failure, setFailure] = useState('')
+  const shown = shots.slice(0, PREVIEW_LIMIT)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const made: string[] = []
+    void (async () => {
+      // One at a time, so a canvas with many frames does not queue them all on the server.
+      for (const shot of shown) {
+        const picture = await render(base, shot.body, controller.signal)
+        if (controller.signal.aborted) return
+        made.push(URL.createObjectURL(picture))
+        setUrls([...made])
+      }
+    })().catch((error: Error) => { if (!controller.signal.aborted) setFailure(error.message) })
+    return () => {
+      controller.abort()
+      made.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [])
+
+  return (
+    <div className="dialog-preview" aria-label="Preview" role="group" aria-busy={!failure && urls.length < shown.length}>
+      {urls.map((url, i) => (
+        <figure key={url}>
+          <img src={url} alt={`Preview of ${shown[i]!.name}`} />
+          {shots.length > 1 && <figcaption>{shown[i]!.name}</figcaption>}
+        </figure>
+      ))}
+      {failure ? <span className="dialog-error">No preview: {failure}</span> : urls.length < shown.length ? <span>Drawing the preview…</span> : null}
+      {!failure && urls.length === shown.length && shots.length > shown.length && <span>and {shots.length - shown.length} more</span>}
+    </div>
+  )
+}
+
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame, dark, panels, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
   const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
   const [frameId, setFrameId] = useState<string>(activeFrame ?? frames[0]?.id ?? '')
   const [format, setFormat] = useState<'png' | 'svg'>('png')
   const [embedScene, setEmbedScene] = useState(true)
   const [background, setBackground] = useState(true)
+  const [eachFrame, setEachFrame] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
+  const [saved, setSaved] = useState(false)
+  // Our own save is echoed back as a change: waiting for it to settle draws once, not twice.
+  const drawn = useSettled(saved ? revision : null)
+
+  useEffect(() => { void save().finally(() => setSaved(true)) }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose() }
@@ -47,12 +110,19 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
 
   const frame = frames.find((f) => f.id === frameId)
   const embedded = format === 'png' && embedScene
+  const zipped = scope === 'canvas' && eachFrame && frames.length > 0
   const request = (): Record<string, unknown> => ({
     format, background, dark, scale: 2,
-    ...(embedded ? { embedScene: true } : {}),
+    embedScene: embedded,
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
   })
-  const filename = scope === 'frames' ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
+  const filename = zipped ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
+
+  // Drawn as the file will be, but at 1x and without the scene. Never by the browser tab, which would reload the canvas in every open page.
+  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node' })
+  const shots: Shot[] = zipped
+    ? frames.map((f) => ({ name: f.name, body: preview({ ...request(), frameId: f.id }) }))
+    : [{ name: scope === 'frame' && frame ? frame.name : scope === 'selection' ? 'the selection' : 'the whole canvas', body: preview(request()) }]
 
   // One picture for each frame, numbered in the order the frames are listed in.
   const zipFrames = async (): Promise<Blob> => {
@@ -69,7 +139,8 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
     setBusy(true)
     setMessage(null)
     try {
-      const blob = scope === 'frames' ? await zipFrames() : await render(base, request())
+      await save()
+      const blob = zipped ? await zipFrames() : await render(base, request())
       if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
         setMessage({ text: 'Copied to the clipboard.', failed: false })
@@ -102,16 +173,21 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
 
         {tab === 'export' && (
           <div className="dialog-body">
+            {drawn === null
+              ? <div className="dialog-preview"><span>Drawing the preview…</span></div>
+              : <Preview key={`${drawn} ${JSON.stringify(shots)}`} base={base} shots={shots} />}
             <fieldset>
               <legend>What</legend>
               <label><input type="radio" name="scope" checked={scope === 'canvas'} onChange={() => setScope('canvas')} /> The whole canvas</label>
+              {scope === 'canvas' && frames.length > 0 && (
+                <label className="dialog-sub"><input type="checkbox" checked={eachFrame} onChange={(event) => setEachFrame(event.target.checked)} /> Every frame on its own, as a zip ({frames.length})</label>
+              )}
               <label>
                 <input type="radio" name="scope" checked={scope === 'frame'} disabled={frames.length === 0} onChange={() => setScope('frame')} /> A frame
                 <select value={frameId} disabled={scope !== 'frame'} onChange={(event) => setFrameId(event.target.value)} aria-label="Frame">
                   {frames.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </label>
-              <label><input type="radio" name="scope" checked={scope === 'frames'} disabled={frames.length === 0} onChange={() => setScope('frames')} /> Every frame, as a zip ({frames.length})</label>
               <label><input type="radio" name="scope" checked={scope === 'selection'} disabled={selectedIds.length === 0} onChange={() => setScope('selection')} /> What is selected ({selectedIds.length})</label>
             </fieldset>
             <fieldset>
@@ -123,7 +199,7 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
             </fieldset>
             <div className="dialog-actions">
               <button className="btn-primary" disabled={busy} onClick={() => void run('download')}>Download</button>
-              <button className="btn-secondary" disabled={busy || format !== 'png' || scope === 'frames'} onClick={() => void run('copy')}>Copy</button>
+              <button className="btn-secondary" disabled={busy || format !== 'png' || zipped} onClick={() => void run('copy')}>Copy</button>
               {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status">{message.text}</span>}
             </div>
           </div>
