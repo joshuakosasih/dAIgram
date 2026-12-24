@@ -183,6 +183,27 @@ await check('earlier turns of a chat reach the model as plain text, and bad hist
   }
 });
 
+await check('a picture reaches the model with its message only, and a bad one is refused', async () => {
+  const picture = { mediaType: 'image/png', data: Buffer.from('\x89PNG\r\n\x1a\n-bytes', 'latin1').toString('base64') };
+  const before = mock.seen.length;
+  const { runId } = await (await post(on.base, '/api/ai/runs', { message: 'hello', picture })).json();
+  assert.equal((await events(on.base, runId)).at(-1).type, 'done');
+  const [system, user] = mock.seen[before].body.messages;
+  assert.match(system.content, /A picture came with this message/);
+  assert.deepEqual(user.content, [{ type: 'image_url', image_url: { url: `data:image/png;base64,${picture.data}` } }, { type: 'text', text: 'hello' }]);
+
+  const { runId: next } = await (await post(on.base, '/api/ai/runs', { message: 'hello' })).json();
+  await events(on.base, next);
+  assert.ok(!JSON.stringify(mock.seen.at(-1).body).includes(picture.data));
+  assert.doesNotMatch(mock.seen.at(-1).body.messages[0].content, /A picture came/);
+
+  const calls = mock.seen.length;
+  for (const bad of [null, 'x', { data: picture.data }, { ...picture, mediaType: 'image/svg+xml' }, { ...picture, mediaType: 'toString' }, { ...picture, mediaType: 'image/jpeg' }, { ...picture, data: `data:image/png;base64,${picture.data}` }, { ...picture, data: picture.data + 'A'.repeat(4_000_000) }]) {
+    assert.equal((await post(on.base, '/api/ai/runs', { message: 'hi', picture: bad })).status, 400, JSON.stringify(bad)?.slice(0, 80));
+  }
+  assert.equal(mock.seen.length, calls);
+});
+
 await check('a second run while one is active is refused', async () => {
   const first = await post(on.base, '/api/ai/runs', { message: 'slow' });
   const { runId } = await first.json();

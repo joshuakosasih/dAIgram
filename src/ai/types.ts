@@ -2,8 +2,15 @@ export interface SecretResolver {
   resolve(provider: string): Promise<string>;
 }
 
+export interface Picture {
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
+  // base64, without the data: prefix
+  data: string;
+}
+
 export type Block =
   | { type: 'text'; text: string }
+  | ({ type: 'image' } & Picture)
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
   | { type: 'tool_result'; toolUseId: string; content: string; isError?: boolean };
 

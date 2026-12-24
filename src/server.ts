@@ -45,6 +45,7 @@ import { arrowEnds, estimatedTextSize } from './core/layout-check.js';
 import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
+import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
 import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
@@ -141,6 +142,20 @@ app.use(express.static(path.join(__dirname, '../dist/frontend'), {
 }));
 const registry = new CanvasRegistry(durableStateDirectory());
 
+// Before every route, so that one added later is closed to a read-only request until it is listed.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (!isReadOnly(req.headers) || readOnlyAllows(req.method, req.path)) return next();
+  res.status(403).json({ success: false, error: 'This canvas is read-only' });
+});
+
+app.get('/api/mode', (req: Request, res: Response) => { res.json({ success: true, readOnly: isReadOnly(req.headers) }); });
+
+// A read-only request is given what the scene shows; any other, everything the canvas holds.
+const elementsFor = (canvas: Canvas, readOnly: boolean): ServerElement[] =>
+  readOnly ? liveElements(canvas.elements.values()) : Array.from(canvas.elements.values());
+const filesFor = (canvas: Canvas, readOnly: boolean): Record<string, ExcalidrawFile> =>
+  readOnly ? shownFiles(canvas.elements.values(), canvas.files) : Object.fromEntries(canvas.files);
+
 // Connected tabs, by the canvas they opened.
 const clientsByCanvas = new Map<string, Set<WebSocket>>();
 const clientsOf = (canvas: Canvas): Set<WebSocket> => {
@@ -148,6 +163,12 @@ const clientsOf = (canvas: Canvas): Set<WebSocket> => {
   if (!clients) clientsByCanvas.set(canvas.id, clients = new Set());
   return clients;
 };
+// Each with how much may wait for it unread: the scene it was first sent, which is still on its way, and the backlog limit.
+const viewers = new WeakMap<WebSocket, number>();
+// What a viewer has not read is held in memory, and anyone may be a viewer: past this it is cut off, and its page reconnects.
+const VIEWER_BACKLOG_BYTES = 16 * 1024 * 1024;
+// The tabs that can be asked for something: a read-only one can answer neither an export nor a viewport request.
+const editorsOf = (canvas: Canvas): WebSocket[] => [...clientsOf(canvas)].filter(client => !viewers.has(client));
 
 // In-memory canvas selection tracked across active tabs.
 // The most recently active tab of a canvas wins; cleared when its tab closes.
@@ -173,20 +194,32 @@ function getActiveSelection(canvas: Canvas): string[] {
   return latestTab ? latestTab.selectedElementIds : [];
 }
 
+// A tab that cannot be sent to is dropped, and the others are still served.
+function sendEach(canvas: Canvas, tabs: WebSocket[], send: (client: WebSocket) => void): void {
+  for (const client of tabs) {
+    try {
+      if (client.readyState === WebSocket.OPEN) send(client);
+    } catch (err) {
+      logger.warn('Failed to send to client, removing');
+      clientsOf(canvas).delete(client);
+    }
+  }
+}
+
+function sendToViewers(canvas: Canvas, message: WebSocketMessage): void {
+  let seen: string[] | undefined;
+  sendEach(canvas, [...clientsOf(canvas)].filter(client => viewers.has(client)), client => {
+    if (client.bufferedAmount > viewers.get(client)!) return client.terminate();
+    seen ??= viewerMessages(message, canvas.elements, canvas.files).map(m => JSON.stringify(m));
+    seen.forEach(m => client.send(m));
+  });
+}
+
 // Broadcast to the tabs open on one canvas
 function broadcast(canvas: Canvas, message: WebSocketMessage): void {
   const data = JSON.stringify(message);
-  const clients = clientsOf(canvas);
-  clients.forEach(client => {
-    try {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(data);
-      }
-    } catch (err) {
-      logger.warn('Failed to send to client, removing');
-      clients.delete(client);
-    }
-  });
+  sendEach(canvas, editorsOf(canvas), client => client.send(data));
+  sendToViewers(canvas, message);
 }
 
 function normalizeLineBreakMarkup(text: string): string {
@@ -272,18 +305,20 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   }
   const clients = clientsOf(canvas);
   clients.add(ws);
+  const viewer = isReadOnly(request.headers);
   logger.info('New WebSocket connection established');
 
   // Send current elements to new client
-  const filesObj: Record<string, ExcalidrawFile> = {};
-  canvas.files.forEach((f, id) => { filesObj[id] = f; });
+  const filesObj = filesFor(canvas, viewer);
   const initialMessage: InitialElementsMessage & { files?: Record<string, ExcalidrawFile> } = {
     type: 'initial_elements',
     epoch: epochOf(canvas),
-    elements: Array.from(canvas.elements.values()),
-    ...(canvas.files.size > 0 ? { files: filesObj } : {})
+    elements: elementsFor(canvas, viewer),
+    ...(Object.keys(filesObj).length > 0 ? { files: filesObj } : {})
   };
-  ws.send(JSON.stringify(initialMessage));
+  const initial = JSON.stringify(initialMessage);
+  if (viewer) viewers.set(ws, VIEWER_BACKLOG_BYTES + Buffer.byteLength(initial));
+  ws.send(initial);
 
   // Send sync status to new client
   const syncMessage: SyncStatusMessage = {
@@ -294,6 +329,7 @@ wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
   ws.send(JSON.stringify(syncMessage));
 
   ws.on('message', (raw: WebSocket.Data) => {
+    if (viewer) return;
     try {
       const msg = JSON.parse(raw.toString());
       if (msg && msg.type === 'selection_updated' && Array.isArray(msg.selectedElementIds)) {
@@ -482,7 +518,7 @@ app.get('/api/selection', (req: Request, res: Response) => {
 app.get('/api/elements', (req: Request, res: Response) => {
   const canvas = req.canvas;
   try {
-    const elementsArray = Array.from(canvas.elements.values());
+    const elementsArray = elementsFor(canvas, isReadOnly(req.headers));
     res.json({
       success: true,
       elements: elementsArray,
@@ -1368,8 +1404,7 @@ app.post('/api/elements/sync', (req: Request, res: Response) => {
 // GET all files
 app.get('/api/files', (req: Request, res: Response) => {
   const canvas = req.canvas;
-  const filesObj: Record<string, ExcalidrawFile> = {};
-  canvas.files.forEach((f, id) => { filesObj[id] = f; });
+  const filesObj = filesFor(canvas, isReadOnly(req.headers));
   res.json({ files: filesObj });
 });
 
@@ -1508,14 +1543,15 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
         : `${where ? `${where}: ` : ''}${issue?.message ?? 'invalid request'}`
     });
   }
-  const options = parsed.data;
+  // A viewer's picture is drawn here, never by someone's tab, and at the default padding: any other can make it any size.
+  const options: ExportImageBody = isReadOnly(req.headers) ? { ...parsed.data, renderer: 'node', padding: undefined } : parsed.data;
   if (options.embedScene && options.format !== 'png') {
     return res.status(400).json({ success: false, error: 'embedScene is only supported for PNG exports' });
   }
   const renderer = options.renderer ?? 'auto';
 
   const respondBrowser = async () => {
-    if (clientsOf(canvas).size === 0) {
+    if (editorsOf(canvas).length === 0) {
       return res.status(503).json({ success: false, error: NO_BROWSER_TAB_ERROR });
     }
     try {
@@ -1530,7 +1566,8 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
 
   try {
     const { renderer: _renderer, ...renderOptions } = options;
-    const scene = { elements: Array.from(canvas.elements.values()), files: Object.fromEntries(canvas.files), origin: { canvas: canvas.uid } };
+    const elements = elementsFor(canvas, isReadOnly(req.headers));
+    const scene = { elements, files: Object.fromEntries(canvas.files), origin: { canvas: canvas.uid } };
     const result = await renderScene(scene, renderOptions);
     res.json({
       success: true,
@@ -1546,7 +1583,7 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
       return res.status(error.status).json({ success: false, error: error.message });
     }
     logger.error('Headless image export failed:', error);
-    if (renderer === 'auto' && clientsOf(canvas).size > 0) {
+    if (renderer === 'auto' && editorsOf(canvas).length > 0) {
       // The reference renderer is available; use it rather than fail
       logger.warn('Falling back to the browser tab for this export');
       return respondBrowser();
@@ -1662,7 +1699,7 @@ app.post('/api/viewport', (req: Request, res: Response) => {
       offsetY
     } = viewportRequestSchema.parse(req.body);
 
-    if (clientsOf(canvas).size === 0) {
+    if (editorsOf(canvas).length === 0) {
       return res.status(503).json({
         success: false,
         error: 'No frontend client connected. Open the canvas in a browser first.'
@@ -1929,7 +1966,7 @@ const healthOf = (canvas: Canvas) => ({
   websocket_clients: clientsOf(canvas).size,
   // Image renderers available right now: headless (always, in-process) and
   // the number of browser tabs that can render on request
-  renderers: { node: true, browser: clientsOf(canvas).size },
+  renderers: { node: true, browser: editorsOf(canvas).length },
   ...(durableStateEnabled() ? { durable_state_enabled: true } : {}),
   // Identity for `stop`: it must only ever signal a process that both
   // identifies as this service AND self-reports its pid — never a pid

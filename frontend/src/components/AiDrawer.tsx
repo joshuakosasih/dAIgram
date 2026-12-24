@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchAiStatus, startRun, stopRun, streamRun } from '../utils/aiClient'
 import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
-import type { AiEvent, AiStatus, Turn } from '../utils/aiClient'
+import type { AiEvent, AiStatus, Picture, Turn } from '../utils/aiClient'
+import { readPicture } from '../utils/picture'
 import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
 import type { OwnModel, Source } from '../utils/aiSettings'
 import { AiConnect } from './AiConnect'
@@ -12,7 +13,13 @@ interface Item {
   id: number
   kind: 'user' | 'assistant' | 'tool' | 'note' | 'error'
   text: string
+  // Only that there was one: the picture itself goes with its message and is kept nowhere.
+  picture?: boolean
 }
+
+// What a later message says of an earlier one's picture, which the model no longer has.
+const PICTURE_NOTE = '\n[A picture was attached to this message; it is not shown again.]'
+const PICTURE_MESSAGE = 'Draw this picture as a diagram.'
 
 interface Props {
   canvasId: string
@@ -55,7 +62,7 @@ function toTurns(items: readonly Item[]): Turn[] {
   const pairs: Array<[Turn, Turn]> = []
   let asked: string | null = null
   for (const item of items) {
-    if (item.kind === 'user') asked = item.text
+    if (item.kind === 'user') asked = item.picture ? `${item.text.slice(0, MAX_TURN_CHARS - PICTURE_NOTE.length)}${PICTURE_NOTE}` : item.text
     else if (item.kind === 'assistant') {
       // The server refuses a blank turn, so a reply that is only whitespace is left out with its question.
       if (asked !== null) {
@@ -99,6 +106,11 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const [input, setInput] = useState(handed ?? '')
   const [running, setRunning] = useState(() => liveRuns.has(canvasId))
   const [onlyFrame, setOnlyFrame] = useState(true)
+  const [picture, setPicture] = useState<Picture | null>(null)
+  const [preparing, setPreparing] = useState(false)
+  // Counts attachments and removals, so a slow read never replaces a later choice.
+  const chosen = useRef(0)
+  const picker = useRef<HTMLInputElement>(null)
   const reading = useRef(new AbortController())
   const nextId = useRef(items.reduce((max, item) => Math.max(max, item.id), 0) + 1)
   const log = useRef<HTMLDivElement>(null)
@@ -166,13 +178,17 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
 
   const send = async (override?: string): Promise<void> => {
     const message = (override ?? input).trim()
-    if (!message || running) return
+    const attached = override === undefined ? picture : null
+    if ((!message && !attached) || running || (override === undefined && preparing)) return
+    const said = message || PICTURE_MESSAGE
     const history = toTurns(items)
-    if (override === undefined) { setInput(''); forgetHanded() }
-    const asked: Item = { id: nextId.current++, kind: 'user', text: message }
+    if (override === undefined) { setInput(''); setPicture(null); forgetHanded() }
+    const asked: Item = { id: nextId.current++, kind: 'user', text: said, ...(attached ? { picture: true } : {}) }
     setItems((all) => [...all, asked])
     saveChat(canvasId, [...items, asked])
-    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, message, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history) }
+    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, said, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history, attached ?? undefined) }
+    // A run that never started has not used the picture.
+    if (attached) run.started.catch(() => setPicture((later) => later ?? attached))
     liveRuns.set(canvasId, run)
     await follow(run)
   }
@@ -200,6 +216,24 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     else void send(queued)
   }, [queued])
 
+  const attach = (file: File): void => {
+    const turn = ++chosen.current
+    setPreparing(true)
+    readPicture(file)
+      .then((read) => { if (turn === chosen.current) setPicture(read) })
+      .catch((error: Error) => { if (turn === chosen.current) add('error', error.message) })
+      .finally(() => { if (turn === chosen.current) setPreparing(false) })
+  }
+  const unattach = (): void => { chosen.current += 1; setPicture(null); setPreparing(false) }
+
+  // Pasted or dropped anywhere on the drawer. A dropped file must be caught even when refused, or the browser opens it.
+  const take = (event: { preventDefault: () => void }, files: FileList): void => {
+    const file = files[0]
+    if (!file) return
+    event.preventDefault()
+    if (ready) attach(file)
+  }
+
   const stop = (): void => {
     const run = liveRuns.get(canvasId)
     if (run) endRun(run)
@@ -223,12 +257,16 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const showConnect = connecting || (status !== null && !ready)
 
   return (
-    <aside className="ai-drawer" aria-label="AI chat" hidden={!open}>
+    <aside className="ai-drawer" aria-label="AI chat" hidden={!open}
+      // Text that carries a picture of itself, such as spreadsheet cells, is pasted as text.
+      onPaste={(event) => { if (!event.clipboardData.getData('text/plain')) take(event, event.clipboardData.files) }}
+      onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
+      onDrop={(event) => take(event, event.dataTransfer.files)}>
       <div className="ai-head">
         <strong>AI chat</strong>
         <span className="ai-model">{useOwn && own ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
         <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
-        <button className="btn-secondary" onClick={() => setItems([])} disabled={running || items.length === 0}>New chat</button>
+        <button className="btn-secondary" onClick={() => { setItems([]); unattach() }} disabled={running || items.length === 0}>New chat</button>
         <button className="btn-secondary" onClick={onClose} aria-label="Close AI chat">×</button>
       </div>
 
@@ -238,7 +276,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
 
       <div className="ai-log" ref={log} role="log" aria-live="polite">
         {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
-        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}</div>)}
+        {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}{item.picture && <small className="ai-pictured">with a picture</small>}</div>)}
       </div>
 
       {busyElsewhere && <p className="ai-note">Another run is in progress; wait for it to finish.</p>}
@@ -249,18 +287,28 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
             <input type="checkbox" checked={onlyFrame} onChange={(event) => setOnlyFrame(event.target.checked)} /> Only change “{activeFrame.name}”
           </label>
         )}
+        {picture && (
+          <div className="ai-picture">
+            <img src={`data:${picture.mediaType};base64,${picture.data}`} alt="Attached picture" />
+            <button className="btn-secondary" onClick={unattach} aria-label="Remove picture">×</button>
+          </div>
+        )}
         <textarea
           aria-label="Message"
           value={input}
           maxLength={MAX_TURN_CHARS}
-          placeholder="Draw, change or tidy something"
+          placeholder={picture ? PICTURE_MESSAGE : 'Draw, change or tidy something'}
           disabled={!ready}
           onChange={(event) => { setInput(event.target.value); forgetHanded() }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }}
         />
-        {running
-          ? <button className="btn-secondary" onClick={stop}>Stop</button>
-          : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || !input.trim()}>Send</button>}
+        <div className="ai-send">
+          <button className="btn-secondary" onClick={() => picker.current?.click()} disabled={!ready} title="Attach a picture of a diagram (or paste or drop one here)">{preparing ? 'Reading…' : 'Picture'}</button>
+          <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) attach(file) }} />
+          {running
+            ? <button className="btn-secondary" onClick={stop}>Stop</button>
+            : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || preparing || (!input.trim() && !picture)}>Send</button>}
+        </div>
       </div>
     </aside>
   )

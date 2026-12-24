@@ -12,13 +12,20 @@ import { frameScope } from '../core/frame-ops.js';
 import { withCanvas } from '../core/canvas-client.js';
 import logger from '../utils/logger.js';
 import { systemPrompt } from './system.js';
-import type { Message, RunEvent, SecretResolver } from './types.js';
+import type { Message, Picture, RunEvent, SecretResolver } from './types.js';
 
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_HISTORY_TURNS = 40;
 const MAX_HISTORY_CHARS = 40000;
 const KEPT_RUNS = 5;
 const HEARTBEAT_MS = 15000;
+// About 3 MB of picture: room for a large screenshot, and under what providers take.
+const MAX_PICTURE_CHARS = 4_000_000;
+const PICTURE_STARTS: Record<Picture['mediaType'], (bytes: Buffer) => boolean> = {
+  'image/png': b => b.subarray(0, 4).toString('latin1') === '\x89PNG',
+  'image/jpeg': b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/webp': b => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP'
+};
 
 export interface AiRouteOptions {
   resolver?: SecretResolver;
@@ -49,6 +56,17 @@ function parseHistory(history: unknown): Message[] | string {
   return turns;
 }
 
+// A string is the reason it was refused.
+function parsePicture(picture: unknown): Picture | string | undefined {
+  if (picture === undefined) return undefined;
+  const { mediaType, data } = (picture ?? {}) as { mediaType?: unknown; data?: unknown };
+  const starts = typeof mediaType === 'string' && Object.hasOwn(PICTURE_STARTS, mediaType) ? PICTURE_STARTS[mediaType as Picture['mediaType']] : undefined;
+  if (!starts) return `picture.mediaType must be one of: ${Object.keys(PICTURE_STARTS).join(', ')}`;
+  if (typeof data !== 'string' || data.length > MAX_PICTURE_CHARS) return `picture.data must be base64 of at most ${MAX_PICTURE_CHARS} characters`;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 !== 0 || !starts(Buffer.from(data.slice(0, 16), 'base64'))) return `picture.data is not a base64 ${mediaType} file`;
+  return { mediaType: mediaType as Picture['mediaType'], data };
+}
+
 // One run at a time per canvas. Its events are kept, so a late subscriber replays them and then follows the live stream.
 export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCanvas: (canvasId: string) => void } {
   const router = Router();
@@ -65,7 +83,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     for (const listener of run.listeners) listener(event);
   };
 
-  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], own?: RequestAiSettings, host?: HostToolkit): Run => {
+  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, own?: RequestAiSettings, host?: HostToolkit): Run => {
     const config = loadAiConfig(process.env, own);
     const toolkit = createToolkit(frame);
     const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), listeners: new Set() };
@@ -75,17 +93,18 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     for (const old of done.slice(0, -KEPT_RUNS)) runs.delete(old.id);
     active.set(canvasId, run);
     const tag = `[ai ${run.id.slice(0, 8)}]`;
-    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} message=${message.length} chars history=${history.length} turns`);
+    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} message=${message.length} chars picture=${picture ? `${picture.data.length} base64 chars` : 'none'} history=${history.length} turns`);
     // The tools reach the canvas through its HTTP address; the run's calls are scoped to this canvas.
     void withCanvas(canvasId, async () => {
       try {
         for await (const event of runConversation(message, {
           ...config,
-          system: systemPrompt(frame, !!host),
+          system: systemPrompt(frame, !!host, !!picture),
           tools: [...toolkit.specs, ...(host?.specs ?? [])],
           callTool: (name, args) => (host?.owns(name) ? host.call(name, args, run.abort.signal) : toolkit.call(name, args)),
           resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
           history,
+          picture,
           log: line => logger.info(`${tag} ${line}`),
           signal: run.abort.signal
         })) push(run, event);
@@ -116,7 +135,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
   });
 
   router.post('/runs', async (req: Request, res: Response) => {
-    const { message, frame, history } = (req.body ?? {}) as { message?: unknown; frame?: unknown; history?: unknown };
+    const { message, frame, history, picture } = (req.body ?? {}) as { message?: unknown; frame?: unknown; history?: unknown; picture?: unknown };
     if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
     if (message.length > MAX_MESSAGE_CHARS) { res.status(400).json({ error: `message is longer than ${MAX_MESSAGE_CHARS} characters` }); return; }
     if (frame !== undefined && typeof frame !== 'string') { res.status(400).json({ error: 'frame must be a string' }); return; }
@@ -124,6 +143,8 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     if (typeof chosen === 'string') { res.status(400).json({ error: chosen }); return; }
     const turns = parseHistory(history);
     if (typeof turns === 'string') { res.status(400).json({ error: turns }); return; }
+    const attached = parsePicture(picture);
+    if (typeof attached === 'string') { res.status(400).json({ error: attached }); return; }
     if (typeof frame === 'string') {
       try { await withCanvas(req.canvas.id, () => frameScope(frame)); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     }
@@ -135,7 +156,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     const running = active.get(req.canvas.id);
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
-      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, chosen.own, host).id });
+      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, attached, chosen.own, host).id });
     } catch (error) {
       res.status(503).json({ error: (error as Error).message });
     }

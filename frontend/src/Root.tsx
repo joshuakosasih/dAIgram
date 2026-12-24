@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import App from './App'
-import { canvasBaseOf, canvasIdOf } from './utils/canvasPath'
+import { canvasBaseOf, canvasIdOf, fetchReadOnly } from './utils/canvasPath'
 import { takeElementLink } from './utils/elementLink'
 import { fetchNavLinks } from './utils/navLinks'
 import { TOUCH_QUERY } from './utils/useMediaQuery'
@@ -16,7 +16,7 @@ const takeLink = (): string | null => {
 
 // Switching canvases swaps the page's address and gives App a new key. Everything of the old canvas (scene, socket, timers,
 // pending sync) is torn down with its instance, so nothing of it can be written to the new one.
-export default function Root(): JSX.Element {
+export default function Root(): JSX.Element | null {
   const [canvasId, setCanvasId] = useState(() => canvasIdOf(window.location.pathname))
   const [navLinks, setNavLinks] = useState<NavLink[]>([])
   // Held in Root so it survives a switch of canvas. On a touch device the canvas starts locked, in either orientation:
@@ -24,6 +24,14 @@ export default function Root(): JSX.Element {
   const [locked, setLocked] = useState(() => window.matchMedia(TOUCH_QUERY).matches)
 
   useEffect(() => { void fetchNavLinks().then(setNavLinks) }, [])
+
+  // Asked before the canvas is mounted, so a viewer never sees the editing controls or makes a request that is refused.
+  const [mode, setMode] = useState<{ canvasId: string; readOnly: boolean } | null>(null)
+  useEffect(() => {
+    let current = true
+    void fetchReadOnly(canvasId).then((readOnly) => { if (current) setMode({ canvasId, readOnly }) })
+    return () => { current = false }
+  }, [canvasId])
 
   useEffect(() => {
     const onPopState = (): void => {
@@ -41,5 +49,7 @@ export default function Root(): JSX.Element {
     setCanvasId(id)
   }
 
-  return <App key={canvasId} canvasId={canvasId} navLinks={navLinks} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
+  if (mode?.canvasId !== canvasId) return null
+
+  return <App key={canvasId} canvasId={canvasId} readOnly={mode.readOnly} navLinks={navLinks} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
 }

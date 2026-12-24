@@ -6,12 +6,14 @@ import type { CanvasInfo } from '../utils/canvasesClient'
 
 interface Props {
   currentId: string
+  /** Only the open canvas's frames: the others are not this viewer's to list. */
+  readOnly: boolean
   frames: FrameListProps
   onHide: () => void
   onSwitch: (id: string, frameId?: string) => void
 }
 
-export function CanvasPanel({ currentId, frames, onHide, onSwitch: open }: Props): JSX.Element {
+export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: open }: Props): JSX.Element {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [canvases, setCanvases] = useState<CanvasInfo[]>([])
   const [error, setError] = useState('')
@@ -24,7 +26,7 @@ export function CanvasPanel({ currentId, frames, onHide, onSwitch: open }: Props
   const refresh = (): void => {
     listCanvases().then((list) => { setCanvases(list); setError('') }).catch((e: Error) => setError(e.message))
   }
-  useEffect(refresh, [])
+  useEffect(() => { if (!readOnly) refresh() }, [])
 
   const run = async (action: () => Promise<void>): Promise<void> => {
     try {
@@ -60,12 +62,24 @@ export function CanvasPanel({ currentId, frames, onHide, onSwitch: open }: Props
     else { setMenuId(null); refresh() }
   })
 
+  const head = (
+    <div className="canvas-panel-head">
+      <span>{readOnly ? 'Frames' : 'Canvases'}</span>
+      <button className="canvas-more" aria-label="Hide the canvases panel" onClick={onHide}>«</button>
+    </div>
+  )
+  if (readOnly) {
+    return (
+      <aside className="canvas-panel" aria-label="Canvases">
+        {head}
+        <FrameList {...frames} readOnly />
+      </aside>
+    )
+  }
+
   return (
     <aside className="canvas-panel" aria-label="Canvases">
-      <div className="canvas-panel-head">
-        <span>Canvases</span>
-        <button className="canvas-more" aria-label="Hide the canvases panel" onClick={onHide}>«</button>
-      </div>
+      {head}
       <ul className="canvas-list">
         {canvases.map((canvas) => (
           <li key={canvas.id}>

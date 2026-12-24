@@ -1,4 +1,4 @@
-import type { AiProvider, Block, Message, RunEvent, SecretResolver, ToolSpec } from './types.js';
+import type { AiProvider, Block, Message, Picture, RunEvent, SecretResolver, ToolSpec } from './types.js';
 
 // A tool result goes back to the model whole; a describe of a large canvas must not exhaust its context.
 const MAX_RESULT_CHARS = 20000;
@@ -14,6 +14,8 @@ export interface RunOptions {
   maxOutputTokens: number;
   // Earlier turns of a chat, as plain text: tool steps are not carried over, the model looks at the canvas again.
   history?: Message[];
+  // Sent with this message only, never carried into a later one.
+  picture?: Picture;
   // One line per step, tool and outcome, never the prompt or the reply: for the server log.
   log?: (line: string) => void;
   signal?: AbortSignal;
@@ -28,13 +30,19 @@ async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: 
   catch (error) { return { text: (error as Error).message, isError: true }; }
 }
 
+// Servers word a refused picture differently ("does not support image input", "unknown variant `image_url`"), with no code to go by.
+// The model's name is left out of the match (a 404 "model llama-vision not found" says nothing about the picture).
+const refusedPicture = (message: string, model: string): boolean =>
+  / answered (?!401|403|408|429)4\d\d\b/.test(message) && /image|vision|multi-?modal/i.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
+
 export async function* runConversation(userMessage: string, options: RunOptions): AsyncGenerator<RunEvent> {
   const { provider, model, signal } = options;
   let steps = 0;
   const seen = new Map<string, string>();
   try {
     const key = await options.resolver.resolve(provider.id);
-    const messages: Message[] = [...(options.history ?? []), { role: 'user', content: [{ type: 'text', text: userMessage }] }];
+    const attached: Block[] = options.picture ? [{ type: 'image', ...options.picture }] : [];
+    const messages: Message[] = [...(options.history ?? []), { role: 'user', content: [...attached, { type: 'text', text: userMessage }] }];
 
     while (steps < options.maxSteps && !signal?.aborted) {
       steps += 1;
@@ -79,6 +87,11 @@ export async function* runConversation(userMessage: string, options: RunOptions)
     else yield { type: 'error', message: `Stopped after ${options.maxSteps} steps; raise AI_MAX_STEPS to allow more` };
   } catch (error) {
     if (signal?.aborted) yield { type: 'done', steps, stopped: true };
-    else yield { type: 'error', message: (error as Error).message };
+    else {
+      const { message } = error as Error;
+      // Past the first step the model has already taken the picture.
+      const blind = options.picture && steps === 1 && refusedPicture(message, model);
+      yield { type: 'error', message: blind ? `The model did not accept the picture; it may not be able to see images. Choose a model with vision, or describe the diagram in words. (${message})` : message };
+    }
   }
 }
