@@ -1,5 +1,6 @@
 import { loadExcalidrawNode, getDomWindow } from './dom.js';
 import { fnv1a } from '../../expand-elements.js';
+import { withoutUndrawn } from '../../scene-input.js';
 
 // Render a scene to SVG with Excalidraw's own exporter running under jsdom.
 
@@ -31,7 +32,13 @@ function withDeterministicSeeds(element: Record<string, any>): Record<string, an
 // so headless renders match what the user sees.
 export async function prepareScene(elements: Record<string, any>[]): Promise<Record<string, any>[]> {
   const mod = await loadExcalidrawNode();
-  return mod.prepareServerScene(elements.map(withDeterministicSeeds));
+  return mod.prepareServerScene(withoutUndrawn(elements).map(withDeterministicSeeds));
+}
+
+/** What Excalidraw draws when it exports a frame. */
+export async function overlapping(elements: Record<string, any>[], frame: Record<string, any>): Promise<Record<string, any>[]> {
+  const mod = await loadExcalidrawNode();
+  return mod.elementsOverlappingBBox({ elements, bounds: frame, type: 'overlap' });
 }
 
 export async function serializeSceneForPng(
@@ -44,7 +51,7 @@ export async function serializeSceneForPng(
   const mod = await loadExcalidrawNode();
   // Match Excalidraw's frame export, including ungrouped overlapping elements.
   const scoped = exportingFrame
-    ? mod.elementsOverlappingBBox({ elements, bounds: exportingFrame, type: 'overlap' })
+    ? (await overlapping(elements, exportingFrame))
       .filter(el => !el.frameId || el.frameId === exportingFrame.id)
     : elements;
   // Preparation may bump versions/timestamps and generate random label seeds.

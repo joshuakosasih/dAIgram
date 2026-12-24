@@ -42,7 +42,7 @@ async function interceptSocket(page, { forwardInitial = true } = {}) {
     client = socket;
     upstream = socket.connectToServer();
     upstream.onMessage(message => {
-      if (!forwardInitial && JSON.parse(String(message)).type === 'initial_elements') return;
+      if (!forwardInitial && ['initial_elements', 'elements_synced'].includes(JSON.parse(String(message)).type)) return;
       socket.send(message);
     });
   });
@@ -349,8 +349,9 @@ for (const [name, badElement] of [
     const after = await serverScene(request);
     expect(after).toHaveLength(before.length + count);
     for (const element of before) expect(after.find(e => e.id === element.id)).toEqual(element);
+    // The tab is told of the repaired scene and loads it by itself.
     await seed(request, frameScene());
-    await page.getByRole('button', { name: 'Retry loading' }).click();
+    await expect(warning(page)).toBeHidden();
     expectFrame(await sync(page, request));
   });
 }

@@ -217,7 +217,7 @@ test('one click-click gesture syncs the finished arrow once, with no intermediat
   await expect.poll(() => syncs.length, { timeout: 8000 }).toBeGreaterThan(0);
   await page.waitForTimeout(2500); // longer than the auto-sync debounce (1.2 s): a second sync would show up
   expect(syncs).toHaveLength(1);
-  const arrows = syncs[0].elements.filter(e => e.type === 'arrow' && !e.isDeleted);
+  const arrows = syncs[0].changes.upserts.map(u => u.element).filter(e => e.type === 'arrow');
   expect(arrows).toHaveLength(1);
   expect(arrows[0].points).toHaveLength(2);
   expect(arrows[0].startBinding?.elementId).toBe('A');
