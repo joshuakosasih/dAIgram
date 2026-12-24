@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, renameCanvas } from '../utils/canvasesClient'
+import { useEffect, useRef, useState } from 'react'
+import { createCanvas, deleteCanvas, duplicateCanvas, listCanvases, moveCanvas, renameCanvas } from '../utils/canvasesClient'
 import { FrameList, OtherFrames } from './FrameList'
 import type { FrameListProps } from './FrameList'
 import type { CanvasInfo } from '../utils/canvasesClient'
@@ -13,6 +13,17 @@ interface Props {
   onSwitch: (id: string, frameId?: string) => void
 }
 
+const CLOSED_KEY = 'daigram-closed-folders'
+
+const readClosed = (): string[] => {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((name): name is string => typeof name === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: open }: Props): JSX.Element {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [canvases, setCanvases] = useState<CanvasInfo[]>([])
@@ -22,6 +33,24 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
   const [draft, setDraft] = useState('')
   const [creating, setCreating] = useState(false)
   const [creatingNow, setCreatingNow] = useState(false)
+  const [movingId, setMovingId] = useState<string | null>(null)
+  const [newFolder, setNewFolder] = useState<string | null>(null)
+  const [closed, setClosed] = useState(() => new Set(readClosed()))
+
+  const saveClosed = (next: Set<string>): void => {
+    setClosed(next)
+    try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...next])) } catch { /* storage may be off */ }
+  }
+  const openMenu = (id: string | null): void => { setMenuId(id); setMovingId(null); setNewFolder(null) }
+
+  // The open canvas is shown when the panel appears, even in a folder that was closed.
+  const revealed = useRef(false)
+  useEffect(() => {
+    if (revealed.current || canvases.length === 0) return
+    revealed.current = true
+    const folder = canvases.find((canvas) => canvas.id === currentId)?.folder
+    if (folder && closed.has(folder)) saveClosed(new Set([...closed].filter((name) => name !== folder)))
+  }, [canvases])
 
   const refresh = (): void => {
     listCanvases().then((list) => { setCanvases(list); setError('') }).catch((e: Error) => setError(e.message))
@@ -59,8 +88,40 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
     if (!window.confirm(`Delete "${canvas.name}"? It is moved to the trash folder of the data directory, not erased.`)) return
     await deleteCanvas(canvas.id)
     if (canvas.id === currentId) open('main')
-    else { setMenuId(null); refresh() }
+    else { openMenu(null); refresh() }
   })
+
+  const move = (id: string, folder: string): Promise<void> => run(async () => {
+    await moveCanvas(id, folder)
+    // Where it went has to be visible.
+    if (closed.has(folder.trim())) saveClosed(new Set([...closed].filter((name) => name !== folder.trim())))
+    openMenu(null)
+    refresh()
+  })
+
+  const folders = [...new Set(canvases.flatMap((canvas) => canvas.folder ?? []))].sort((a, b) => a.localeCompare(b))
+
+  const folderChoices = (canvas: CanvasInfo): JSX.Element => (
+    <>
+      {folders.filter((name) => name !== canvas.folder).map((name) => <button key={name} onClick={() => void move(canvas.id, name)}>{name}</button>)}
+      {newFolder === null ? (
+        <button onClick={() => setNewFolder('')}>New folder…</button>
+      ) : (
+        <input
+          className="canvas-input"
+          aria-label="New folder name"
+          placeholder="Name, then Enter"
+          maxLength={80}
+          autoFocus
+          value={newFolder}
+          onChange={(e) => setNewFolder(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && newFolder.trim()) void move(canvas.id, newFolder); if (e.key === 'Escape') setNewFolder(null) }}
+          onBlur={() => setNewFolder(null)}
+        />
+      )}
+      {canvas.folder && <button onClick={() => void move(canvas.id, '')}>No folder</button>}
+    </>
+  )
 
   const head = (
     <div className="canvas-panel-head">
@@ -77,49 +138,63 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
     )
   }
 
+  const item = (canvas: CanvasInfo): JSX.Element => (
+    <li key={canvas.id}>
+      {renamingId === canvas.id ? (
+        <input
+          className="canvas-input"
+          aria-label="Canvas name"
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') void rename(canvas.id); if (e.key === 'Escape') setRenamingId(null) }}
+          onBlur={() => setRenamingId(null)}
+        />
+      ) : (
+        <div className={`canvas-row${canvas.id === currentId ? ' current' : ''}`}>
+          {canvas.id !== currentId && (
+            <button
+              className="canvas-more"
+              aria-label={`${expanded.has(canvas.id) ? 'Hide' : 'Show'} the frames of ${canvas.name}`}
+              aria-expanded={expanded.has(canvas.id)}
+              onClick={() => setExpanded((all) => { const next = new Set(all); if (!next.delete(canvas.id)) next.add(canvas.id); return next })}
+            >{expanded.has(canvas.id) ? '▾' : '▸'}</button>
+          )}
+          <button
+            className="canvas-name"
+            aria-current={canvas.id === currentId ? 'page' : undefined}
+            onClick={() => canvas.id !== currentId && open(canvas.id)}
+          >{canvas.name}</button>
+          <button className="canvas-more" aria-label={`Actions for ${canvas.name}`} onClick={() => openMenu(menuId === canvas.id ? null : canvas.id)}>⋯</button>
+        </div>
+      )}
+      {canvas.id === currentId && <FrameList {...frames} />}
+      {canvas.id !== currentId && expanded.has(canvas.id) && <OtherFrames canvasId={canvas.id} onGo={(frameId) => open(canvas.id, frameId)} />}
+      {menuId === canvas.id && (
+        <div className="canvas-menu">
+          <button onClick={() => { setDraft(canvas.name); setRenamingId(canvas.id); openMenu(null) }}>Rename</button>
+          <button onClick={() => void run(async () => open((await duplicateCanvas(canvas.id)).id))}>Duplicate</button>
+          <button aria-expanded={movingId === canvas.id} onClick={() => { setMovingId(movingId === canvas.id ? null : canvas.id); setNewFolder(null) }}>Move to folder {movingId === canvas.id ? '▾' : '▸'}</button>
+          {movingId === canvas.id && <div className="canvas-folder-choices">{folderChoices(canvas)}</div>}
+          {canvas.id !== 'main' && <button onClick={() => void remove(canvas)}>Delete</button>}
+        </div>
+      )}
+    </li>
+  )
+
   return (
     <aside className="canvas-panel" aria-label="Canvases">
       {head}
       <ul className="canvas-list">
-        {canvases.map((canvas) => (
-          <li key={canvas.id}>
-            {renamingId === canvas.id ? (
-              <input
-                className="canvas-input"
-                aria-label="Canvas name"
-                autoFocus
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') void rename(canvas.id); if (e.key === 'Escape') setRenamingId(null) }}
-                onBlur={() => setRenamingId(null)}
-              />
-            ) : (
-              <div className={`canvas-row${canvas.id === currentId ? ' current' : ''}`}>
-                {canvas.id !== currentId && (
-                  <button
-                    className="canvas-more"
-                    aria-label={`${expanded.has(canvas.id) ? 'Hide' : 'Show'} the frames of ${canvas.name}`}
-                    aria-expanded={expanded.has(canvas.id)}
-                    onClick={() => setExpanded((all) => { const next = new Set(all); if (!next.delete(canvas.id)) next.add(canvas.id); return next })}
-                  >{expanded.has(canvas.id) ? '▾' : '▸'}</button>
-                )}
-                <button
-                  className="canvas-name"
-                  aria-current={canvas.id === currentId ? 'page' : undefined}
-                  onClick={() => canvas.id !== currentId && open(canvas.id)}
-                >{canvas.name}</button>
-                <button className="canvas-more" aria-label={`Actions for ${canvas.name}`} onClick={() => setMenuId(menuId === canvas.id ? null : canvas.id)}>⋯</button>
-              </div>
-            )}
-            {canvas.id === currentId && <FrameList {...frames} />}
-            {canvas.id !== currentId && expanded.has(canvas.id) && <OtherFrames canvasId={canvas.id} onGo={(frameId) => open(canvas.id, frameId)} />}
-            {menuId === canvas.id && (
-              <div className="canvas-menu">
-                <button onClick={() => { setDraft(canvas.name); setRenamingId(canvas.id); setMenuId(null) }}>Rename</button>
-                <button onClick={() => void run(async () => open((await duplicateCanvas(canvas.id)).id))}>Duplicate</button>
-                {canvas.id !== 'main' && <button onClick={() => void remove(canvas)}>Delete</button>}
-              </div>
-            )}
+        {canvases.filter((canvas) => !canvas.folder).map(item)}
+        {folders.map((folder) => (
+          <li key={`folder:${folder}`}>
+            <button
+              className="canvas-folder"
+              aria-expanded={!closed.has(folder)}
+              onClick={() => { const next = new Set(closed); if (!next.delete(folder)) next.add(folder); saveClosed(next) }}
+            >{closed.has(folder) ? '▸' : '▾'} <span>{folder}</span></button>
+            {!closed.has(folder) && <ul className="canvas-list canvas-folder-list">{canvases.filter((canvas) => canvas.folder === folder).map(item)}</ul>}
           </li>
         ))}
       </ul>
