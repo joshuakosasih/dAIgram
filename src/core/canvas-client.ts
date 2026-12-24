@@ -19,6 +19,11 @@ export const canvasPath = (): string => {
   const id = checkedId(runningFor.getStore() ?? CANVAS_ID);
   return id === MAIN_CANVAS_ID ? '' : `/c/${id}`;
 };
+// An id from a tool call is one path segment: unencoded, "../.." in it reaches another canvas or route once fetch resolves the URL.
+const segment = (id: string): string => {
+  if (id === '.' || id === '..') throw new Error(`"${id}" is not an id`);
+  return encodeURIComponent(id);
+};
 const canvasBase = (): string => `${EXPRESS_SERVER_URL}${canvasPath()}`;
 
 // API Response types
@@ -63,7 +68,7 @@ export async function syncToCanvas(operation: string, data: any): Promise<SyncRe
         break;
 
       case 'update':
-        url = `${canvasBase()}/api/elements/${data.id}`;
+        url = `${canvasBase()}/api/elements/${segment(data.id)}`;
         options = {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -72,7 +77,7 @@ export async function syncToCanvas(operation: string, data: any): Promise<SyncRe
         break;
 
       case 'delete':
-        url = `${canvasBase()}/api/elements/${data.id}`;
+        url = `${canvasBase()}/api/elements/${segment(data.id)}`;
         options = { method: 'DELETE' };
         break;
 
@@ -170,7 +175,7 @@ export async function getElementFromCanvas(elementId: string): Promise<ServerEle
 
   try {
     await assertCanvasIdentity();
-    const response = await canvasFetch(`${canvasBase()}/api/elements/${elementId}`);
+    const response = await canvasFetch(`${canvasBase()}/api/elements/${segment(elementId)}`);
     if (!response.ok) {
       logger.warn(`Failed to fetch element ${elementId}: ${response.status}`);
       return null;
@@ -309,7 +314,7 @@ export async function listSnapshots(): Promise<{ success: boolean; snapshots: an
 
 export async function getSnapshot(name: string): Promise<{ name: string; elements: ServerElement[]; createdAt: string }> {
   const data = await requestJson<{ success: boolean; snapshot: { name: string; elements: ServerElement[]; createdAt: string } }>(
-    `/api/snapshots/${encodeURIComponent(name)}`
+    `/api/snapshots/${segment(name)}`
   );
   return data.snapshot;
 }
@@ -330,22 +335,22 @@ export async function addComment(body: Record<string, unknown>): Promise<CanvasC
 }
 
 export async function replyToComment(id: string, text: string): Promise<CanvasComment> {
-  const path = `/api/comments/${encodeURIComponent(id)}/messages`;
+  const path = `/api/comments/${segment(id)}/messages`;
   return (await requestJson<{ comment: CanvasComment }>(path, jsonBody('POST', { text, from: 'agent' }))).comment;
 }
 
 export async function resolveComment(id: string, note?: string): Promise<CanvasComment> {
-  const path = `/api/comments/${encodeURIComponent(id)}/resolve`;
+  const path = `/api/comments/${segment(id)}/resolve`;
   return (await requestJson<{ comment: CanvasComment }>(path, jsonBody('POST', { note, from: 'agent' }))).comment;
 }
 
 export async function reopenComment(id: string): Promise<CanvasComment> {
-  const path = `/api/comments/${encodeURIComponent(id)}/reopen`;
+  const path = `/api/comments/${segment(id)}/reopen`;
   return (await requestJson<{ comment: CanvasComment }>(path, jsonBody('POST', {}))).comment;
 }
 
 export async function deleteComment(id: string): Promise<void> {
-  await requestJson(`/api/comments/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await requestJson(`/api/comments/${segment(id)}`, { method: 'DELETE' });
 }
 
 export async function sendMermaid(mermaidDiagram: string, config?: Record<string, unknown>): Promise<MermaidResponse> {
@@ -370,7 +375,7 @@ export async function createElementStrict(element: ServerElement): Promise<Serve
 }
 
 export async function updateElementStrict(element: Partial<ServerElement> & { id: string }): Promise<ServerElement> {
-  const data = await requestJson<ApiResponse>(`/api/elements/${element.id}`, {
+  const data = await requestJson<ApiResponse>(`/api/elements/${segment(element.id)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(element)
@@ -379,11 +384,11 @@ export async function updateElementStrict(element: Partial<ServerElement> & { id
 }
 
 export async function deleteElementStrict(id: string): Promise<ApiResponse> {
-  return requestJson<ApiResponse>(`/api/elements/${id}`, { method: 'DELETE' });
+  return requestJson<ApiResponse>(`/api/elements/${segment(id)}`, { method: 'DELETE' });
 }
 
 export async function getElementStrict(id: string): Promise<ServerElement> {
-  const data = await requestJson<ApiResponse>(`/api/elements/${id}`);
+  const data = await requestJson<ApiResponse>(`/api/elements/${segment(id)}`);
   if (!data.element) {
     throw new Error(`Element ${id} not found`);
   }

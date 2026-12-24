@@ -296,6 +296,23 @@ await check('in a frame the model cannot create frames or bind an arrow (new or 
   assert.deepEqual((await live()).map(e => e.id).sort(), ['arr0', 'fa', 'fb', 'in-b']);
 });
 
+await check('an element id cannot climb out of its canvas, to read or delete another one', async () => {
+  await reset();
+  const post = async (path, body) => (await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const other = (await post('/api/canvases', { name: 'climb-target' })).canvas.id;
+  await post(`/c/${other}/api/elements`, { id: 'climb', type: 'text', x: 0, y: 0, text: 'NOT YOURS' });
+  const ids = [`../../c/${other}/api/elements/climb`, `../../api/canvases/${other}`, '..'];
+  const calls = ids.flatMap(id => [['get_element', { id }], ['update_element', { id, text: 'x' }], ['delete_element', { id }]]);
+  const mock = await mockModel('openai', n => (calls[n - 1] ? { tool: { name: calls[n - 1][0], input: calls[n - 1][1] } } : { text: 'ok' }));
+  const out = await cli(['ai', 'ask', 'escape'], openaiEnv(mock.url));
+  mock.close();
+  assert.equal(out.code, 0, out.stderr);
+  assert.ok(!JSON.stringify(mock.seen.at(-1).body).includes('NOT YOURS'));
+  const listed = (await (await fetch(`${base}/api/canvases`)).json()).canvases.map(c => c.id);
+  assert.ok(listed.includes(other), 'the other canvas is still there');
+  assert.equal((await (await fetch(`${base}/c/${other}/api/elements`)).json()).elements[0].text, 'NOT YOURS');
+});
+
 await check('the toolkit refuses a tool outside its allowlist by itself', async () => {
   const { createToolkit } = await import('../dist/ai/tools.js');
   await assert.rejects(createToolkit().call('clear_canvas', {}), /not available/);
