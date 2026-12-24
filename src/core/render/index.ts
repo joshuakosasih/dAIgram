@@ -1,6 +1,7 @@
 import { overlapping, prepareScene, renderSvgWithExcalidraw, serializeSceneForPng } from './excalidraw-node/index.js';
-import { svgToPngIsolated } from './png.js';
-import { inlineSvgImages } from './svg-images.js';
+import { inlineSymbolImages, svgToPngIsolated } from './png.js';
+import { inlineSvgImages, localImagesOnly } from './svg-images.js';
+import { isDataUrl } from '../image-sources.js';
 import { embedPngScene } from '../png-scene.js';
 import {
   collectFontEntriesFromSvg,
@@ -171,8 +172,15 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   const elements = options.elementIds ? selectElements(live, options.elementIds) : live;
   const exportingFrame = options.frameId ? findFrame(live, options.frameId) : null;
 
+  // The last line: a scene from a file or the command line has not been through the server's checks.
+  const given = Object.entries(scene.files ?? {});
+  const usable = given.filter(([, file]) => isDataUrl(file?.dataURL));
+  const files = Object.fromEntries(usable);
+  const refused = given.filter(([, file]) => file?.dataURL).length - usable.length;
+  if (refused > 0) warnings.push(`${refused} image(s) left out: their dataURL is not a data: URL`);
+
   refuseHugeHatching(exportingFrame ? await overlapping(elements, exportingFrame) : elements);
-  let svg = await renderSvgWithExcalidraw(elements, scene.files ?? {}, {
+  let svg = await renderSvgWithExcalidraw(elements, files, {
     background: options.background,
     viewBackgroundColor: options.viewBackgroundColor,
     dark: options.dark,
@@ -218,7 +226,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     warnings.push('non-Latin text detected: system fonts were used, so output may differ across machines');
   }
 
-  const png = await svgToPngIsolated(inlineSvgImages(svg), {
+  const png = await svgToPngIsolated(localImagesOnly(inlineSymbolImages(inlineSvgImages(svg))), {
     scale,
     fontFiles: fontFilesFor(fontEntries),
     loadSystemFonts,
@@ -226,7 +234,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   });
   let embedded = '';
   if (options.embedScene) {
-    embedded = await serializeSceneForPng(elements, scene.files ?? {}, {
+    embedded = await serializeSceneForPng(elements, files, {
       ...scene.appState,
       viewBackgroundColor: options.viewBackgroundColor,
       gridSize: scene.appState?.gridSize ?? null
