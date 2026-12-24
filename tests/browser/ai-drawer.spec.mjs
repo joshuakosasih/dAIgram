@@ -606,3 +606,87 @@ test('editing a left message makes it an ordinary draft that is never sent by it
   await expect(send(page)).toBeDisabled();
   expect(ai.runs.length).toBe(0);
 });
+
+// A 3000x1000 picture, so it has to be scaled down.
+const bigPicture = page => page.evaluate(() => {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 3000, height: 1000 });
+  const context = canvas.getContext('2d');
+  context.strokeRect(100, 100, 600, 300);
+  return canvas.toDataURL('image/png').split(',')[1];
+});
+const give = (page, type, data) => page.evaluate(([type, data]) => {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], 'd.png', { type: 'image/png' }));
+  const target = document.querySelector('.ai-composer textarea');
+  target.dispatchEvent(type === 'paste' ? new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }) : new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+}, [type, data]);
+
+test('an attached picture is scaled down, sent once and not kept', async ({ page, request }) => {
+  const ai = await mockAi(page, { events: [{ type: 'text', text: 'Drawn.' }, { type: 'done', steps: 1, stopped: false }] });
+  await open(page, request);
+  await chat(page).click();
+  const data = await bigPicture(page);
+  const thumbnail = page.getByRole('img', { name: 'Attached picture' });
+  await page.locator('.ai-composer input[type=file]').setInputFiles({ name: 'd.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') });
+  await expect(thumbnail).toBeVisible();
+  await page.getByRole('button', { name: 'Remove picture' }).click();
+  await expect(thumbnail).toBeHidden();
+  await expect(send(page)).toBeDisabled();
+
+  await give(page, 'drop', data);
+  await expect(thumbnail).toBeVisible();
+  await page.getByRole('button', { name: 'Remove picture' }).click();
+  await give(page, 'paste', data);
+  await expect(thumbnail).toBeVisible();
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('Drawn.');
+  await expect(page.getByRole('log')).toContainText('with a picture');
+  await expect(thumbnail).toBeHidden();
+  expect(ai.runs[0].message).toBe('Draw this picture as a diagram.');
+  expect(ai.runs[0].picture.mediaType).toBe('image/png');
+  const size = await page.evaluate(async ({ mediaType, data }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:${mediaType};base64,${data}`)).blob());
+    return [bitmap.width, bitmap.height];
+  }, ai.runs[0].picture);
+  expect(size).toEqual([2048, 683]);
+  // Neither onto the canvas nor into the browser's storage.
+  expect((await (await request.get('/api/elements')).json()).elements).toEqual([]);
+  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }))).toContain('Drawn.');
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(ai.runs[0].picture.data.slice(0, 40));
+
+  await message(page).fill('again');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].picture).toBeUndefined();
+  expect(ai.runs[1].history[0].text).toContain('A picture was attached');
+});
+
+test('a file that is not a picture is refused, and a run that does not start keeps the picture', async ({ page, request }) => {
+  await mockAi(page);
+  await page.route('**/api/ai/runs', route => route.fulfill({ status: 409, json: { error: 'A run is already in progress' } }));
+  await open(page, request);
+  await chat(page).click();
+  const input = page.locator('.ai-composer input[type=file]');
+  await input.setInputFiles({ name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await expect(page.getByRole('log')).toContainText('Attach a PNG, JPEG, WebP or GIF picture.');
+  await input.setInputFiles({ name: 'd.png', mimeType: 'image/png', buffer: Buffer.from(await bigPicture(page), 'base64') });
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('A run is already in progress');
+  await expect(page.getByRole('img', { name: 'Attached picture' })).toBeVisible();
+});
+
+test('pasting text that carries a picture of itself, as spreadsheet cells do, pastes the text', async ({ page, request, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockAi(page);
+  await open(page, request);
+  await chat(page).click();
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 20, height: 20 });
+    const picture = await new Promise(resolve => canvas.toBlob(resolve));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob(['Orders\tCustomers'], { type: 'text/plain' }), 'image/png': picture })]);
+  });
+  await message(page).click();
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(message(page)).toHaveValue('Orders\tCustomers');
+  await expect(page.getByRole('img', { name: 'Attached picture' })).toBeHidden();
+});
