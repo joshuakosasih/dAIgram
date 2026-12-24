@@ -198,6 +198,8 @@ async function requestJson<T>(path: string, init?: RequestInit, base: string = c
 // Managing canvases is a server-level call: it does not belong to any one canvas.
 export interface CanvasInfo {
   id: string;
+  /** Never reused, unlike the id of a removed canvas. */
+  uid: string;
   name: string;
   createdAt: string;
   updatedAt?: string;
@@ -229,6 +231,12 @@ export async function compareScenes(body: { before: string | object[]; after?: s
 export async function getElements(): Promise<ServerElement[]> {
   const data = await requestJson<ApiResponse>('/api/elements');
   return data.elements || [];
+}
+
+// Puts native Excalidraw elements on the canvas exactly as they are, as the editor's own save does: `apply` and `import`
+// would normalise them on the way.
+export async function syncElements(elements: readonly object[]): Promise<void> {
+  await requestJson('/api/elements/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements }) });
 }
 
 export async function searchElements(queryParams: URLSearchParams): Promise<ServerElement[]> {
