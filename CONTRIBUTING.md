@@ -9,7 +9,7 @@ Issues and pull requests are welcome. For anything larger than a fix, open an is
 
 ## Testing
 
-These Chromium tests build the app and start an isolated localhost server. They
+The browser tests are Chromium tests that build the app and start an isolated localhost server. They
 cover frame reload/reconnect, mixed scenes, failed-load sync protection, stale
 responses, clearing/deletion, Mermaid imports, SVG export, dropped images, and
 text measurement after fonts load. They refuse to reuse an existing server; set
