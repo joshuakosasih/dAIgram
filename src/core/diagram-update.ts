@@ -106,6 +106,15 @@ export function placeNode(
   return (within && besideZone(size, within, free)) || rightOfAll(size, obstacles);
 }
 
+/** A step of a swimlane stays in its lane, in the first free spot from the column after the step before it. */
+export function placeInLane(size: { width: number; height: number }, lane: Box, anchors: readonly Anchor[], obstacles: readonly Box[]): { x: number; y: number } {
+  const lead = anchors.find(a => a.after);
+  const y = lane.y + Math.max(0, (lane.height - size.height) / 2);
+  let x = lead ? lead.box.x + lead.box.width + GAP : lane.x + GROUP_PAD;
+  while (!clear({ x, y, ...size }, obstacles)) x += GAP / 2;
+  return { x, y };
+}
+
 export const SEQUENCE_UNSUPPORTED = 'update_diagram does not change sequence diagrams yet: draw it again with layout_diagram (type "sequence"), or edit the shapes with the element tools';
 
 /** A node of the canvas by its id, or by its label when only one has it. A miss says what is there. */

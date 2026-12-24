@@ -5,6 +5,7 @@ import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
 import { layoutPacked, type LayoutEdge } from './layout-pack.js';
+import { swimlanes } from './swimlane-layout.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json' | 'class' | 'state' | 'start' | 'end';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -18,6 +19,9 @@ export interface DiagramNode {
   rows?: DiagramRow[];
   json?: unknown;
   color?: ColorName;
+  /** Gantt: the first day (YYYY-MM-DD; by default when what it depends on has ended) and how many days it takes (0: a milestone). */
+  start?: string;
+  days?: number;
   /** A step's number, shown before its title. */
   number?: number | string;
   /** Where Ctrl or Cmd and a click on the node goes: another node of the diagram, or a frame (by name) or an element already on the canvas. */
@@ -44,8 +48,8 @@ export interface DiagramEdge {
 /** `nodes` may name other groups (by id), which are then drawn inside this one. */
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
-  /** A mind map: a tree drawn round its centre instead of in layers. */
-  type?: 'mindmap';
+  /** A mind map: a tree drawn round its centre instead of in layers. Swimlane: each group is a lane across a flow that runs right. */
+  type?: 'mindmap' | 'swimlane' | 'gantt';
   nodes: DiagramNode[];
   edges?: DiagramEdge[];
   groups?: DiagramGroup[];
@@ -394,6 +398,14 @@ function plan(spec: DiagramSpec): Plan {
   return { nodes, edges: joinable, groups, parts, warnings, ids };
 }
 
+// Every node is in a lane: those in no group go into one of their own, and a lane holds no lanes.
+function laned(spec: DiagramSpec): DiagramSpec {
+  const ids = new Set(spec.nodes.map(n => n.id));
+  const groups = (spec.groups ?? []).map(g => ({ ...g, nodes: g.nodes.filter(n => ids.has(n)) }));
+  const loose = [...ids].filter(id => !groups.some(g => g.nodes.includes(id)));
+  return { ...spec, groups: loose.length ? [...groups, { label: 'Other', nodes: loose }] : groups };
+}
+
 /** The prefix to put in front of every id: the one asked for, or one that makes none of `ids` clash with what is on the canvas. */
 export function choosePrefix(ids: readonly string[], taken: ReadonlySet<string>, requested: string | undefined, warnings: string[]): string {
   const base = requested ?? '';
@@ -446,7 +458,8 @@ function radialGraph(at: ReadonlyMap<string, { x: number; y: number }>, sized: R
  */
 export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string> = new Set(), targets: ReadonlyMap<string, string> = new Map()): Promise<LaidOutDiagram> {
   const mindmap = spec.type === 'mindmap';
-  const drawn = plan(mindmap ? { ...spec, groups: [] } : spec);
+  const lanes = spec.type === 'swimlane';
+  const drawn = plan(mindmap ? { ...spec, groups: [] } : lanes ? laned(spec) : spec);
   const warnings = [...drawn.warnings];
   if (mindmap && spec.groups?.length) warnings.push('A mind map has no groups: they were left out');
   const tree = mindmap ? mindTree(drawn.nodes, drawn.edges, warnings) : undefined;
@@ -460,7 +473,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const spacing = spec.spacing ?? 60;
   // An arrow's label sits on it, so side-by-side layers need room for the longest one.
   const star = starOf(drawn, spec.direction);
-  const sideways = spec.direction === 'right' || !!star;
+  const sideways = lanes || spec.direction === 'right' || !!star;
   const labelRoom = sideways ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
   const spacingOptions = { 'elk.spacing.nodeNode': String(spacing), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.ceil(spacing + 30 + labelRoom)) };
   // Room round a node for the arrow that loops from it to itself, the same on both sides so its other arrows stay straight.
@@ -486,7 +499,11 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     const [from, to] = turned ? [e.to, e.from] : [e.from, e.to];
     return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
   });
-  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await layoutPacked(children, joins, (some, edges) => engine().layout({
+  // A lane's name runs down its left side, clear of the arrows between lanes.
+  const head = Math.ceil(widest(drawn.groups.map(g => g.label)) * 18 * CHAR_EM) + 48;
+  const graph: ElkNode = lanes ? swimlanes(drawn.groups.map(g => ({ id: `${prefix}${g.zone}`, nodes: g.nodes.map(n => `${prefix}${n}`) })),
+    id => sized.get(id.slice(prefix.length))!, drawn.edges.map(e => ({ from: `${prefix}${e.from}`, to: `${prefix}${e.to}` })), { gap: Math.max(spacing, Math.ceil(labelRoom) + 40), head })
+    : tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await layoutPacked(children, joins, (some, edges) => engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
@@ -519,9 +536,9 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     if (groupAt >= 0) {
       const group = drawn.groups[groupAt]!;
       const color = PALETTE[group.color ?? 'gray'];
-      zones.push({ id: node.id, type: 'rectangle', x, y, width: node.width ?? 0, height: node.height ?? 0, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0, ...intent({ group: group.zone }) });
+      zones.push({ id: node.id, type: 'rectangle', x, y, width: node.width ?? 0, height: node.height ?? 0, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0, ...intent({ group: group.zone, ...(lanes ? { lane: 'true' } : {}) }) });
       // The size is given: the server does not measure text, and the router needs it to keep arrows off the title.
-      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: y + 10, width: Math.ceil(group.label.length * 18 * CHAR_EM), height: Math.ceil(18 * LINE_EM), text: group.label, fontSize: 18, strokeColor: color.stroke, ...intent({ part: 'label', group: group.zone }) });
+      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: lanes ? y + ((node.height ?? 0) - 18 * LINE_EM) / 2 : y + 10, width: Math.ceil(group.label.length * 18 * CHAR_EM), height: Math.ceil(18 * LINE_EM), text: group.label, fontSize: 18, strokeColor: color.stroke, ...intent({ part: 'label', group: group.zone }) });
       for (const child of node.children ?? []) place(child, x, y);
       return;
     }

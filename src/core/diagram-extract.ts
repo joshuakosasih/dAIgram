@@ -3,6 +3,7 @@ import { CARDINALITIES, isCard, wrapDecision } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality, Relation } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
+import { DAY, isoDay } from './gantt-layout.js';
 import { centreIn } from './diagram-update.js';
 import { linkedElement, norm } from './links.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
@@ -24,7 +25,7 @@ const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
+interface Intent { lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -37,6 +38,9 @@ export interface ExtractedNode {
   label: string;
   kind: string;
   number?: number;
+  /** A Gantt task's first day and length, from where its bar is. */
+  start?: string;
+  days?: number;
   /** A card's lines (a table's rows, a step's sections, a json example), as drawn. */
   body?: string[];
   /** The canvas element an arrow binds to. */
@@ -70,7 +74,7 @@ export interface ExtractedEdge {
 export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string; parent?: string }
 export interface ExtractedDiagram {
   /** A sequence diagram has participants and its edges are messages, in order from the top; an ER diagram's edges all have a cardinality. */
-  type: 'flow' | 'sequence' | 'er';
+  type: 'flow' | 'sequence' | 'er' | 'swimlane' | 'gantt';
   nodes: ExtractedNode[];
   edges: ExtractedEdge[];
   groups: ExtractedGroup[];
@@ -331,8 +335,42 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const values = nodes.map(node => pick(byElement.get(node.element)!));
     return values.length ? Math.max(...values) - Math.min(...values) : 0;
   };
+  const gantt = ganttChart(elements, nodes, groups);
   const er = !sequence && edges.length > 0 && edges.every(edge => edge.cardinality);
-  return { type: sequence ? 'sequence' : er ? 'er' : 'flow', nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
+  const lanes = zones.some(zone => intentOf(zone).lane);
+  return { type: gantt ? 'gantt' : sequence ? 'sequence' : er ? 'er' : lanes ? 'swimlane' : 'flow', nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
+}
+
+// The bars of a Gantt chart: their dates come from where they are against the axis, their names and sections from the text
+// beside them. The text of a chart is not notes.
+function ganttChart(elements: readonly Loose[], nodes: ExtractedNode[], groups: ExtractedGroup[]): boolean {
+  const axis = elements.find(e => intentOf(e).part === 'axis');
+  const tasks = nodes.filter(node => node.kind === 'task' || node.kind === 'milestone');
+  if (!axis || !tasks.length) return false;
+  const { from, ppd } = intentOf(axis);
+  const byId = new Map(elements.map(e => [e.id, e]));
+  for (const task of tasks) {
+    const bar = byId.get(task.element)!;
+    const own = intentOf(bar);
+    const left = task.kind === 'milestone' ? bar.x + (bar.width ?? 0) / 2 : bar.x;
+    task.start = isoDay(Date.parse(from!) + Math.round((left - axis.x) / Number(ppd)) * DAY);
+    task.days = task.kind === 'milestone' ? 0 : Math.max(1, Math.round((bar.width ?? 0) / Number(ppd)));
+    const name = elements.find(e => intentOf(e).part === 'name' && intentOf(e).id === own.id);
+    if (name) { task.label = String(name.text ?? '').trim(); task.labelElement = name.id; }
+  }
+  for (const heading of elements.filter(e => intentOf(e).part === 'section')) {
+    const id = intentOf(heading).group!;
+    groups.push({ id, label: String(heading.text ?? '').trim(), nodes: tasks.filter(t => intentOf(byId.get(t.element)!).section === id).map(t => t.id), element: heading.id });
+  }
+  return true;
+}
+
+function toMermaidGantt(diagram: ExtractedDiagram): string {
+  const ids = mermaidIds(diagram.nodes);
+  const line = (node: ExtractedNode): string => `  ${(node.label || node.id).replace(/[:\n]+/g, ' ')} :${node.days ? '' : 'milestone, '}${ids.get(node.id)}, ${node.start}, ${node.days}d`;
+  const sectioned = new Set(diagram.groups.flatMap(g => g.nodes));
+  return ['gantt', '  dateFormat YYYY-MM-DD', ...diagram.nodes.filter(n => !sectioned.has(n.id)).map(line),
+    ...diagram.groups.flatMap(g => [`  section ${g.label}`, ...diagram.nodes.filter(n => g.nodes.includes(n.id)).map(line)])].join('\n');
 }
 
 const quote = (text: string): string => `"${text.replace(/"/g, '#quot;').replace(/\n/g, '<br/>')}"`;
@@ -355,6 +393,7 @@ function mermaidIds(nodes: readonly ExtractedNode[], reserved: readonly string[]
 export function toMermaid(diagram: ExtractedDiagram): string {
   if (diagram.type === 'sequence') return toMermaidSequence(diagram);
   if (diagram.type === 'er') return toMermaidEr(diagram);
+  if (diagram.type === 'gantt') return toMermaidGantt(diagram);
   const ids = mermaidIds(diagram.nodes, ['end']);
   const shape = (node: ExtractedNode): string => {
     const id = ids.get(node.id)!;
@@ -423,7 +462,7 @@ function toMermaidSequence(diagram: ExtractedDiagram): string {
 }
 
 export interface Definition {
-  nodes: Array<{ id: string; label?: string; kind?: string }>;
+  nodes: Array<{ id: string; label?: string; kind?: string; start?: string; days?: number }>;
   edges?: Array<{ from: string; to: string; label?: string; style?: string; cardinality?: EdgeCardinality; relation?: Relation; fromColumn?: string; toColumn?: string }>;
   groups?: Array<{ id?: string; label: string; nodes: string[] }>;
   /** True when the definition came from Mermaid: dashed and dotted are then the same line. */
@@ -435,7 +474,7 @@ export interface DiagramDiff {
   same: boolean;
   missingNodes: Array<{ id: string; label?: string }>;
   extraNodes: Array<{ id: string; label: string; element: string }>;
-  changedNodes: Array<{ id: string; what: 'label' | 'kind'; defined: string; canvas: string }>;
+  changedNodes: Array<{ id: string; what: 'label' | 'kind' | 'start' | 'days'; defined: string; canvas: string }>;
   missingEdges: Array<{ from: string; to: string; label?: string }>;
   extraEdges: Array<{ from: string; to: string; label?: string; element: string }>;
   reversedEdges: Array<{ from: string; to: string }>;
@@ -471,6 +510,9 @@ export function diffDiagram(canvas: ExtractedDiagram, definition: Definition): D
     used.add(found.id);
     canvasOf.set(wanted.id, found);
     if (wanted.label !== undefined && norm(wanted.label) !== norm(found.label)) changedNodes.push({ id: wanted.id, what: 'label', defined: wanted.label, canvas: found.label });
+    for (const what of ['start', 'days'] as const) {
+      if (wanted[what] !== undefined && wanted[what] !== found[what]) changedNodes.push({ id: wanted.id, what, defined: String(wanted[what]), canvas: String(found[what] ?? 'none') });
+    }
     if (wanted.kind !== undefined && wanted.kind !== found.kind) changedNodes.push({ id: wanted.id, what: 'kind', defined: wanted.kind, canvas: found.kind });
   }
   const extraNodes = canvas.nodes.filter(node => !used.has(node.id)).map(node => ({ id: node.id, label: node.label, element: node.element }));

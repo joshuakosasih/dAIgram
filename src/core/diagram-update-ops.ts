@@ -13,7 +13,7 @@ import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { centreIn, clear, findNode, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
+import { centreIn, clear, findNode, placeInLane, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
@@ -83,6 +83,7 @@ export async function updateDiagram(args: unknown) {
   const whole = scope ? extractDiagram(all) : canvas;
   const shapeById = new Map(whole.nodes.map(n => [n.id, n.element]));
   if (canvas.type === 'sequence') throw new Error(SEQUENCE_UNSUPPORTED);
+  if (canvas.type === 'gantt') throw new Error('update_diagram does not change Gantt charts: draw it again with layout_diagram (type "gantt"), or drag and resize the bars');
   const summary: string[] = [];
   const warnings: string[] = [];
 
@@ -359,7 +360,10 @@ export async function updateDiagram(args: unknown) {
     const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
     const middle = (b: Box): [number, number] => [b.x + b.width / 2, b.y + b.height / 2];
     const far = (a: Box, b: Box): number => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
-    let box = parent
+    const lane = zoneId && byElement.get(zoneId)!.customData?.intent?.lane ? zones.get(zoneId)! : undefined;
+    let box = lane
+      ? { ...placeInLane(sized, lane, anchors.map(a => a.anchor), taken), width: sized.width, height: sized.height }
+      : parent
       ? (() => {
         const shapes = [...solid.map(boxOf), ...[...placed.values()].map(p => p.box)];
         const far = (a: Box): number => Math.hypot(a.x + a.width / 2 - parent.x - parent.width / 2, a.y + a.height / 2 - parent.y - parent.height / 2);
@@ -380,6 +384,13 @@ export async function updateDiagram(args: unknown) {
         grownZones.add(id);
       }
     }
+  }
+  // Lanes stay one width: a step added past the end of one lengthens them all.
+  const lanes = [...zones.keys()].filter(id => byElement.get(id)!.customData?.intent?.lane);
+  const end = Math.max(...lanes.map(id => zones.get(id)!.x + zones.get(id)!.width));
+  if (lanes.some(id => grownZones.has(id))) for (const id of lanes) {
+    const zone = zones.get(id)!;
+    if (zone.x + zone.width < end) { zones.set(id, { ...zone, width: end - zone.x }); grownZones.add(id); }
   }
 
   if (dryRun) return { success: true, dryRun: true, summary, ...(warnings.length ? { warnings } : {}) };

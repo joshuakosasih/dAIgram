@@ -311,7 +311,8 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
   const zones = all.filter(e => SHAPE_TYPES.has(e.type) && e.id !== start.id && e.id !== end.id && (contains(rectOf(e), startBox) || contains(rectOf(e), endBox))).map(rectOf);
   const obstacles: Rect[] = [];
   for (const e of all) {
-    if (e.isDeleted || NOT_OBSTACLES.has(e.type) || e.id === start.id || e.id === end.id || e.id === arrow.id) continue;
+    // A lane is background: a flow runs across the ones between its two ends.
+    if (e.isDeleted || NOT_OBSTACLES.has(e.type) || e.customData?.intent?.lane || e.id === start.id || e.id === end.id || e.id === arrow.id) continue;
     if (e.type === 'text' && (e.containerId || zones.some(z => contains(z, rectOf(e))))) continue;
     const box = rectOf(e);
     // Whatever lies inside an end shape (a card's header and text, a label) is part of it: the path stops at its outline.

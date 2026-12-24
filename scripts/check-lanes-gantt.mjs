@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// Swimlanes and Gantt charts: drawn by layout_diagram, read back (a Gantt's dates from where its bars are) and changed.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { layoutGantt } from '../dist/core/gantt-layout.js';
+import { ranks } from '../dist/core/swimlane-layout.js';
+import { freePort } from './lib/free-port.mjs';
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${error.stack?.split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+
+const lanes = {
+  type: 'swimlane',
+  nodes: [{ id: 'order', label: 'Order' }, { id: 'check', label: 'Check stock' }, { id: 'ship', label: 'Ship' }, { id: 'note' }],
+  groups: [{ id: 'cust', label: 'Customer', nodes: ['order'] }, { id: 'shop', label: 'Shop', nodes: ['check', 'ship'] }],
+  edges: [{ from: 'order', to: 'check' }, { from: 'check', to: 'ship' }, { from: 'ship', to: 'order', label: 'again' }]
+};
+const gantt = {
+  type: 'gantt',
+  nodes: [{ id: 'a', label: 'Spec', start: '2026-03-02', days: 3 }, { id: 'b', label: 'Build', days: 5 }, { id: 'm', label: 'Done', days: 0 }],
+  groups: [{ id: 'work', label: 'Work', nodes: ['b', 'm'] }],
+  edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'm' }]
+};
+
+await check('a step is as far along as the longest way to it, a way back not counting', () => {
+  const rank = ranks(['a', 'b', 'c', 'd'], [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'a' }, { from: 'a', to: 'd' }]);
+  assert.deepEqual([...rank], [['a', 0], ['b', 1], ['c', 2], ['d', 1]]);
+});
+
+await check('a task starts when what it depends on has ended; tasks that depend on each other are reported', () => {
+  const laid = layoutGantt(gantt);
+  const x = id => laid.elements.find(e => e.id === id).x;
+  assert.equal(x('b') - x('a'), 3 * laid.elements.find(e => e.id === 'a').width / 3);
+  const loop = layoutGantt({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }, { from: 'a', to: 'z' }] });
+  for (const word of ['each other', 'not a task']) assert.ok(loop.warnings.some(w => w.includes(word)), loop.warnings.join('; '));
+});
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const port = await freePort();
+const base = `http://127.0.0.1:${port}`;
+const child = spawn('node', [join(root, 'dist', 'server.js')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', EXPRESS_SERVER_URL: base, ENABLE_CANVAS_SYNC: 'true' }, stdio: 'ignore' });
+const tool = async (name, args) => {
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const result = JSON.parse((await res.text()).split('\n').find(l => l.startsWith('data: ')).slice(6)).result;
+  if (result.isError) throw new Error(result.content[0].text);
+  const text = result.content[0].text;
+  return text.includes('{') ? JSON.parse(text.slice(text.indexOf('{'))) : text;
+};
+const scene = async () => (await (await fetch(`${base}/api/elements`)).json()).elements.filter(e => !e.isDeleted);
+const clear = () => fetch(`${base}/api/elements/clear`, { method: 'DELETE' });
+
+try {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('the server did not start');
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  await check('swimlanes are one width, stacked, and a flow runs right across them; they are read back as lanes', async () => {
+    await clear();
+    const result = await tool('layout_diagram', lanes);
+    assert.equal(result.issues, undefined, JSON.stringify(result.issues));
+    const all = await scene();
+    const zones = all.filter(e => e.customData?.intent?.lane);
+    assert.equal(zones.length, 3);
+    assert.equal(new Set(zones.map(z => z.width)).size, 1);
+    assert.equal(zones[0].y + zones[0].height, zones[1].y);
+    const at = id => all.find(e => e.id === id);
+    assert.ok(at('order').x < at('check').x && at('check').x < at('ship').x);
+    const diagram = await tool('extract_diagram', {});
+    assert.equal(diagram.type, 'swimlane');
+    assert.deepEqual(diagram.groups.map(g => [g.label, g.nodes.sort()]), [['Customer', ['order']], ['Shop', ['check', 'ship']], ['Other', ['note']]]);
+    assert.equal((await tool('diff_diagram', { ...lanes, groups: diagram.groups })).same, true);
+  });
+
+  await check('a step added to a lane goes after the step before it, and the lanes stay one width', async () => {
+    const before = await scene();
+    await tool('update_diagram', { add: { nodes: [{ id: 'bill', label: 'Bill', group: 'Shop' }], edges: [{ from: 'ship', to: 'bill' }] } });
+    const all = await scene();
+    const at = id => all.find(e => e.id === id);
+    assert.ok(at('bill').x > at('ship').x + at('ship').width);
+    for (const id of ['order', 'check', 'ship']) assert.equal(at(id).x, before.find(e => e.id === id).x);
+    assert.equal(new Set(all.filter(e => e.customData?.intent?.lane).map(z => z.width)).size, 1);
+    const shop = (await tool('extract_diagram', {})).groups.find(g => g.label === 'Shop');
+    assert.ok(shop.nodes.includes('bill'));
+  });
+
+  await check('a Gantt chart is read back with its dates and sections, and a bar that is moved has new dates', async () => {
+    await clear();
+    const result = await tool('layout_diagram', gantt);
+    assert.equal(result.issues, undefined, JSON.stringify(result.issues));
+    const diagram = await tool('extract_diagram', {});
+    assert.equal(diagram.type, 'gantt');
+    assert.deepEqual(diagram.nodes.map(n => [n.id, n.label, n.start, n.days]).sort(), [['a', 'Spec', '2026-03-02', 3], ['b', 'Build', '2026-03-05', 5], ['m', 'Done', '2026-03-10', 0]]);
+    assert.deepEqual(diagram.groups.map(g => [g.label, g.nodes.sort()]), [['Work', ['b', 'm']]]);
+    assert.deepEqual(diagram.notes, []);
+    assert.equal((await tool('diff_diagram', { ...gantt, type: undefined })).same, true);
+    const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
+    assert.match(mermaid, /^gantt\n {2}dateFormat YYYY-MM-DD\n {2}Spec :a, 2026-03-02, 3d\n {2}section Work/);
+    const bar = (await scene()).find(e => e.id === 'b');
+    await tool('move_elements', { ids: ['b'], dx: bar.width / 5 * 2, dy: 0 });
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'b').start, '2026-03-07');
+    await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['b'] } }), /Gantt/);
+  });
+} finally {
+  child.kill('SIGTERM');
+}
+process.exit(failed ? 1 : 0);
