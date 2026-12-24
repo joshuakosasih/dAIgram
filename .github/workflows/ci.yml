@@ -35,6 +35,15 @@ jobs:
       - name: Run the check scripts
         run: node scripts/run-checks.mjs
 
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f Dockerfile.canvas .
+      - run: docker build .
+
   browser:
     name: Browser tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
