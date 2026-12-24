@@ -35,7 +35,7 @@ async function openTab(browser, contextOptions) {
   let refused = false;
   await page.route('**/api/elements/sync', async route => {
     if (holding) await new Promise(release => held.push(release));
-    await route.continue();
+    await (refused ? route.abort() : route.continue());
   });
   await page.routeWebSocket('**', client => {
     if (refused) return client.close({ code: 1012 });
@@ -51,6 +51,8 @@ async function openTab(browser, contextOptions) {
     page,
     context,
     hold() { holding = true; },
+    // The edit is made and its save is on the way, built from what the tab knew then.
+    saving: () => expect.poll(() => held.length).toBe(1),
     release() { holding = false; held.splice(0).forEach(release => release()); },
     offline() { refused = true; socket.close({ code: 1012 }); },
     online() { refused = false; },
@@ -104,6 +106,7 @@ for (const first of [0, 1]) {
     pair.forEach(tab => tab.hold());
     await draw(pair[0].page, 300, 500);
     await draw(pair[1].page, 700, 500);
+    for (const tab of pair) await tab.saving();
     pair[first].release();
     await expect.poll(async () => (await stored(request)).length).toBe(3);
     pair[1 - first].release();
@@ -119,6 +122,7 @@ for (const first of [0, 1]) {
     await remove(deleter.page, BLUE);
     await remove(deleter.page, RED);
     await drag(editor.page, BLUE, 150);
+    for (const tab of pair) await tab.saving();
     pair[first].release();
     await expect.poll(async () => (await stored(request)).length === 2 && (await stored(request))[0].y === 200).toBe(false);
     pair[1 - first].release();
@@ -132,6 +136,7 @@ test('changes made through the API survive a tab that has unsaved edits', async 
   const tab = await open(browser, contextOptions);
   tab.hold();
   await draw(tab.page, 300, 500);
+  await tab.saving();
   expect((await request.post('/api/elements', { data: { id: 'agent', type: 'ellipse', x: 800, y: 500, width: 100, height: 60 } })).ok()).toBeTruthy();
   expect((await request.put('/api/elements/other', { data: { x: 600 } })).ok()).toBeTruthy();
   expect((await request.delete('/api/elements/keep')).ok()).toBeTruthy();
@@ -149,6 +154,7 @@ test('a tab that was offline keeps its unsaved edits and takes what happened mea
   const [away, here] = [await open(browser, contextOptions), await open(browser, contextOptions)];
   away.hold();
   await draw(away.page, 300, 500);
+  await away.saving();
   away.offline();
   await expect(away.page.getByText('Disconnected')).toBeVisible();
   away.release();
