@@ -1406,6 +1406,9 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       if (suppressAutoSyncCountRef.current > 0 || syncInFlightRef.current || canvasBusy()) {
         return
       }
+      // A render can schedule this while the last save is unanswered; by now it may have been.
+      const api = excalidrawAPIRef.current
+      if (api && hashElementsVersion(api.getSceneElements()) === serverSceneHashRef.current) return
       void syncToBackend({ silent: true })
     }, AUTO_SYNC_DEBOUNCE_MS)
   }
