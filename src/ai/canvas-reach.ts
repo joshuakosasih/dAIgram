@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { isCanvasId } from '../core/canvas-id.js';
 import type { CanvasSummary } from '../core/canvas-registry.js';
 
-export const CANVASES_HEADER = 'x-ai-canvases';
+const CANVASES_HEADER = 'x-ai-canvases';
 const MAX_ENTRIES = 200;
 
 // The other canvases one run may reach, fixed when it starts.
@@ -15,7 +15,7 @@ export interface CanvasReach {
 
 // AI_CANVASES says who may name them. Unset: nobody, a run stays on its canvas. "all": every canvas, for a server where
 // whoever can ask can open them all anyway. "header": only those a proxy in front names in X-AI-Canvases ("id" or "id:read").
-// The header only narrows, under either value.
+// Under "all" the header can only narrow.
 export function canvasReach(headers: IncomingHttpHeaders, own: string, list: () => CanvasSummary[], env: NodeJS.ProcessEnv = process.env): CanvasReach | undefined {
   const mode = env.AI_CANVASES?.trim() ?? '';
   const header = headers[CANVASES_HEADER];
