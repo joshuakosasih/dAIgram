@@ -313,6 +313,23 @@ await check('an element id cannot climb out of its canvas, to read or delete ano
   assert.equal((await (await fetch(`${base}/c/${other}/api/elements`)).json()).elements[0].text, 'NOT YOURS');
 });
 
+await check('an element id that spells a route acts on that element only, also from inside a frame', async () => {
+  const words = ['batch', 'clear', 'CLEAR', 'from-mermaid', 'order', 'route', 'Search', 'select', 'sync'];
+  for (const frame of [undefined, 'Alpha']) {
+    const inFrame = frame ? { frameId: 'fa' } : {};
+    await reset([{ id: 'fa', type: 'frame', name: 'Alpha', x: 0, y: 0, width: 900, height: 900 }, { id: 'keep', type: 'rectangle', x: 20, y: 20, width: 30, height: 30, ...inFrame },
+      ...words.map((id, i) => ({ id, type: 'rectangle', x: 20 + 60 * i, y: 200, width: 30, height: 30, ...inFrame }))]);
+    const calls = words.flatMap(id => [['get_element', { id }], ['update_element', { id, strokeColor: '#e03131' }], ['delete_element', { id }]]);
+    const mock = await mockModel('openai', n => (calls[n - 1] ? { tool: { name: calls[n - 1][0], input: calls[n - 1][1] } } : { text: 'ok' }));
+    const out = await cli(['ai', 'ask', 'go', ...(frame ? ['--frame', frame] : [])], openaiEnv(mock.url, { AI_MAX_STEPS: '40' }));
+    mock.close();
+    assert.equal(out.code, 0, out.stderr);
+    const results = mock.seen.at(-1).body.messages.filter(m => m.role === 'tool').map(m => m.content);
+    words.forEach((id, i) => assert.match(results[i * 3], new RegExp(`"id": "${id}"`), `get ${id} (${frame ?? 'no frame'})`));
+    assert.deepEqual((await live()).map(e => e.id).sort(), ['fa', 'keep'], frame ?? 'no frame');
+  }
+});
+
 await check('the toolkit refuses a tool outside its allowlist by itself', async () => {
   const { createToolkit } = await import('../dist/ai/tools.js');
   await assert.rejects(createToolkit().call('clear_canvas', {}), /not available/);

@@ -20,8 +20,12 @@ export const canvasPath = (): string => {
   return id === MAIN_CANVAS_ID ? '' : `/c/${id}`;
 };
 // An id from a tool call is one path segment: unencoded, "../.." in it reaches another canvas or route once fetch resolves the URL.
+// Nor may it spell a route beside /:id ("clear" wipes the canvas). Routes match the raw path in any case and ids are
+// decoded after, so an encoded first letter reaches /:id with the id intact.
+const ROUTE_WORDS = /^(batch|clear|from-mermaid|order|route|search|select|sync)$/i;
 const segment = (id: string): string => {
-  if (id === '.' || id === '..') throw new Error(`"${id}" is not an id`);
+  if (id === '' || id === '.' || id === '..') throw new Error(`"${id}" is not an id`);
+  if (ROUTE_WORDS.test(id)) return `%${id.charCodeAt(0).toString(16)}${encodeURIComponent(id.slice(1))}`;
   return encodeURIComponent(id);
 };
 const canvasBase = (): string => `${EXPRESS_SERVER_URL}${canvasPath()}`;
