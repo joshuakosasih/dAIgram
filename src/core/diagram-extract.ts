@@ -25,7 +25,7 @@ const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
+interface Intent { chart?: string; lane?: string; section?: string; from?: string; ppd?: string; id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -254,7 +254,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     (node.contents ??= []).push(...texts.map(t => t.id));
   }
   for (const node of nodes) {
-    if (node.kind !== 'start' && node.kind !== 'end' && !node.label && !node.body && !isMarker(byElement.get(node.element) as Loose)) warnings.push(`The ${byElement.get(node.element)!.type} ${node.element} has no text, so it is a node with an empty label`);
+    if (!['start', 'end', 'task', 'milestone'].includes(node.kind) && !node.label && !node.body && !isMarker(byElement.get(node.element) as Loose)) warnings.push(`The ${byElement.get(node.element)!.type} ${node.element} has no text, so it is a node with an empty label`);
   }
 
   // A row of a table drawn with its columns as shapes stands for its table; its text is one line of the table's body.
@@ -335,34 +335,50 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const values = nodes.map(node => pick(byElement.get(node.element)!));
     return values.length ? Math.max(...values) - Math.min(...values) : 0;
   };
-  const gantt = ganttChart(elements, nodes, groups);
+  const bars = ganttChart(elements, nodes, groups);
+  const gantt = bars > 0 && bars === nodes.length;
+  if (bars && !gantt) warnings.push('The canvas has a Gantt chart and other shapes: pass a frame to read one of them as a Gantt chart');
   const er = !sequence && edges.length > 0 && edges.every(edge => edge.cardinality);
   const lanes = zones.some(zone => intentOf(zone).lane);
   return { type: gantt ? 'gantt' : sequence ? 'sequence' : er ? 'er' : lanes ? 'swimlane' : 'flow', nodes, edges, groups, notes, warnings, direction: spread(e => e.x) > spread(e => e.y) * 1.2 ? 'right' : 'down' };
 }
 
-// The bars of a Gantt chart: their dates come from where they are against the axis, their names and sections from the text
-// beside them. The text of a chart is not notes.
-function ganttChart(elements: readonly Loose[], nodes: ExtractedNode[], groups: ExtractedGroup[]): boolean {
-  const axis = elements.find(e => intentOf(e).part === 'axis');
+// The bars of a Gantt chart: their dates come from where they are against their chart's axis, their names and sections from
+// the text beside them. The text of a chart is not notes. Returns how many nodes are bars.
+function ganttChart(elements: readonly Loose[], nodes: ExtractedNode[], groups: ExtractedGroup[]): number {
+  const axes = elements.filter(e => intentOf(e).part === 'axis');
   const tasks = nodes.filter(node => node.kind === 'task' || node.kind === 'milestone');
-  if (!axis || !tasks.length) return false;
-  const { from, ppd } = intentOf(axis);
+  if (!axes.length || !tasks.length) return 0;
   const byId = new Map(elements.map(e => [e.id, e]));
+  // A copy of a chart carries the same chart name, so of those the nearest axis is the one.
+  const axisOf = (element: ServerElement): Loose | undefined => {
+    const away = (axis: Loose): number => Math.max(axis.x - element.x, element.x - axis.x - (axis.width ?? 0), 0) + Math.abs(element.y - axis.y);
+    return axes.filter(axis => intentOf(axis).chart === intentOf(element).chart && (axis.frameId ?? null) === (element.frameId ?? null)).sort((a, b) => away(a) - away(b))[0];
+  };
+  const taskAxis = new Map<ExtractedNode, Loose>();
   for (const task of tasks) {
     const bar = byId.get(task.element)!;
-    const own = intentOf(bar);
+    const axis = axisOf(bar);
+    if (!axis) continue;
+    taskAxis.set(task, axis);
+    const { from, ppd } = intentOf(axis);
     const left = task.kind === 'milestone' ? bar.x + (bar.width ?? 0) / 2 : bar.x;
     task.start = isoDay(Date.parse(from!) + Math.round((left - axis.x) / Number(ppd)) * DAY);
     task.days = task.kind === 'milestone' ? 0 : Math.max(1, Math.round((bar.width ?? 0) / Number(ppd)));
-    const name = elements.find(e => intentOf(e).part === 'name' && intentOf(e).id === own.id);
+    const name = elements.filter(e => intentOf(e).part === 'name' && intentOf(e).id === intentOf(bar).id && axisOf(e) === axis)
+      .sort((a, b) => Math.abs(midY(a) - midY(bar)) - Math.abs(midY(b) - midY(bar)))[0];
     if (name) { task.label = String(name.text ?? '').trim(); task.labelElement = name.id; }
   }
+  const used = new Set(groups.map(g => g.id));
   for (const heading of elements.filter(e => intentOf(e).part === 'section')) {
-    const id = intentOf(heading).group!;
-    groups.push({ id, label: String(heading.text ?? '').trim(), nodes: tasks.filter(t => intentOf(byId.get(t.element)!).section === id).map(t => t.id), element: heading.id });
+    const own = intentOf(heading).group!;
+    let id = own;
+    for (let n = 2; used.has(id); n++) id = `${own}-${n}`;
+    used.add(id);
+    const axis = axisOf(heading);
+    groups.push({ id, label: String(heading.text ?? '').trim(), nodes: tasks.filter(t => taskAxis.get(t) === axis && intentOf(byId.get(t.element)!).section === own).map(t => t.id), element: heading.id });
   }
-  return true;
+  return tasks.length;
 }
 
 function toMermaidGantt(diagram: ExtractedDiagram): string {

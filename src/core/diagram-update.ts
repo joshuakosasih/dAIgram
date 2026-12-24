@@ -106,11 +106,13 @@ export function placeNode(
   return (within && besideZone(size, within, free)) || rightOfAll(size, obstacles);
 }
 
-/** A step of a swimlane stays in its lane, in the first free spot from the column after the step before it. */
-export function placeInLane(size: { width: number; height: number }, lane: Box, anchors: readonly Anchor[], obstacles: readonly Box[]): { x: number; y: number } {
+export const GANTT_UNSUPPORTED = 'update_diagram does not change Gantt charts: draw it again with layout_diagram (type "gantt"), or drag and resize the bars';
+
+/** A step of a swimlane stays in its lane, in the first free spot after the step before it, never left of `start`. */
+export function placeInLane(size: { width: number; height: number }, lane: Box, anchors: readonly Anchor[], obstacles: readonly Box[], start: number): { x: number; y: number } {
   const lead = anchors.find(a => a.after);
   const y = lane.y + Math.max(0, (lane.height - size.height) / 2);
-  let x = lead ? lead.box.x + lead.box.width + GAP : lane.x + GROUP_PAD;
+  let x = Math.max(start, lead ? lead.box.x + lead.box.width + GAP : lane.x + GROUP_PAD);
   while (!clear({ x, y, ...size }, obstacles)) x += GAP / 2;
   return { x, y };
 }
@@ -124,6 +126,7 @@ export function findNode(canvas: ExtractedDiagram, ref: string): ExtractedNode {
   if (found) {
     // A participant's lifeline and ports go with it, which only a sequence diagram's own tools know about.
     if (found.kind === 'participant') throw new Error(SEQUENCE_UNSUPPORTED);
+    if (found.kind === 'task' || found.kind === 'milestone') throw new Error(GANTT_UNSUPPORTED);
     return found;
   }
   const list = (nodes: readonly ExtractedNode[]): string => nodes.slice(0, 12).map(node => `${node.id} ("${node.label}")`).join(', ');

@@ -36,7 +36,8 @@ export function swimlanes(
   { gap, head }: { gap: number; head: number }
 ): LaneNode {
   const ids = lanes.flatMap(lane => lane.nodes);
-  const rank = ranks(ids, edges);
+  // An edge to a lane itself says nothing about which step comes after which.
+  const rank = ranks(ids, edges.filter(e => ids.includes(e.from) && ids.includes(e.to)));
   const columns = Array.from({ length: Math.max(0, ...rank.values()) + 1 }, (_, c) => Math.max(...ids.filter(id => rank.get(id) === c).map(id => size(id).width)));
   const left = columns.map((_, c) => head + columns.slice(0, c).reduce((sum, w) => sum + w + gap, 0));
   const width = left.at(-1)! + columns.at(-1)! + PAD;

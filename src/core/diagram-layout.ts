@@ -462,6 +462,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const drawn = plan(mindmap ? { ...spec, groups: [] } : lanes ? laned(spec) : spec);
   const warnings = [...drawn.warnings];
   if (mindmap && spec.groups?.length) warnings.push('A mind map has no groups: they were left out');
+  const laneIds = new Set(spec.groups?.map(g => g.id));
+  if (lanes) for (const group of spec.groups ?? []) for (const member of group.nodes) if (laneIds.has(member) && !spec.nodes.some(n => n.id === member)) warnings.push(`A lane holds no groups: "${member}" was not put inside "${group.label}"`);
   const tree = mindmap ? mindTree(drawn.nodes, drawn.edges, warnings) : undefined;
   if (tree) drawn.nodes = tree.nodes;
   // A dashed branch leads to something planned or uncertain: its node is drawn dashed and unfilled too.
@@ -502,7 +504,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   // A lane's name runs down its left side, clear of the arrows between lanes.
   const head = Math.ceil(widest(drawn.groups.map(g => g.label)) * 18 * CHAR_EM) + 48;
   const graph: ElkNode = lanes ? swimlanes(drawn.groups.map(g => ({ id: `${prefix}${g.zone}`, nodes: g.nodes.map(n => `${prefix}${n}`) })),
-    id => sized.get(id.slice(prefix.length))!, drawn.edges.map(e => ({ from: `${prefix}${e.from}`, to: `${prefix}${e.to}` })), { gap: Math.max(spacing, Math.ceil(labelRoom) + 40), head })
+    id => toElk(id.slice(prefix.length)) as { width: number; height: number }, drawn.edges.map(e => ({ from: `${prefix}${e.from}`, to: `${prefix}${e.to}` })), { gap: Math.max(spacing, Math.ceil(labelRoom) + 40), head })
     : tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await layoutPacked(children, joins, (some, edges) => engine().layout({
     id: 'root',
     layoutOptions: {

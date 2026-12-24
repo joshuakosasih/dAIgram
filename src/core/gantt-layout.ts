@@ -20,6 +20,7 @@ const MAX_PPD = 48;
 const TICKS = [1, 7, 14, 28, 91, 364];
 const LABEL_ROOM = 56;
 const DROP = 12;
+const MAX_SPAN = 3660;
 
 export interface Task { node: DiagramNode; start: number; days: number }
 
@@ -55,9 +56,13 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
   const warnings: string[] = [];
   const tasks = schedule(spec, warnings);
   const sectionOf = new Map<string, number>();
+  const sectionIds = new Set<string>();
   const sections = (spec.groups ?? []).map((group, i) => {
     for (const id of group.nodes) if (!sectionOf.has(id)) sectionOf.set(id, i);
-    return { ...group, id: group.id ?? `section-${i + 1}` };
+    let id = group.id ?? `section-${i + 1}`;
+    for (let n = 2; sectionIds.has(id); n++) id = `${group.id ?? `section-${i + 1}`}-${n}`;
+    sectionIds.add(id);
+    return { ...group, id };
   });
   // Tasks outside every section come first, then each section under its heading, all in the order given.
   const rows: Array<{ section: number } | Task> = [
@@ -68,7 +73,11 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
     })
   ];
   const known = new Set(tasks.map(t => t.node.id));
+  const seen = new Set<string>();
   const edges = (spec.edges ?? []).filter(edge => {
+    const key = JSON.stringify([edge.from, edge.to]);
+    if (seen.has(key)) { warnings.push(`The dependency from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return false; }
+    seen.add(key);
     const missing = [edge.from, edge.to].find(end => !known.has(end));
     if (missing) warnings.push(`A dependency from "${edge.from}" to "${edge.to}" was left out: "${missing}" is not a task`);
     return !missing && edge.from !== edge.to;
@@ -79,6 +88,7 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
   const from = Math.min(...tasks.map(t => t.start));
   const to = Math.max(...tasks.map(t => t.start + Math.max(1, t.days) * DAY));
   const span = Math.round((to - from) / DAY);
+  if (span > MAX_SPAN) throw new Error(`The chart would run from ${isoDay(from)} to ${isoDay(to)}, more than 10 years: check the start dates`);
   const ppd = Math.min(MAX_PPD, Math.max(MIN_PPD, Math.floor(CHART / span)));
   const step = TICKS.find(days => days * ppd >= LABEL_ROOM) ?? TICKS.at(-1)!;
   const names = [...tasks.map(t => (t.node.label ?? t.node.id).length), ...sections.map(s => s.label.length)];
@@ -90,8 +100,9 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
   const rule = (id: string, x: number, y: number, dx: number, dy: number): DiagramElement =>
     ({ id, type: 'line', x, y, width: dx, height: dy, points: [[0, 0], [dx, dy]], strokeColor: '#ced4da', strokeWidth: 1, roughness: 0, ...intent({ part: 'grid' }) });
 
+  const chart = `${prefix}gantt-axis`;
   const grid: DiagramElement[] = [
-    { ...rule(`${prefix}gantt-axis`, left, HEADER, end - left, 0), ...intent({ part: 'axis', from: isoDay(from), ppd: String(ppd) }) }
+    { ...rule(chart, left, HEADER, end - left, 0), ...intent({ part: 'axis', chart, from: isoDay(from), ppd: String(ppd) }) }
   ];
   for (let day = 0; day * ppd <= end - left; day += step) {
     const x = left + day * ppd;
@@ -106,21 +117,21 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
     const top = HEADER + i * ROW;
     if ('section' in row) {
       const section = sections[row.section]!;
-      labels.push(text(`${prefix}${section.id}:section`, 0, top + 12, section.label, FONT, PALETTE[section.color ?? 'gray'].stroke, { part: 'section', group: section.id }));
+      labels.push(text(`${prefix}${section.id}:section`, 0, top + 12, section.label, FONT, PALETTE[section.color ?? 'gray'].stroke, { part: 'section', group: section.id, chart }));
       return;
     }
     const { node, start, days } = row;
     const section = sectionOf.get(node.id);
     const color = PALETTE[node.color ?? (section === undefined ? undefined : sections[section]!.color) ?? (days ? 'blue' : 'orange')];
     const x = left + Math.round((start - from) / DAY) * ppd;
-    const record = { id: node.id, kind: days ? 'task' : 'milestone', ...(section === undefined ? {} : { section: sections[section]!.id }) };
+    const record = { id: node.id, chart, kind: days ? 'task' : 'milestone', ...(section === undefined ? {} : { section: sections[section]!.id }) };
     const look = { id: `${prefix}${node.id}`, strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', roughness: 0, ...intent(record), ...(node.evidence ? { customData: { intent: record, evidence: node.evidence } } : {}) };
     const bar: DiagramElement = days
       ? { ...look, type: 'rectangle', x, y: top + (ROW - BAR) / 2, width: days * ppd, height: BAR }
       : { ...look, type: 'diamond', x: x - BAR / 2, y: top + (ROW - BAR) / 2, width: BAR, height: BAR };
     bars.set(node.id, bar);
     shapes[node.id] = bar.id!;
-    labels.push(text(`${prefix}${node.id}:name`, section === undefined ? 0 : 12, top + 12, node.label ?? node.id, FONT, '#1e1e1e', { part: 'name', id: node.id }));
+    labels.push(text(`${prefix}${node.id}:name`, section === undefined ? 0 : 12, top + 12, node.label ?? node.id, FONT, '#1e1e1e', { part: 'name', id: node.id, chart }));
   });
 
   // Finish to start: along the row of the task depended on, then down or up into the one that waits for it.

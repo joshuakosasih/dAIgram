@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layoutDiagram } from '../dist/core/diagram-layout.js';
 import { layoutGantt } from '../dist/core/gantt-layout.js';
 import { ranks } from '../dist/core/swimlane-layout.js';
 import { freePort } from './lib/free-port.mjs';
@@ -40,6 +41,23 @@ await check('a task starts when what it depends on has ended; tasks that depend 
   assert.equal(x('b') - x('a'), 3 * laid.elements.find(e => e.id === 'a').width / 3);
   const loop = layoutGantt({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }, { from: 'a', to: 'z' }] });
   for (const word of ['each other', 'not a task']) assert.ok(loop.warnings.some(w => w.includes(word)), loop.warnings.join('; '));
+});
+
+await check('an edge to a whole lane is drawn; a loop keeps inside its lane; a group inside a lane is reported', async () => {
+  const laid = await layoutDiagram({ ...lanes, edges: [...lanes.edges, { from: 'note', to: 'shop' }] });
+  assert.equal(laid.elements.filter(e => e.type === 'arrow').length, lanes.edges.length + 1);
+  const loop = await layoutDiagram({ type: 'swimlane', nodes: [{ id: 'a', kind: 'state' }], groups: [{ id: 'l', label: 'L', nodes: ['a', 'm'] }, { id: 'm', label: 'M', nodes: ['a'] }], edges: [{ from: 'a', to: 'a' }] });
+  const [a, zone] = ['a', 'l'].map(id => loop.elements.find(e => e.id === id));
+  assert.ok(a.y - zone.y >= 40 && zone.y + zone.height - a.y - a.height >= 40, `${a.y - zone.y}`);
+  assert.ok(loop.warnings.some(w => w.includes('holds no groups')), loop.warnings.join('; '));
+});
+
+await check('section ids do not clash, a repeated dependency is drawn once, and dates years apart are refused', () => {
+  const laid = layoutGantt({ nodes: [{ id: 'a' }, { id: 'b' }], groups: [{ id: 'section-2', label: 'One', nodes: ['a'] }, { label: 'Two', nodes: ['b'] }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'b' }] });
+  assert.equal(new Set(laid.elements.map(e => e.id)).size, laid.elements.length);
+  assert.equal(laid.elements.filter(e => e.type === 'arrow').length, 1);
+  assert.ok(laid.warnings.some(w => w.includes('drawn once')));
+  assert.throws(() => layoutGantt({ nodes: [{ id: 'a', start: '0202-01-01' }, { id: 'b', start: '2026-01-01' }] }), /check the start dates/);
 });
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,6 +128,43 @@ try {
     await tool('move_elements', { ids: ['b'], dx: bar.width / 5 * 2, dy: 0 });
     assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'b').start, '2026-03-07');
     await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['b'] } }), /Gantt/);
+  });
+  await check('two Gantt charts are each read from their own axis and names, without warnings', async () => {
+    await clear();
+    await tool('layout_diagram', gantt);
+    await tool('layout_diagram', { type: 'gantt', nodes: [{ id: 'a', label: 'Other', start: '2027-06-01', days: 2 }], groups: [{ id: 'work', label: 'Later', nodes: ['a'] }] });
+    const diagram = await tool('extract_diagram', {});
+    assert.equal(diagram.type, 'gantt');
+    assert.deepEqual(diagram.warnings, []);
+    assert.deepEqual(diagram.nodes.filter(n => n.id.startsWith('a')).map(n => [n.label, n.start, n.days]), [['Spec', '2026-03-02', 3], ['Other', '2027-06-01', 2]]);
+    assert.deepEqual(diagram.groups.map(g => [g.label, g.nodes.length]), [['Work', 2], ['Later', 1]]);
+  });
+
+  await check('a Gantt chart beside another diagram leaves it a flow that can be changed, its own tasks excepted', async () => {
+    await clear();
+    await tool('layout_diagram', gantt);
+    await tool('layout_diagram', { nodes: [{ id: 'x' }, { id: 'y' }], edges: [{ from: 'x', to: 'y' }] });
+    const diagram = await tool('extract_diagram', {});
+    assert.equal(diagram.type, 'flow');
+    assert.ok(diagram.warnings.some(w => w.includes('pass a frame')), diagram.warnings.join('; '));
+    await tool('update_diagram', { add: { nodes: [{ id: 'z' }], edges: [{ from: 'y', to: 'z' }] } });
+    await assert.rejects(() => tool('update_diagram', { remove: { nodes: ['b'] } }), /Gantt/);
+  });
+
+  await check('a step with nothing before it goes past the name of its lane, and only its own swimlane grows', async () => {
+    await clear();
+    await tool('layout_diagram', lanes);
+    await tool('layout_diagram', { type: 'swimlane', nodes: [{ id: 'other' }], groups: [{ id: 'far', label: 'Far', nodes: ['other'] }] });
+    const widths = async () => Object.fromEntries((await scene()).filter(e => e.customData?.intent?.lane).map(e => [e.id, e.width]));
+    const before = await widths();
+    await tool('update_diagram', { add: { nodes: [{ id: 'first', label: 'A first step', group: 'Customer' }] } });
+    const all = await scene();
+    const title = all.find(e => e.type === 'text' && e.text === 'Customer');
+    assert.ok(all.find(e => e.id === 'first').x >= title.x + title.width);
+    const after = await widths();
+    assert.equal(after.far, before.far);
+    assert.equal(new Set(['cust', 'shop'].map(id => after[id])).size, 1);
+    assert.ok(after.cust > before.cust);
   });
 } finally {
   child.kill('SIGTERM');
