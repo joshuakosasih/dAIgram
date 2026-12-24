@@ -5,6 +5,7 @@ interface Report {
   body: string
   issueUrl?: string
   truncated: boolean
+  sendUrl?: string
 }
 
 // Two steps, so that nothing leaves the machine unread: write it, then read the exact report before opening the link that carries it.
@@ -14,10 +15,11 @@ export function FeedbackDialog({ base, onClose }: { base: string; onClose: () =>
   const [diagnostics, setDiagnostics] = useState(true)
   const [report, setReport] = useState<Report | null>(null)
   const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
 
   // A stray Escape or click outside must not throw away what was typed; the × always closes.
-  const dismiss = (): void => { if (!text.trim() && !title.trim()) onClose() }
+  const dismiss = (): void => { if (sent || (!text.trim() && !title.trim())) onClose() }
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') dismiss() }
     window.addEventListener('keydown', onKey)
@@ -34,6 +36,26 @@ export function FeedbackDialog({ base, onClose }: { base: string; onClose: () =>
       setReport(data)
     } catch (error) {
       setMessage({ text: (error as Error).message, failed: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // From the page, not the canvas server: whoever receives it then sees what the browser sends them anyway, such as a cookie on the same site.
+  const send = async (): Promise<void> => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      // A redirect is a failure: a sign-in page answering 200 must not pass for received.
+      const response = await fetch(report!.sendUrl!, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: report!.title, body: report!.body }) })
+      if (!response.ok) {
+        const data = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(data?.error ?? `HTTP ${response.status}`)
+      }
+      setSent(true)
+      setMessage({ text: 'Sent.', failed: false })
+    } catch (error) {
+      setMessage({ text: `Could not send: ${(error as Error).message}`, failed: true })
     } finally {
       setBusy(false)
     }
@@ -58,15 +80,18 @@ export function FeedbackDialog({ base, onClose }: { base: string; onClose: () =>
         {report ? (
           <div className="dialog-body">
             <p className="dialog-hint">
-              Nothing has been sent. {report.issueUrl ? 'Opening the GitHub issue passes this text to GitHub; it is public once you submit it there.' : 'Copy this into an issue at the project’s repository.'}
+              {!sent && 'Nothing has been sent. '}
+              {report.sendUrl && 'Send gives this text to whoever runs this server. '}
+              {report.issueUrl ? 'Opening the GitHub issue passes this text to GitHub; it is public once you submit it there.' : !report.sendUrl && 'Copy this into an issue at the project’s repository.'}
             </p>
             <strong>{report.title}</strong>
             <pre className="dialog-report" tabIndex={0} aria-label="Report">{report.body}</pre>
             {report.truncated && <p className="dialog-hint">Too long for a link: it carries only the start. Copy the report and paste it into the issue.</p>}
             <div className="dialog-actions">
-              {report.issueUrl && <a className="btn-primary" href={report.issueUrl} target="_blank" rel="noopener noreferrer">Open GitHub issue</a>}
+              {report.sendUrl && <button className="btn-primary" disabled={busy || sent} onClick={() => void send()}>Send</button>}
+              {report.issueUrl && <a className={report.sendUrl ? 'btn-secondary' : 'btn-primary'} href={report.issueUrl} target="_blank" rel="noopener noreferrer">Open GitHub issue</a>}
               <button className="btn-secondary" onClick={() => void copy()}>Copy report</button>
-              <button className="btn-secondary" onClick={() => { setReport(null); setMessage(null) }}>Edit</button>
+              <button className="btn-secondary" disabled={busy} onClick={() => { setReport(null); setMessage(null); setSent(false) }}>Edit</button>
               {message && <span className={message.failed ? 'dialog-error' : 'dialog-note'} role="status">{message.text}</span>}
             </div>
           </div>
