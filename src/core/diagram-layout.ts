@@ -4,6 +4,7 @@ import { linkTo, resolveLink } from './links.js';
 import type { Evidence } from './evidence.js';
 import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
+import { layoutPacked, type LayoutEdge } from './layout-pack.js';
 
 export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
@@ -115,6 +116,19 @@ export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality'>): Record<string
   return { startArrowhead: from ? CROWFOOT[from] : null, endArrowhead: to ? CROWFOOT[to] : null, ...intent({ ...(from ? { cardinalityFrom: from } : {}), ...(to ? { cardinalityTo: to } : {}) }) };
 }
 
+/** A decision's label on the lines it is drawn with, and the size of the diamond that holds them. */
+export function wrapDecision(label: string, fontSize = FONT): { text: string; width: number; height: number } {
+  // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
+  const size = (lines: string[], font = FONT): [number, number] => [Math.max(150, Math.ceil(widest(lines) * font * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * font * LINE_EM * 2.2 + 30))];
+  // The lines are picked at the layout's own font size, so a label wraps the same whatever size it is drawn at.
+  // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
+  const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
+  const typed = linesOf(label);
+  const lines = typed.length > 1 ? typed : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
+  const [width, height] = size(lines, fontSize);
+  return { text: lines.join('\n'), width, height };
+}
+
 export interface Sized { width: number; height: number; build(x: number, y: number): DiagramElement[] }
 
 export interface Parts { header: string; body: string }
@@ -179,13 +193,9 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     return { width, height, build: (x, y) => shapeElements({ id, nodeId: node.id, kind, x, y, width, height, label, stroke: color.stroke, fill: color.fill, fontSize: FONT }) };
   }
   if (kind === 'decision') {
-    // The text of a diamond fits in about half of its width and height, that of an ellipse in about 55%.
-    const size = (lines: string[]): [number, number] => [Math.max(150, Math.ceil(widest(lines) * FONT * CHAR_EM * 2.2 + 40)), Math.max(100, Math.ceil(lines.length * FONT * LINE_EM * 2.2 + 30))];
-    // A question on one line makes a very wide, flat diamond: it is wrapped to the number of lines that comes nearest to 2:1.
-    const off = (lines: string[]): number => Math.abs(size(lines)[0] / size(lines)[1] - 2);
-    const lines = labelLines.length > 1 ? labelLines : [1, 2, 3].map(n => wrapWords(label, n)).reduce((best, next) => (off(next) < off(best) ? next : best));
-    const [width, height] = size(lines);
-    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text: lines.join('\n'), ...base, ...intent({ id: node.id, kind }) }] };
+    const { text, width, height } = wrapDecision(label);
+    // The label as given is kept beside a wrapped one, so it is read back without the line breaks made here.
+    return { width, height, build: (x, y) => [{ id, type: 'diamond', x, y, width, height, text, ...base, ...intent({ id: node.id, kind, ...(text === label ? {} : { label }) }) }] };
   }
   if (kind === 'terminator') {
     const [width, height] = [Math.max(120, Math.ceil(textW / 0.55 + 40)), Math.max(60, Math.ceil(textH / 0.7 + 20))];
@@ -395,7 +405,14 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     })),
     ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
-  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await engine().layout({
+  // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
+  const joins: LayoutEdge[] = drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
+    // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
+    const [a, b] = [star?.get(e.from), star?.get(e.to)];
+    const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
+    return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
+  });
+  const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await layoutPacked(children, joins, (some, edges) => engine().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
@@ -404,15 +421,9 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       ...spacingOptions,
       'elk.edgeRouting': 'ORTHOGONAL'
     },
-    children,
-    // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
-    edges: drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
-      // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
-      const [a, b] = [star?.get(e.from), star?.get(e.to)];
-      const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
-      return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
-    })
-  });
+    children: some,
+    edges
+  }), spacing, GROUP_PAD);
 
   const linkOf = new Map<string, string>();
   const evidenceOf = new Map(drawn.nodes.flatMap(n => (n.evidence ? [[`${prefix}${n.id}`, n.evidence] as const] : [])));
