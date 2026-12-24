@@ -7,6 +7,8 @@ import type { ServerElement } from '../types.js';
 import { assertOnFrame, frameScope } from '../core/frame-ops.js';
 import { describeComments } from '../core/comment-ops.js';
 import type { ToolSpec } from './types.js';
+import { withCanvas } from '../core/canvas-client.js';
+import type { CanvasReach } from './canvas-reach.js';
 
 // Canvas work only. Nothing here reaches a shell, a file, the network or a whole-canvas wipe.
 const ALLOWED = [
@@ -30,6 +32,14 @@ const BY_IDS: Record<string, (args: Record<string, unknown>) => string[]> = {
   duplicate_elements: a => idList(a.elementIds),
   route_arrows: a => idList(a.ids)
 };
+// What a run may do on a canvas it was given to read.
+const READS = new Set(['describe_scene', 'list_frames', 'get_element', 'query_elements', 'check_layout', 'extract_diagram', 'diff_diagram', 'list_comments', 'read_diagram_guide']);
+const LIST_CANVASES: ToolSpec = {
+  name: 'list_canvases',
+  description: 'List the canvases you can reach: id, name, and whether you may only read it or also draw on it. "current" marks the one this chat is on.',
+  inputSchema: { type: 'object', properties: {} }
+};
+const CANVAS_ARGUMENT = { type: 'string', description: 'Another canvas, by its id from list_canvases. Leave out for the current canvas.' };
 const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 const COMMENT_IDS: Record<string, (args: Record<string, unknown>) => string[]> = {
   reply_to_comment: a => [String(a.id)],
@@ -39,7 +49,7 @@ const COMMENT_IDS: Record<string, (args: Record<string, unknown>) => string[]> =
 
 export interface Toolkit {
   specs: ToolSpec[];
-  call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
+  call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean; canvas?: string }>;
 }
 
 async function run(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
@@ -98,33 +108,60 @@ async function assertWithinFrame(name: string, ids: string[], frameId: string): 
   }
 }
 
-export function createToolkit(frame?: string): Toolkit {
+function listCanvases(reach: CanvasReach): { text: string; isError: boolean } {
+  const canvases = reach.list().flatMap(({ id, uid, name }) => {
+    if (id === reach.own) return [{ id, name, access: 'read and draw', current: true }];
+    const other = reach.others.get(id);
+    return other?.uid === uid ? [{ id, name, access: other.write ? 'read and draw' : 'read' }] : [];
+  });
+  return { text: JSON.stringify(canvases, null, 2), isError: false };
+}
+
+// A run limited to a frame sees nothing else, so it is given no other canvas.
+export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
   const names = new Set(ALLOWED.filter(name => !(frame && NOT_IN_A_FRAME.has(name))));
+  const others = frame ? undefined : reach;
+  const specs = mcpTools.filter(t => names.has(t.name)).map(t => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema as Record<string, unknown> }));
+  const local: Toolkit['call'] = async (name, args) => {
+    if (name === 'update_element' && args.type === 'frame') throw new Error('An element cannot be turned into a frame');
+    const batch = name === 'batch_create_elements' && Array.isArray(args.elements) ? (args.elements as Array<Record<string, unknown>>) : [];
+    await assertNewIds(batch);
+    if (!frame) return run(name, args);
+    const { frame: scoped } = (await frameScope(frame));
+    if (name === 'delete_element') {
+      const element = await getElementFromCanvas(String(args.id));
+      if (!element) throw new Error(`Element ${String(args.id)} not found`);
+      assertOnFrame(element, scoped);
+    }
+    if (name === 'batch_create_elements') await assertCreatableIn(batch, scoped.id);
+    if (name === 'update_element') await assertBindingsIn([args], new Set(), scoped.id);
+    const byIds = BY_IDS[name]?.(args);
+    if (byIds) await assertWithinFrame(name, byIds, scoped.id);
+    const commentIds = COMMENT_IDS[name]?.(args);
+    if (commentIds) {
+      const inFrame = new Set((await describeComments(undefined, frame)).map(c => (c as { id: string }).id));
+      const outside = commentIds.find(id => !inFrame.has(id));
+      if (outside) throw new Error(`Comment ${outside} is not in the frame "${scoped.name}"`);
+    }
+    return run(name, TAKES_FRAME.has(name) ? { ...args, frame } : args);
+  };
   return {
-    specs: mcpTools.filter(t => names.has(t.name)).map(t => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema as Record<string, unknown> })),
+    specs: others
+      ? [LIST_CANVASES, ...specs.map(spec => (spec.name === 'read_diagram_guide' ? spec : { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...(spec.inputSchema.properties as object), canvas: CANVAS_ARGUMENT } } }))]
+      : specs,
     async call(name, args) {
+      if (others && name === 'list_canvases') return listCanvases(others);
       if (!names.has(name)) throw new Error(`The tool "${name}" is not available.`);
-      if (name === 'update_element' && args.type === 'frame') throw new Error('An element cannot be turned into a frame');
-      const batch = name === 'batch_create_elements' && Array.isArray(args.elements) ? (args.elements as Array<Record<string, unknown>>) : [];
-      await assertNewIds(batch);
-      if (!frame) return run(name, args);
-      const { frame: scoped } = (await frameScope(frame));
-      if (name === 'delete_element') {
-        const element = await getElementFromCanvas(String(args.id));
-        if (!element) throw new Error(`Element ${String(args.id)} not found`);
-        assertOnFrame(element, scoped);
-      }
-      if (name === 'batch_create_elements') await assertCreatableIn(batch, scoped.id);
-      if (name === 'update_element') await assertBindingsIn([args], new Set(), scoped.id);
-      const byIds = BY_IDS[name]?.(args);
-      if (byIds) await assertWithinFrame(name, byIds, scoped.id);
-      const commentIds = COMMENT_IDS[name]?.(args);
-      if (commentIds) {
-        const inFrame = new Set((await describeComments(undefined, frame)).map(c => (c as { id: string }).id));
-        const outside = commentIds.find(id => !inFrame.has(id));
-        if (outside) throw new Error(`Comment ${outside} is not in the frame "${scoped.name}"`);
-      }
-      return run(name, TAKES_FRAME.has(name) ? { ...args, frame } : args);
+      const { canvas, ...rest } = args;
+      if (canvas === undefined || canvas === '') return local(name, rest);
+      // Never dropped: a call meant for another canvas must not act on this one.
+      if (!others) throw new Error('Only the current canvas can be reached: leave out "canvas"');
+      if (canvas === others.own) return local(name, rest);
+      const other = typeof canvas === 'string' ? others.others.get(canvas) : undefined;
+      const found = other && others.list().find(c => c.id === canvas && c.uid === other.uid);
+      if (!other || !found) throw new Error(`There is no canvas "${String(canvas)}" you can reach: see list_canvases`);
+      if (!other.write && !READS.has(name)) throw new Error(`The canvas "${found.name}" can only be read`);
+      return { ...await withCanvas(found.id, () => local(name, rest)), canvas: found.name };
     }
   };
 }

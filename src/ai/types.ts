@@ -50,6 +50,7 @@ export interface AiProvider {
 
 export type RunEvent =
   | { type: 'text'; text: string }
-  | { type: 'tool'; name: string; isError: boolean; detail?: string }
+  // canvas: the name of the other canvas the call was on.
+  | { type: 'tool'; name: string; isError: boolean; detail?: string; canvas?: string }
   | { type: 'done'; steps: number; stopped: boolean }
   | { type: 'error'; message: string };
