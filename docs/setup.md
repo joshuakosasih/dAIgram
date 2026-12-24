@@ -96,7 +96,7 @@ claude mcp add daigram --scope user \
 **Manage servers:**
 ```bash
 claude mcp list              # List configured servers
-claude mcp remove excalidraw # Remove a server
+claude mcp remove daigram # Remove a server
 ```
 
 ### Cursor
@@ -151,7 +151,7 @@ codex mcp add daigram \
 **Manage servers:**
 ```bash
 codex mcp list              # List configured servers
-codex mcp remove excalidraw # Remove a server
+codex mcp remove daigram # Remove a server
 ```
 
 ### OpenCode

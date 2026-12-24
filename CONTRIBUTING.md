@@ -2,7 +2,7 @@
 
 Issues and pull requests are welcome. For anything larger than a fix, open an issue first so we can agree on the shape.
 
-- Run `npm run type-check` and the checks that touch your change (`npm run test:*`) before opening a pull request.
+- Run `npm run type-check` (and `npm run type-check:frontend` for the page) and the checks that touch your change (`npm run test:*`) before opening a pull request.
 - The browser tests need `npx playwright install chromium` once, then `npm run test:canvas`.
 - After editing `skills/daigram-skill`, run `npm run sync:skills`.
 - Keep changes small and focused; explain the why in the pull request, not in code comments.

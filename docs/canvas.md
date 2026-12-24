@@ -10,7 +10,7 @@ The CLI and the MCP server work on one canvas at a time: `--canvas <id>` or `CAN
 
 ## Menus
 
-In the page, the **File** menu next to it holds Open file, Save to file, Export & share (a previewed picture of the whole canvas, a frame or the selection, drawn by the server so it names its canvas and frame; the whole canvas can also be saved as one picture per frame in a zip), Find on canvas, Help and Clear canvas (Excalidraw's own hamburger is hidden), and **Settings** next to it holds the theme and Focus; **Feedback** (under More on a narrow screen) takes what you write, shows the exact report and gives a GitHub issue link to open, so nothing is sent without you reading it (as `feedback` does in the CLI, but the server keeps no copy); with `DAIGRAM_FEEDBACK_URL` set it also has a **Send** button, where the page POSTs `{title, body}` as JSON to that URL (a path on the same site, or an address that allows this origin with CORS) and takes any 2xx as received, showing `error` from the answer otherwise; **Canvases** in the header opens a side panel to switch (without reloading the page; Back and Forward work), create, rename, duplicate and delete canvases.
+In the page, the **File** menu in the header holds Open file, Save to file, Export & share (a previewed picture of the whole canvas, a frame or the selection, drawn by the server so it names its canvas and frame; the whole canvas can also be saved as one picture per frame in a zip), Find on canvas, Help and Clear canvas (Excalidraw's own hamburger is hidden), and **Settings** next to it holds the theme and Focus; **Feedback** (under More on a narrow screen) takes what you write, shows the exact report and gives a GitHub issue link to open, so nothing is sent without you reading it (as `feedback` does in the CLI, but the server keeps no copy); with `DAIGRAM_FEEDBACK_URL` set it also has a **Send** button, where the page POSTs `{title, body}` as JSON to that URL (a path on the same site, or an address that allows this origin with CORS) and takes any 2xx as received, showing `error` from the answer otherwise; **Canvases** in the header opens a side panel to switch (without reloading the page; Back and Forward work), create, rename, duplicate and delete canvases.
 
 ## Frames
 
@@ -26,7 +26,7 @@ Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on tha
 
 The agent works through `daigram comment list --open`, which gives each thread with the element it is on, then `comment resolve <id>... --note "<what changed>"`. It can also `add` a question and `reply`. Resolving several at once is one call.
 
-Comments sit beside the scene: not in exports, snapshots or undo, and Clear Canvas leaves them. They persist with `DAIGRAM_DATA_DIR`. REST is `/api/comments`, and the MCP tools above do the same as the CLI (except `delete`, which stays in the UI and CLI); touch devices cannot add one from the canvas.
+Comments sit beside the scene: not in exports, snapshots or undo, and Clear Canvas leaves them. They persist with `DAIGRAM_DATA_DIR`. REST is `/api/comments`, and the [MCP tools](cli.md#mcp-tools) do the same as the CLI (except `delete`, which stays in the UI and CLI); touch devices cannot add one from the canvas.
 
 ## On a phone
 
