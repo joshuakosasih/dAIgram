@@ -30,6 +30,7 @@ type Placed = Point & {
   height: number
   isDeleted?: boolean
   points?: readonly (readonly [number, number])[]
+  containerId?: string | null
 }
 
 // An arrow, line or stroke is hit near its path only: its bounding box is mostly empty space.
@@ -62,7 +63,8 @@ export function elementAt(elements: readonly Placed[], point: Point, reach: numb
       continue
     }
     if (point.x < e.x || point.x > e.x + e.width || point.y < e.y || point.y > e.y + e.height) continue
-    if (e.type !== 'frame' && e.type !== 'magicframe') return e.id
+    // A label the editor built from a shape's `label` is unknown to the server until the next sync.
+    if (e.type !== 'frame' && e.type !== 'magicframe') return e.containerId ?? e.id
     frame ??= e.id
   }
   return frame

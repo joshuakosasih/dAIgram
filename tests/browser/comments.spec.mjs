@@ -325,3 +325,12 @@ test('inside a frame stacked above its shapes, a comment anchors to the shape, a
   await comment(page, { x: shape.right + 80, y: shape.top + 30 }, 'This area');
   expect((await comments(request)).map(c => c.anchorElementId)).toEqual(['target', 'area']);
 });
+
+test('a comment on the label of a shape added from outside anchors to the shape', async ({ page, request }) => {
+  await openCanvas(page, request);
+  expect((await request.post('/api/elements', { data: { ...target, label: { text: 'API' } } })).ok()).toBeTruthy();
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  const shape = await paintedBox(page, BLUE);
+  await comment(page, { x: (shape.left + shape.right) / 2, y: (shape.top + shape.bottom) / 2 }, 'On the words');
+  expect((await comments(request))[0].anchorElementId).toBe('target');
+});
