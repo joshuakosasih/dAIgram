@@ -22,6 +22,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The script for the run under way: tool calls in order, then a reply.
 let calls = [];
 const mock = await mockModel('openai', (n, body) => {
+  if (body.messages.some(m => m.content === 'hold')) return { delay: 2000, text: 'ok' };
   const done = body.messages.filter(m => m.role === 'tool').length;
   return calls[done] ? { tool: { name: calls[done][0], input: calls[done][1] } } : { text: 'ok' };
 });
@@ -124,6 +125,19 @@ await check('a list that cannot be read is refused', async () => {
 });
 await check('a read-only request still cannot start a run', async () => {
   assert.equal((await named.ask([], { ...header(), 'x-daigram-read-only': '1' })).status, 403);
+});
+
+await check('only a request that may reach all a run reaches can add to it', async () => {
+  const { Here, Open, Readable } = named.ids;
+  calls = [];
+  const { runId } = await (await named.post(`/c/${Here}/api/ai/runs`, { message: 'hold' }, header())).json();
+  const add = headers => named.post(`/c/${Here}/api/ai/runs/${runId}/messages`, { message: 'also this' }, headers).then(r => r.status);
+  assert.equal(await add({}), 403);
+  assert.equal(await add({ 'x-ai-canvases': Open }), 403);
+  assert.equal(await add({ 'x-ai-canvases': `${Open}:read, ${Readable}:read` }), 403);
+  assert.equal(await add({ ...header(), 'x-daigram-read-only': '1' }), 403);
+  assert.equal(await add(header()), 202);
+  await named.post(`/c/${Here}/api/ai/runs/${runId}/stop`, {});
 });
 
 const all = await startServer({ AI_CANVASES: 'all' });

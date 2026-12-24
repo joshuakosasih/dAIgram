@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchAiStatus, startRun, stopRun, streamRun } from '../utils/aiClient'
+import { fetchAiStatus, startRun, steerRun, stopRun, streamRun } from '../utils/aiClient'
 import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
 import type { AiEvent, AiStatus, Picture, Turn } from '../utils/aiClient'
 import { readPicture } from '../utils/picture'
@@ -15,6 +15,8 @@ interface Item {
   text: string
   // Only that there was one: the picture itself goes with its message and is kept nowhere.
   picture?: boolean
+  // Added while a run was under way.
+  steer?: boolean
 }
 
 // What a later message says of an earlier one's picture, which the model no longer has.
@@ -62,7 +64,11 @@ function toTurns(items: readonly Item[]): Turn[] {
   const pairs: Array<[Turn, Turn]> = []
   let asked: string | null = null
   for (const item of items) {
-    if (item.kind === 'user') asked = item.picture ? `${item.text.slice(0, MAX_TURN_CHARS - PICTURE_NOTE.length)}${PICTURE_NOTE}` : item.text
+    if (item.kind === 'user') {
+      const said = item.picture ? `${item.text.slice(0, MAX_TURN_CHARS - PICTURE_NOTE.length)}${PICTURE_NOTE}` : item.text
+      // A message added before any reply is part of the same question.
+      asked = item.steer && asked !== null ? `${asked}\n${said}` : said
+    }
     else if (item.kind === 'assistant') {
       // The server refuses a blank turn, so a reply that is only whitespace is left out with its question.
       if (asked !== null) {
@@ -107,6 +113,8 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const [running, setRunning] = useState(() => liveRuns.has(canvasId))
   const [onlyFrame, setOnlyFrame] = useState(true)
   const [picture, setPicture] = useState<Picture | null>(null)
+  // Added to the run and not yet given to the model.
+  const [waiting, setWaiting] = useState<string[]>([])
   const [preparing, setPreparing] = useState(false)
   // Counts attachments and removals, so a slow read never replaces a later choice.
   const chosen = useRef(0)
@@ -127,7 +135,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     return () => window.clearInterval(poll)
   }, [open])
 
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items])
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items, waiting])
   // Saved when a run starts and when it ends, not per streamed token; the server replays a run's events to whoever returns.
   useEffect(() => { if (!running) saveChat(canvasId, items) }, [items, running])
 
@@ -142,6 +150,14 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     } else if (event.type === 'tool') {
       const ran = event.canvas ? `${event.name} on “${event.canvas}”` : event.name
       add('tool', event.isError ? `failed ${ran}${event.detail ? `: ${event.detail}` : ''}` : `ran ${ran}`)
+    }
+    else if (event.type === 'steer') {
+      setWaiting((all) => { const at = all.indexOf(event.text); return at < 0 ? all : all.filter((_, i) => i !== at) })
+      if (event.read) setItems((all) => [...all, { id: nextId.current++, kind: 'user', text: event.text, steer: true }])
+      else {
+        add('note', `Not read before the run ended: ${event.text}`)
+        setInput((current) => current || event.text)
+      }
     }
     else if (event.type === 'error') add('error', event.message)
     else if (event.stopped) add('note', 'Stopped.')
@@ -161,6 +177,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     // Left mid-run: the run stays listed, and the drawer that comes back reads it.
     if (signal.aborted) return
     liveRuns.delete(canvasId)
+    setWaiting([])
     setRunning(false)
     refreshStatus()
   }
@@ -177,6 +194,22 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     if (handed === null) return
     setHanded(null)
     dropHandedMessage()
+  }
+
+  const steer = async (): Promise<void> => {
+    const message = input.trim()
+    const run = liveRuns.get(canvasId)
+    if (!message || !run) return
+    setInput('')
+    forgetHanded()
+    setWaiting((all) => [...all, message])
+    try {
+      await steerRun(run.base, await run.started, message)
+    } catch (error) {
+      setWaiting((all) => all.filter((text) => text !== message))
+      setInput((current) => current || message)
+      add('error', (error as Error).message)
+    }
   }
 
   const send = async (override?: string): Promise<void> => {
@@ -280,6 +313,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
       <div className="ai-log" ref={log} role="log" aria-live="polite">
         {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
         {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}{item.picture && <small className="ai-pictured">with a picture</small>}</div>)}
+        {waiting.map((text, i) => <div key={i} className="ai-item ai-user ai-waiting">{text}<small>read at the next step</small></div>)}
       </div>
 
       {busyElsewhere && <p className="ai-note">Another run is in progress; wait for it to finish.</p>}
@@ -300,16 +334,17 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
           aria-label="Message"
           value={input}
           maxLength={MAX_TURN_CHARS}
-          placeholder={picture ? PICTURE_MESSAGE : 'Draw, change or tidy something'}
+          placeholder={running ? 'Add to what it is doing' : picture ? PICTURE_MESSAGE : 'Draw, change or tidy something'}
           disabled={!ready}
           onChange={(event) => { setInput(event.target.value); forgetHanded() }}
-          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void (running ? steer() : send()) } }}
         />
         <div className="ai-send">
           <button className="btn-secondary" onClick={() => picker.current?.click()} disabled={!ready} title="Attach a picture of a diagram (or paste or drop one here)">{preparing ? 'Reading…' : 'Picture'}</button>
           <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) attach(file) }} />
+          {running && <button className="btn-secondary" onClick={stop}>Stop</button>}
           {running
-            ? <button className="btn-secondary" onClick={stop}>Stop</button>
+            ? <button className="btn-primary" onClick={() => void steer()} disabled={!input.trim()}>Send</button>
             : <button className="btn-primary" onClick={() => void send()} disabled={!ready || busyElsewhere || preparing || (!input.trim() && !picture)}>Send</button>}
         </div>
       </div>

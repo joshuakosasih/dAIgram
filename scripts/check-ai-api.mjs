@@ -453,6 +453,58 @@ await check('the host\'s token is not logged, and the log says how many host too
 });
 
 withTools.stop(); toolsModel.close(); toolHost.close();
+
+// What the model is told in the last user turns, tool results left out.
+const said = body => body.messages.filter(m => m.role === 'user').map(m => m.content);
+const eventsOf = list => list.filter(e => e.type === 'steer').map(e => [e.text, e.read]);
+const add = (base, id, message) => post(base, `/api/ai/runs/${id}/messages`, { message });
+
+await check('a message added during a tool step is given to the model at the next one', async () => {
+  const before = mock.seen.length;
+  const { runId } = await (await post(on.base, '/api/ai/runs', { message: 'draw' })).json();
+  assert.equal((await add(on.base, runId, 'make it blue')).status, 202);
+  const seen = await events(on.base, runId);
+  assert.deepEqual(eventsOf(seen), [['make it blue', true]]);
+  const later = mock.seen.slice(before + 1).find(r => said(r.body).includes('make it blue'));
+  assert.ok(later, 'the model was given it');
+  assert.equal(later.body.messages.at(-2).role, 'tool', 'after the tool results, not between a call and its result');
+  assert.equal(seen.at(-1).type, 'done');
+});
+
+await check('one added while the model writes its last reply gets another step', async () => {
+  const before = mock.seen.length;
+  const { runId } = await (await post(on.base, '/api/ai/runs', { message: 'slow' })).json();
+  await sleep(300);
+  assert.equal((await add(on.base, runId, 'and label it')).status, 202);
+  const seen = await events(on.base, runId);
+  assert.equal(seen.at(-1).steps, 2);
+  assert.deepEqual(mock.seen.at(-1).body.messages.slice(-2).map(m => [m.role, m.content]), [['assistant', 'late'], ['user', 'and label it']]);
+  assert.equal(mock.seen.length, before + 2);
+  const after = await add(on.base, runId, 'too late');
+  assert.equal(after.status, 409);
+  assert.match((await after.json()).error, /finished/);
+});
+
+await check('a stopped run says what it never read, and takes nothing more', async () => {
+  const { runId } = await (await post(on.base, '/api/ai/runs', { message: 'long' })).json();
+  await sleep(300);
+  for (let i = 0; i < 10; i++) assert.equal((await add(on.base, runId, `more ${i}`)).status, 202);
+  assert.equal((await add(on.base, runId, 'eleventh')).status, 409);
+  await post(on.base, `/api/ai/runs/${runId}/stop`, {});
+  const seen = await events(on.base, runId);
+  assert.deepEqual(eventsOf(seen), Array.from({ length: 10 }, (_, i) => [`more ${i}`, false]));
+  assert.equal(seen.at(-1).type, 'done');
+});
+
+await check('an added message needs text, a known run and its own canvas, and a read-only request adds nothing', async () => {
+  const { runId } = await (await post(on.base, '/api/ai/runs', { message: 'long' })).json();
+  assert.equal((await add(on.base, runId, '  ')).status, 400);
+  assert.equal((await add(on.base, runId, 'x'.repeat(4001))).status, 400);
+  assert.equal((await add(on.base, 'nope', 'hi')).status, 404);
+  assert.equal((await post(on.base, `/c/tutorial/api/ai/runs/${runId}/messages`, { message: 'hi' })).status, 404);
+  assert.equal((await post(on.base, `/api/ai/runs/${runId}/messages`, { message: 'hi' }, { 'x-daigram-read-only': '1' })).status, 403);
+  await post(on.base, `/api/ai/runs/${runId}/stop`, {});
+});
 mock.close(); own.close();
 on.stop();
 if (failures.length) { process.stdout.write(`\n${failures.length} failed\n`); process.exit(1); }

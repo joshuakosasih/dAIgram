@@ -313,6 +313,22 @@ await check('an element id cannot climb out of its canvas, to read or delete ano
   assert.equal((await (await fetch(`${base}/c/${other}/api/elements`)).json()).elements[0].text, 'NOT YOURS');
 });
 
+await check('an added message joins the tool results in one user turn for Anthropic, and at the step cap is reported unread', async () => {
+  const { Inbox } = await import('../dist/ai/runner.js');
+  const inbox = new Inbox();
+  const mock = await mockModel('anthropic', () => ({ tool: { name: 't', input: {} } }));
+  const out = [];
+  const options = { provider: anthropic(mock.url), model: 'm', system: 's', tools: [], callTool: async () => { inbox.add('more'); return { text: 'ok', isError: false }; }, resolver: { resolve: async () => KEY }, maxSteps: 2, maxOutputTokens: 100, inbox };
+  for await (const event of run('go', options)) out.push(event);
+  mock.close();
+  const messages = mock.seen[1].body.messages;
+  assert.deepEqual(messages.map(m => m.role), ['user', 'assistant', 'user']);
+  assert.deepEqual(messages[2].content.map(b => b.type), ['tool_result', 'text']);
+  assert.deepEqual(out.filter(e => e.type === 'steer').map(e => e.read), [true, false]);
+  assert.match(out.at(-1).message, /Stopped after 2 steps/);
+  assert.match(inbox.add('late'), /ending/);
+});
+
 await check('the toolkit refuses a tool outside its allowlist by itself', async () => {
   const { createToolkit } = await import('../dist/ai/tools.js');
   await assert.rejects(createToolkit().call('clear_canvas', {}), /not available/);

@@ -14,6 +14,7 @@ export interface AiStatus {
 export type AiEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; name: string; isError: boolean; detail?: string; canvas?: string }
+  | { type: 'steer'; text: string; read: boolean }
   | { type: 'done'; steps: number; stopped: boolean }
   | { type: 'error'; message: string }
 
@@ -74,6 +75,13 @@ export async function streamRun(base: string, runId: string, onEvent: (event: Ai
   } finally {
     void reader.cancel().catch(() => undefined)
   }
+}
+
+export async function steerRun(base: string, runId: string, message: string): Promise<void> {
+  const response = await fetch(`${base}/api/ai/runs/${runId}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message }) })
+  if (response.ok) return
+  const body = await response.json().catch(() => ({}))
+  throw new Error(body.error ?? `The message could not be added (${response.status})`)
 }
 
 // keepalive: a stop sent as the tab closes must still arrive.

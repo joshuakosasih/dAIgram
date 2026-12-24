@@ -3,6 +3,28 @@ import type { AiProvider, Block, Message, Picture, RunEvent, SecretResolver, Too
 // A tool result goes back to the model whole; a describe of a large canvas must not exhaust its context.
 const MAX_RESULT_CHARS = 20000;
 
+const MAX_ADDED = 10;
+
+// What the user adds to a run under way, read between its steps. Once closed nothing more is taken, so nothing accepted is lost.
+export class Inbox {
+  private waiting: string[] = [];
+  private added = 0;
+  private closed = false;
+
+  // A string is the reason it was refused.
+  add(text: string): string | undefined {
+    if (this.closed) return 'The run is ending; send this as a new message';
+    if (this.added === MAX_ADDED) return `A run takes at most ${MAX_ADDED} added messages`;
+    this.added += 1;
+    this.waiting.push(text);
+    return undefined;
+  }
+
+  get pending(): boolean { return this.waiting.length > 0; }
+  take(): string[] { return this.waiting.splice(0); }
+  close(): string[] { this.closed = true; return this.take(); }
+}
+
 export interface RunOptions {
   provider: AiProvider;
   model: string;
@@ -16,6 +38,7 @@ export interface RunOptions {
   history?: Message[];
   // Sent with this message only, never carried into a later one.
   picture?: Picture;
+  inbox?: Inbox;
   // One line per step, tool and outcome, never the prompt or the reply: for the server log.
   log?: (line: string) => void;
   signal?: AbortSignal;
@@ -35,6 +58,11 @@ async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: 
 const refusedPicture = (message: string, model: string): boolean =>
   / answered (?!401|403|408|429)4\d\d\b/.test(message) && /image|vision|multi-?modal/i.test(message.replace(new RegExp(`(?<![a-z0-9])${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'gi'), ''));
 
+// Messages the run ends without having read are reported, not dropped.
+function* unread(inbox: Inbox | undefined): Generator<RunEvent> {
+  for (const text of inbox?.close() ?? []) yield { type: 'steer', text, read: false };
+}
+
 export async function* runConversation(userMessage: string, options: RunOptions): AsyncGenerator<RunEvent> {
   const { provider, model, signal } = options;
   let steps = 0;
@@ -46,6 +74,14 @@ export async function* runConversation(userMessage: string, options: RunOptions)
 
     while (steps < options.maxSteps && !signal?.aborted) {
       steps += 1;
+      for (const text of options.inbox?.take() ?? []) {
+        // Providers want the roles to alternate, so it joins the tool results when those are what came last.
+        const last = messages.at(-1)!;
+        if (last.role === 'user') last.content.push({ type: 'text', text });
+        else messages.push({ role: 'user', content: [{ type: 'text', text }] });
+        seen.clear();
+        yield { type: 'steer', text, read: true };
+      }
       const assistant: Block[] = [];
       let text = '';
       let stop: 'end' | 'tool_use' | 'max_tokens' = 'end';
@@ -59,14 +95,19 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       const spent = usage ? `, ${usage.outputTokens} output tokens${usage.reasoningTokens ? ` (${usage.reasoningTokens} reasoning)` : ''}` : '';
       options.log?.(`step ${steps}: stop=${stop}${spent}`);
       if (text) assistant.unshift({ type: 'text', text });
-      messages.push({ role: 'assistant', content: assistant });
+      if (assistant.length) messages.push({ role: 'assistant', content: assistant });
 
       if (stop === 'max_tokens') {
         const used = usage ? ` (${usage.outputTokens} used${usage.reasoningTokens ? `, ${usage.reasoningTokens} of them on reasoning` : ''})` : '';
         throw new Error(`The model ran out of output tokens${used}; a reasoning model spends them on thinking too. Raise AI_MAX_OUTPUT_TOKENS, lower the model's reasoning effort with AI_REQUEST_EXTRA, or ask for less`);
       }
       const calls = assistant.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use');
-      if (calls.length === 0) { yield { type: 'done', steps, stopped: false }; return; }
+      if (calls.length === 0) {
+        if (options.inbox?.pending && steps < options.maxSteps && !signal?.aborted) continue;
+        yield* unread(options.inbox);
+        yield { type: 'done', steps, stopped: false };
+        return;
+      }
 
       const results: Block[] = [];
       for (const call of calls) {
@@ -83,9 +124,11 @@ export async function* runConversation(userMessage: string, options: RunOptions)
       messages.push({ role: 'user', content: results });
     }
 
+    yield* unread(options.inbox);
     if (signal?.aborted) yield { type: 'done', steps, stopped: true };
     else yield { type: 'error', message: `Stopped after ${options.maxSteps} steps; raise AI_MAX_STEPS to allow more` };
   } catch (error) {
+    yield* unread(options.inbox);
     if (signal?.aborted) yield { type: 'done', steps, stopped: true };
     else {
       const { message } = error as Error;

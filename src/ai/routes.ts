@@ -4,11 +4,11 @@ import type { Request, Response } from 'express';
 import { loadAiConfig, envSecretResolver } from './config.js';
 import { settingsFromHeaders } from './request-settings.js';
 import type { RequestAiSettings } from './request-settings.js';
-import { runConversation } from './runner.js';
+import { Inbox, runConversation } from './runner.js';
 import { hostToolsFromHeaders, loadHostTools } from './host-tools.js';
 import type { HostTools, HostToolkit } from './host-tools.js';
 import { createToolkit } from './tools.js';
-import { canvasReach } from './canvas-reach.js';
+import { canvasReach, covers } from './canvas-reach.js';
 import type { CanvasReach } from './canvas-reach.js';
 import type { CanvasSummary } from '../core/canvas-registry.js';
 import { frameScope } from '../core/frame-ops.js';
@@ -42,6 +42,9 @@ interface Run {
   events: RunEvent[];
   finished: boolean;
   abort: AbortController;
+  inbox: Inbox;
+  // Undefined when the run has its own canvas only.
+  reach?: CanvasReach;
   listeners: Set<(event: RunEvent | null) => void>;
 }
 
@@ -91,7 +94,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
   const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, own?: RequestAiSettings, host?: HostToolkit, reach?: CanvasReach): Run => {
     const config = loadAiConfig(process.env, own);
     const toolkit = createToolkit(frame, reach);
-    const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), listeners: new Set() };
+    const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), inbox: new Inbox(), reach: frame ? undefined : reach, listeners: new Set() };
     runs.set(run.id, run);
     // Kept per canvas and never while under way: a run left behind on another canvas must stay readable and stoppable.
     const done = [...runs.values()].filter(r => r.canvasId === canvasId && r.finished);
@@ -110,6 +113,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
           resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
           history,
           picture,
+          inbox: run.inbox,
           log: line => logger.info(`${tag} ${line}`),
           signal: run.abort.signal
         })) push(run, event);
@@ -181,6 +185,23 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), HEARTBEAT_MS);
     // The response closing is the reliable signal that the subscriber is gone; the request may close as soon as it is read.
     res.on('close', () => { clearInterval(heartbeat); run.listeners.delete(listener); });
+  });
+
+  router.post('/runs/:id/messages', (req: Request, res: Response) => {
+    const run = runs.get(String(req.params.id));
+    if (!run || run.canvasId !== req.canvas.id) { res.status(404).json({ error: 'Unknown run' }); return; }
+    const { message } = (req.body ?? {}) as { message?: unknown };
+    if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
+    if (message.length > MAX_MESSAGE_CHARS) { res.status(400).json({ error: `message is longer than ${MAX_MESSAGE_CHARS} characters` }); return; }
+    // Whoever adds to a run directs it, so they must be able to reach all that it can.
+    if (run.reach) {
+      let mine: CanvasReach | undefined;
+      try { mine = options.canvases && canvasReach(req.headers, req.canvas.id, options.canvases); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
+      if (!covers(mine, run.reach)) { res.status(403).json({ error: 'This run can reach canvases you cannot, so you cannot add to it' }); return; }
+    }
+    const refused = run.finished || run.abort.signal.aborted ? 'The run has finished; send this as a new message' : run.inbox.add(message);
+    if (refused) { res.status(409).json({ error: refused }); return; }
+    res.status(202).json({ queued: true });
   });
 
   router.post('/runs/:id/stop', (req: Request, res: Response) => {
