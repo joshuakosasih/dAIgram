@@ -17,7 +17,22 @@ Where the skill shines:
 - **Self-verifying diagrams**: the agent screenshots its own work and fixes truncation/overlap before calling it done.
 - **No-MCP environments**: CI jobs, plain shells, and frameworks get the same capabilities through the CLI.
 
+`--target claude|codex` installs for one of them, and `--print-source` shows where the bundled skill is. An older `excalidraw-skill` folder is left as it is: remove it by hand.
+
 ## CLI
+
+```bash
+# draw something
+echo '[
+  {"id":"api","type":"rectangle","x":100,"y":100,"width":160,"height":80,"text":"API Server","backgroundColor":"#a5d8ff"},
+  {"id":"db","type":"rectangle","x":400,"y":100,"width":160,"height":80,"text":"Database","backgroundColor":"#99e9f2"},
+  {"type":"arrow","x":0,"y":0,"startElementId":"api","endElementId":"db","text":"SQL"}
+]' | npx -y daigram add
+
+# let your agent see its work
+npx -y daigram describe
+npx -y daigram screenshot --out diagram.png
+```
 
 `npx -y daigram <command>` or (after `npm i -g daigram`) `daigram <command>`.
 

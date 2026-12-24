@@ -1,6 +1,17 @@
 # Setup and configuration
 
+## How it works
+
+Under the hood there are two processes, one product:
+
+- **Canvas server**: Excalidraw web UI + REST API + WebSocket real-time sync (default `http://127.0.0.1:3000`)
+- **A thin front-end of your choice**: the CLI, the MCP stdio server, or raw HTTP — all drive the same canvas
+
+The canvas server starts itself: canvas-driving CLI commands (and the MCP server on launch) auto-spawn it if nothing is listening. `status` only inspects the current server state. Set `DAIGRAM_NO_AUTOSTART=1` to opt out.
+
 ## MCP clients
+
+It speaks MCP `2026-07-28` (`server/discover`, per-request `_meta` envelope, tool calls without a handshake) and stays compatible with 2025-era clients that open with `initialize`.
 
 The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest config is `npx` — no clone, no absolute paths, and the canvas auto-starts. If your MCP client and canvas are on different machines, start with [Remote canvas and HTTP-only MCP clients](#remote-canvas-and-http-only-mcp-clients).
 
@@ -296,6 +307,18 @@ If the checkpoint has already been renamed into place but the final directory fl
 The data-directory lock grants one process exclusive ownership of that durable state, including when servers use different ports. It stores one token-specific owner file so stale-lock reclamation cannot delete a newer owner's evidence. The existing pidfile has a separate job: it identifies a listening process for `start` / `stop` lifecycle commands. Local filesystems and one writer are supported; network filesystems, shared multi-writer access, automatic blob garbage collection, databases, and cloud persistence are out of scope.
 
 > **Privacy:** durable state contains the diagram and embedded image payloads. Keep the directory outside repositories and shared folders, restrict its permissions, and mount it as a private writable volume when using containers.
+
+## From source
+
+From source (Node >= 20.3):
+
+```bash
+npm ci
+npm run build
+PORT=3000 npm run canvas          # canvas server (terminal 1)
+node dist/index.js                # MCP server over stdio (terminal 2, usually launched by your MCP client)
+node dist/bin.js status           # or drive the CLI straight from the build
+```
 
 ## Docker
 
