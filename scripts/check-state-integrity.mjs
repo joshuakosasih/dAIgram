@@ -63,6 +63,22 @@ async function stopChild(child) {
   if (!await waitForExit(child, 1000)) child.kill('SIGKILL');
 }
 
+async function checkRestTextIsTheLabel() {
+  await request('/api/elements/clear', { method: 'DELETE' });
+  const box = { type: 'rectangle', x: 0, y: 0, width: 200, height: 80 };
+  const one = await request('/api/elements', { method: 'POST', ...json({ ...box, id: 'one', text: 'One' }) });
+  assert(one.body.element.label?.text === 'One' && !one.body.element.text, 'text on a created shape is not its label');
+  const batch = await request('/api/elements/batch', { method: 'POST', ...json({ elements: [
+    { ...box, id: 'two', y: 200, text: 'ignored', label: { text: 'Two', textAlign: 'left' } },
+    { id: 'free', type: 'text', x: 300, y: 0, text: 'Free' },
+  ] }) });
+  const [two, free] = batch.body.elements;
+  assert(two.label.text === 'Two' && two.label.textAlign === 'left' && !two.text, 'a label given did not win over text');
+  assert(free.text === 'Free' && !free.label, 'a text element lost its text');
+  const renamed = await request('/api/elements/two', { method: 'PUT', ...json({ text: 'Renamed' }) });
+  assert(renamed.body.element.label.text === 'Renamed' && renamed.body.element.label.textAlign === 'left' && !renamed.body.element.text, 'updating a shape\'s text did not relabel it');
+}
+
 async function checkReplaceImportIsAtomic(importScene) {
   await request('/api/elements/clear', { method: 'DELETE' });
   await request('/api/elements', {
@@ -348,6 +364,7 @@ try {
   const { callExcalidrawTool } = await import('../dist/core/mcp-dispatch.js');
 
   const checks = [
+    ['REST text on a shape is its label', checkRestTextIsTheLabel],
     ['MCP queries preserve filter value types', () => checkMcpTypedFilters(callExcalidrawTool)],
     ['replace imports are atomic', () => checkReplaceImportIsAtomic(importScene)],
     ['sync input is validated before use', checkSyncValidatesBeforeUse],

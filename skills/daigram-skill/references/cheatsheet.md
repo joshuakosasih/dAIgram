@@ -157,7 +157,7 @@ Notes:
 - **Snapshots**: in memory by default; survive restarts only with `DAIGRAM_DATA_DIR`.
 - **CLI + MCP**: Set `text` on shapes to label them (auto-converts to `label.text`). Use `startElementId`/`endElementId` on arrows.
 - **CLI `apply.update`**: Update entries can use either direct fields (`{"id":"a","x":120}`) or a `set` object (`{"id":"a","set":{"x":120}}`). Do not mix both forms in one update entry.
-- **Raw REST**: Use `"label": {"text": "..."}` for shape labels. Use `"start": {"id": "..."}` / `"end": {"id": "..."}` for arrow binding. (Different format!)
+- **Raw REST**: Use `"label": {"text": "..."}` for shape labels (a plain `"text"` on a shape is taken as one). Use `"start": {"id": "..."}` / `"end": {"id": "..."}` for arrow binding. (Different format!)
 - `fontFamily` must be a string (e.g. `"1"`, `"helvetica"`) or omitted — do NOT pass a number.
 - `points` accepts both `[[x,y]]` tuples and `[{x,y}]` objects.
 - **Curved arrows**: Use `"roundness": {"type": 2}` with 3+ points for smooth curves. Use `"elbowed": true` for right-angle routing.

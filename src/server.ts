@@ -47,6 +47,7 @@ import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
 import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
+import { convertTextToLabel } from './core/normalize.js';
 import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
@@ -543,14 +544,14 @@ app.post('/api/elements', (req: Request, res: Response) => {
 
     // Prioritize passed ID (for MCP sync), otherwise generate new ID
     const id = params.id || generateId();
-    const element = withLabelFont({
+    const element = withLabelFont(convertTextToLabel({
       id,
       ...params,
       fontFamily: normalizeFontFamily(params.fontFamily),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       version: 1
-    });
+    }));
 
     // Resolve arrow bindings against existing elements
     if (element.type === 'arrow' || element.type === 'line') {
@@ -602,9 +603,13 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       });
     }
 
+    // Only a text element draws `text`: on anything else it is the label.
+    const relabel = updates.text !== undefined && updates.label === undefined && (updates.type ?? existingElement.type) !== EXCALIDRAW_ELEMENT_TYPES.TEXT;
+
     const updatedElement = withLabelFont({
       ...existingElement,
       ...updates,
+      ...(relabel ? { text: undefined, label: { ...existingElement.label, text: updates.text! } } : {}),
       fontFamily: updates.fontFamily !== undefined ? normalizeFontFamily(updates.fontFamily) : existingElement.fontFamily,
       updatedAt: new Date().toISOString(),
       version: (existingElement.version || 0) + 1
@@ -1065,14 +1070,14 @@ app.post('/api/elements/batch', (req: Request, res: Response) => {
       const params = CreateElementSchema.parse(elementData);
       // Prioritize passed ID (for MCP sync), otherwise generate new ID
       const id = params.id || generateId();
-      const element = withLabelFont({
+      const element = withLabelFont(convertTextToLabel({
         id,
         ...params,
         fontFamily: normalizeFontFamily(params.fontFamily),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         version: 1
-      });
+      }));
 
       createdElements.push(element);
     });
