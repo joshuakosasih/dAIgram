@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'http';
-import type { ServerElement, ExcalidrawFile, WebSocketMessage } from '../types.js';
+import type { ServerElement, ExcalidrawFile, WebSocketMessage, ElementsSyncedMessage } from '../types.js';
 
 // A request carrying this header may only look; a proxy in front adds it. Any value counts, so it can restrict but never grant.
 export const READ_ONLY_HEADER = 'x-daigram-read-only';
@@ -21,7 +21,7 @@ export const readOnlyAllows = (method: string, path: string): boolean => ALLOWED
 
 // The WebSocket messages a read-only tab is sent: the scene, and nothing about comments, selection or what an agent asks of a tab.
 const VIEWER_MESSAGES = new Set([
-  'scene_replaced', 'element_created', 'element_updated', 'element_deleted', 'elements_batch_created', 'canvas_cleared', 'files_added',
+  'elements_synced', 'element_created', 'element_updated', 'element_deleted', 'elements_batch_created', 'canvas_cleared', 'files_added',
 ]);
 
 export const liveElements = (elements: Iterable<ServerElement>): ServerElement[] => [...elements].filter(element => !element.isDeleted);
@@ -38,8 +38,16 @@ export function viewerMessages(message: WebSocketMessage, elements: ReadonlyMap<
       return [message.element.isDeleted ? removal(message.element) : message];
     case 'elements_batch_created':
       return [{ ...message, elements: liveElements(message.elements) }, ...(message.elements as ServerElement[]).filter(e => e.isDeleted).map(removal)];
-    case 'scene_replaced':
-      return [{ ...message, elements: liveElements(message.elements) }];
+    case 'elements_synced': {
+      const { from: _from, ...change } = message as ElementsSyncedMessage & { from?: unknown };
+      const deleted = change.elements.filter(e => e.isDeleted).map(e => e.id);
+      return [{
+        ...change,
+        elements: liveElements(change.elements),
+        deletedIds: [...change.deletedIds, ...deleted],
+        order: change.order.filter(id => !elements.get(id)?.isDeleted),
+      } as ElementsSyncedMessage];
+    }
     case 'files_added': {
       const shown = shownFiles(elements.values(), files);
       const wanted = (message.files as Array<{ id?: string } | null>).map(file => shown[file?.id ?? '']).filter(Boolean);

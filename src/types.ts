@@ -187,7 +187,6 @@ export type WebSocketMessageType =
   | 'element_deleted'
   | 'elements_batch_created'
   | 'elements_synced'
-  | 'scene_replaced'
   | 'sync_status'
   | 'canvas_cleared'
   | 'export_image_request'
@@ -228,6 +227,15 @@ export interface ElementDeletedMessage extends WebSocketMessage {
 export interface BatchCreatedMessage extends WebSocketMessage {
   type: 'elements_batch_created';
   elements: ServerElement[];
+}
+
+export interface ElementsSyncedMessage extends WebSocketMessage {
+  type: 'elements_synced';
+  /** Required: a tab saves with the epoch of the last news it merged. */
+  epoch: number;
+  elements: ServerElement[];
+  deletedIds: string[];
+  order: string[];
 }
 
 export interface SyncStatusMessage extends WebSocketMessage {

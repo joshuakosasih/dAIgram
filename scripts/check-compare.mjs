@@ -126,6 +126,14 @@ try {
     assert.deepEqual((await res.json()).added.nodes, ['b']);
   });
 
+  await check('an arrow of one point is left out of the pictures', async () => {
+    const dot = [box('a', 0), { id: 'dot', type: 'arrow', x: 0, y: 0, points: [[0, 0]] }];
+    const res = await fetch(`${base}/api/compare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ before: dot, after: dot, pictures: true }) });
+    const body = await res.json();
+    assert.equal(res.status, 200, body.error);
+    assert.equal(body.same, true);
+  });
+
   await check('the CLI compares a snapshot or a file with the canvas and writes both pictures', () => {
     const out = cli(['compare', 'v1', '--out', 'new/diff']);
     assert.equal(out.same, false);
@@ -135,6 +143,19 @@ try {
     assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);
     assert.equal(cli(['compare', 'v1', '--to', 'v1']).same, true);
     assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /No frame/);
+  });
+
+  // After the last fetch: it blocks this process for long enough that the server drops the idle connection.
+  await check('thousands of groups over the same nodes are compared in seconds, with short member lists', () => {
+    const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+    const boxes = many(2500, i => box(`n${i}`, 0));
+    const zones = many(2500, i => ({ id: `z${i}`, type: 'rectangle', x: -10, y: -10, width: 130, height: 90, customData: { intent: { group: `g${i}` } } }));
+    const started = Date.now();
+    assert.equal(compareDiagrams([...boxes, ...zones], [...boxes, ...zones]).comparison.same, true);
+    const { comparison } = compareDiagrams([...boxes, ...zones], [...boxes.slice(1), ...zones]);
+    assert.ok(Date.now() - started < 20_000, `${Date.now() - started} ms`);
+    assert.equal(comparison.changed.length, 2500);
+    assert.match(comparison.changed[0].before, /^n0, .* and 2450 more$/);
   });
 } finally {
   child.kill();

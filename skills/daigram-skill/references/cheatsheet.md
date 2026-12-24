@@ -178,7 +178,7 @@ Notes:
 | `DELETE` | `/api/elements/clear` | Clear all elements |
 | `GET` | `/api/elements/search?type=...` | Search with filters (exact string match + bbox) |
 | `POST` | `/api/elements/batch` | Batch create |
-| `POST` | `/api/elements/sync` | Overwrite import (clear + write) |
+| `POST` | `/api/elements/sync` | `{elements}` replaces the scene (clear + write). The editor page sends `{changes}`, merged element by element |
 | `POST` | `/api/elements/from-mermaid` | Mermaid conversion (runs in the server) |
 
 ### Export

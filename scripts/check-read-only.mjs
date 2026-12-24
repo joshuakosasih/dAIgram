@@ -124,7 +124,7 @@ await check('a read-only tab follows the scene, edits synced by another tab incl
   await request('/api/elements/select', 'POST', { ids: ['box'] });
   await request('/api/elements/sync', 'POST', { elements: [{ ...rect, x: 42 }] });
   await sleep(200);
-  assert.deepEqual(viewer.types(), ['element_updated', 'scene_replaced']);
+  assert.deepEqual(viewer.types(), ['element_updated', 'elements_synced']);
   assert.equal(viewer.messages[1].elements[0].x, 42);
   viewer.ws.close();
 });
@@ -141,6 +141,20 @@ await check('a viewer is given nothing deleted, and a deletion by update still t
   await request('/api/elements/kept', 'PUT', { isDeleted: true });
   await sleep(200);
   assert.deepEqual(viewer.messages.map(m => [m.type, m.elementId ?? ids(m.elements)]), [['elements_batch_created', ['kept']], ['element_deleted', 'gone'], ['element_deleted', 'kept']]);
+  viewer.ws.close();
+});
+
+await check('a save is sent to a viewer with nothing deleted in it, and without who made it', async () => {
+  const viewer = await socket('/', RO);
+  viewer.messages.length = 0;
+  await request('/api/elements/sync', 'POST', { from: 'tab', changes: { upserts: [{ element: { ...rect, id: 'kept2' } }, { element: { ...rect, id: 'hidden', isDeleted: true } }], deletes: [] } });
+  await sleep(200);
+  const [message] = viewer.messages;
+  assert.equal(message.type, 'elements_synced');
+  assert.ok(!('from' in message));
+  assert.deepEqual(message.elements.map(e => e.id), ['kept2']);
+  assert.ok(message.deletedIds.includes('hidden'));
+  assert.ok(!message.order.includes('hidden') && !message.order.includes('gone') && message.order.includes('kept2'));
   viewer.ws.close();
 });
 
