@@ -14,9 +14,8 @@ const TURN_UP_TO = 80;
 // A node's children fan over the half turn away from its parent at most, and turn this much from one to the next at most.
 const FAN = Math.PI;
 const SPREAD = Math.PI / 4;
-// Many leaves take turns at two or three distances, so their fan does not have to be huge.
+// Many leaves take turns at two distances, so their fan does not have to be huge.
 const STAGGER_FROM = 6;
-const LAYERED_FROM = 16;
 const STAGGER = 0.5;
 
 export interface MindTree {
@@ -57,8 +56,6 @@ export function mindTree(nodes: readonly DiagramNode[], edges: readonly DiagramE
 
 interface Size { width: number; height: number }
 interface Box extends Size { x: number; y: number }
-
-const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width + CLEARANCE && b.x < a.x + a.width + CLEARANCE && a.y < b.y + b.height + CLEARANCE && b.y < a.y + a.height + CLEARANCE;
 
 /** Marks a shape as the centre or a node of a map, which is how update_diagram knows one. */
 export function asMapNode<T extends { type: string }>(shape: T, part: 'root' | 'node'): T & { customData: object } {
@@ -142,7 +139,6 @@ export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes
     let at = out === undefined ? -Math.PI / 2 + turned : out - fan / 2;
     const step = out === undefined ? 2 * Math.PI / total : children.length > 1 ? fan / (total - (weights[0]! + weights[children.length - 1]!) / 2) : 0;
     if (out !== undefined) at -= weights[0]! * step / 2;
-    if (out !== undefined && children.length === 1) at = out;
     const flat = children.every(child => !tree.children.get(child)!.length);
     const arms = children.map((child, i) => {
       const angle = at + weights[i]! * step / 2;
@@ -152,22 +148,17 @@ export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes
       const [x, y] = [ux / length, uy / length];
       const grown = grow(child, angle);
       let least = edgeAt(size, x, y) + edgeAt(sizes.get(child)!, x, y) + LINK * (0.75 + length / 4);
-      if (out !== undefined && flat && children.length > STAGGER_FROM) least *= 1 + STAGGER * (i % (children.length > LAYERED_FROM ? 3 : 2));
+      if (out !== undefined && flat && children.length > STAGGER_FROM) least *= 1 + STAGGER * (i % 2);
       return { grown, x, y, least, far: least };
     });
 
     // What no child may touch: the node itself, and the way in from its parent.
-    const back: Line[] = [];
-    if (out !== undefined) {
-      const [bx, by] = [-STRETCH * Math.cos(out), -Math.sin(out)];
-      // Longer than any arrow will be, so nothing of this subtree ends up across the real one.
-      const reach = 1e6;
-      back.push([0, 0, bx * reach, by * reach]);
-    }
+    // Longer than any arrow will be, so nothing of this subtree ends up across the real one.
+    const back: Line | undefined = out === undefined ? undefined : [0, 0, -STRETCH * Math.cos(out) * 1e6, -Math.sin(out) * 1e6];
     const set = (i: number, far = arms[i]!.far): Subtree => placed(arms[i]!.grown, arms[i]!.x * far, arms[i]!.y * far);
     const blocked = (one: Subtree): boolean =>
-      one.boxes.some(box => !apart(box, self, GAP) || back.some(line => through(line, box, CLEARANCE)))
-      || one.lines.some((line, j) => (j < one.lines.length - 1 && through(line, self, CLEARANCE)) || back.some(other => cut(line, other)));
+      one.boxes.some(box => !apart(box, self, GAP) || (back && through(back, box, CLEARANCE)))
+      || one.lines.some((line, j) => (j < one.lines.length - 1 && through(line, self, CLEARANCE)) || (back && cut(line, back)));
 
     const now = arms.map((_, i) => set(i));
     const stride = (far: number): number => Math.max(PUSH, far * 0.03);
@@ -202,16 +193,15 @@ export function radialPositions(tree: Pick<MindTree, 'root' | 'children'>, sizes
   };
 
   // Which way the first branch points changes how the others pack: the map nearest a screen's shape and smallest is kept.
-  const slice = 2 * Math.PI / Math.max(1, tree.children.get(tree.root)!.length);
-  const score = ({ around, lines }: Subtree): number => {
-    const wide = Math.max(around.width, around.height * 1.5) * Math.max(around.height, around.width / 1.8);
-    return wide * (1 + lines.reduce((sum, [a, b, c, d]) => sum + Math.hypot(c - a, d - b), 0) / lines.length / 1000);
-  };
-  // One or two branches go right and left, not wherever packs smallest.
+  const score = ({ around }: Subtree): number => Math.max(around.width, around.height * 1.5) * Math.max(around.height, around.width / 1.8);
   const branches = tree.children.get(tree.root)!;
-  const first = branches.length ? 2 * Math.PI * (leaves.get(branches[0]!)! + 2) / branches.reduce((sum, child) => sum + leaves.get(child)! + 2, 0) : 0;
-  const tries = branches.length <= 2 ? [(Math.PI - first) / 2] : (sizes.size > TURN_UP_TO ? [0] : [0, 0.25, 0.5, 0.75]).map(part => part * slice);
-  const best = tries.map(turned => grow(tree.root, undefined, turned)).reduce((a, b) => (score(b) < score(a) ? b : a));
+  const turns = (): number[] => {
+    if (branches.length > 2) return (sizes.size > TURN_UP_TO ? [0] : [0, 0.25, 0.5, 0.75]).map(part => part * 2 * Math.PI / branches.length);
+    // One or two branches go right and left, not wherever packs smallest.
+    const weights = branches.map(child => leaves.get(child)! + 2);
+    return [Math.PI / 2 - Math.PI * weights[0]! / weights.reduce((a, b) => a + b, 0)];
+  };
+  const best = turns().map(turned => grow(tree.root, undefined, turned)).reduce((a, b) => (score(b) < score(a) ? b : a));
   const all = bounds(best.boxes);
   return new Map(best.ids.map((id, i) => [id, { x: Math.round(best.boxes[i]!.x - all.x), y: Math.round(best.boxes[i]!.y - all.y) }]));
 }
@@ -239,7 +229,7 @@ export function placeOutward(size: Size, centre: Box, parent: Box, obstacles: re
       const box = { ...size, x: px + distance * STRETCH * Math.cos(out + turn) - size.width / 2, y: py + distance * Math.sin(out + turn) - size.height / 2 };
       // A frame clips what lies above or left of it, and only grows the other way.
       if (frame && (box.x < frame.x + CLEARANCE || box.y < frame.y + CLEARANCE)) continue;
-      if (!obstacles.some(o => overlap(box, o)) && (distance > 900 || !shapes.some(s => (s.x !== parent.x || s.y !== parent.y) && through([px, py, box.x + box.width / 2, box.y + box.height / 2], s)))) return { x: Math.round(box.x), y: Math.round(box.y) };
+      if (obstacles.every(o => apart(box, o, CLEARANCE)) && (distance > 900 || !shapes.some(s => (s.x !== parent.x || s.y !== parent.y) && through([px, py, box.x + box.width / 2, box.y + box.height / 2], s)))) return { x: Math.round(box.x), y: Math.round(box.y) };
     }
   }
 }
