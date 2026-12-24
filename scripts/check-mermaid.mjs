@@ -10,10 +10,11 @@ import zlib from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { freePort } from './lib/free-port.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
-const port = Number(process.env.PORT || 35000 + Math.floor(Math.random() * 1000));
+const port = Number(process.env.PORT || await freePort());
 const baseUrl = `http://127.0.0.1:${port}`;
 
 function assert(condition, message) {
@@ -394,7 +395,7 @@ async function checkMcpTool() {
 async function checkDurableFallback() {
   // Image-fallback files survive a restart when durable state is enabled
   const dataDir = fs.mkdtempSync(join(os.tmpdir(), 'mermaid-durable-'));
-  const durablePort = port + 1;
+  const durablePort = await freePort();
   const durableUrl = `http://127.0.0.1:${durablePort}`;
   const start = () => {
     const proc = spawn(process.execPath, [join(repoRoot, 'dist', 'server.js')], {

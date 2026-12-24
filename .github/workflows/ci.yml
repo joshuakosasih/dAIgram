@@ -32,23 +32,18 @@ jobs:
       - run: npm run type-check
       - run: npm run type-check:frontend
       - run: npm run build
-      # Every scripts/check-*.mjs runs, so a new check is picked up without editing this file.
-      # check-render-parity.mjs is manual: it needs network access to esm.sh.
       - name: Run the check scripts
-        run: |
-          failed=0
-          for script in scripts/check-*.mjs; do
-            [ "$script" = scripts/check-render-parity.mjs ] && continue
-            echo "::group::$script"
-            node "$script" || { echo "::error::$script failed"; failed=1; }
-            echo "::endgroup::"
-          done
-          exit $failed
+        run: node scripts/run-checks.mjs
 
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # One runner per shard: the tests share a canvas server, so they cannot share a machine's workers.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,11 +53,11 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --trace off
+      - run: npx playwright test --trace off --shard=${{ matrix.shard }}/4
       - name: Keep the failure details
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
