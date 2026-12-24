@@ -124,7 +124,8 @@ for (const first of [0, 1]) {
     await drag(editor.page, BLUE, 150);
     for (const tab of pair) await tab.saving();
     pair[first].release();
-    await expect.poll(async () => (await stored(request)).length === 2 && (await stored(request))[0].y === 200).toBe(false);
+    // One read for both conditions: a save can land between two.
+    await expect.poll(async () => { const now = await stored(request); return now.length === 2 && now[0].y === 200; }).toBe(false);
     pair[1 - first].release();
     // "other" was only deleted; "keep" was also moved.
     await expect.poll(async () => (await stored(request)).map(e => [e.id, e.y])).toEqual([['keep', 350]]);

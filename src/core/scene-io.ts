@@ -9,7 +9,7 @@ import {
   replaceElementsOnCanvas
 } from './canvas-client.js';
 import { sanitizeFilePath, IMPORT_FILE_EXTENSIONS } from './normalize.js';
-import { decodeSceneInput } from './scene-input.js';
+import { decodeSceneInput, withoutUndrawn } from './scene-input.js';
 import { assertDataUrls } from './image-sources.js';
 import { anchorElbowArrows, expandElementsForExport } from './expand-elements.js';
 
@@ -81,9 +81,11 @@ export async function importScene(options: {
   const sceneData: any = JSON.parse(decodeSceneInput(input));
 
   // Extract elements from .excalidraw format or raw array
-  const importElements: ServerElement[] = Array.isArray(sceneData)
+  // Kept on the canvas, what Excalidraw discards would pause an open tab's sync.
+  // An arrow that names what it joins gets its points from the canvas, so it stays.
+  const importElements: ServerElement[] = withoutUndrawn<any>(Array.isArray(sceneData)
     ? sceneData
-    : (sceneData.elements || []);
+    : (sceneData.elements || []), el => !!(el.start || el.end));
 
   if (importElements.length === 0) {
     throw new Error('No elements found in the import data');

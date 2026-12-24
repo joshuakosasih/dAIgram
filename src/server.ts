@@ -45,7 +45,7 @@ import { EXPRESS_SERVER_URL } from './core/config.js';
 import { isTrustedRequest, parseAllowedOrigins } from './core/local-origin.js';
 import { writePidFile, removePidFile } from './core/pidfile.js';
 import { applySceneChanges } from './core/scene-merge.js';
-import { renderScene, RenderError, MAX_SCALE } from './core/render/index.js';
+import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
 import { findFrame, inFrame, listFrames } from './core/frames.js';
@@ -1482,7 +1482,7 @@ function exportViaBrowserTab(canvas: Canvas, options: ExportImageBody): Promise<
       requestId,
       format,
       background: background ?? true,
-      options: { background, ...rest }
+      options: { background, ...rest, maxDimension: maxDimension() }
     });
   }, 800);
 
