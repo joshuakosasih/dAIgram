@@ -8,9 +8,9 @@ test('a label renamed through the API is measured by the browser and saved back 
   ] } });
   await request.put('/api/elements/dia-label', { data: { text: 'Is it a valid request' } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await page.waitForTimeout(700);
   const label = (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'dia-label');
   expect(label.text).toContain('valid');

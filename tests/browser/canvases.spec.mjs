@@ -15,7 +15,7 @@ test('a page at /c/<id> shows and edits that canvas, never the main one', async 
     expect((await request.post(`${prefix}/api/elements/sync`, { data: { elements: [rect('on-other', '#a5d8ff')] } })).ok()).toBeTruthy();
 
     await page.goto(prefix);
-    await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
     await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
     expect(await paintedBox(page, RED)).toBeNull();
 
@@ -43,7 +43,7 @@ test('a page at a canvas that does not exist is a 404, not the main canvas', asy
 test('a page whose canvas is deleted says so and stops reconnecting', async ({ page, request }) => {
   const { canvas } = await (await request.post('/api/canvases', { data: { name: 'Doomed' } })).json();
   await page.goto(`/c/${canvas.id}`);
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   let sockets = 0;
   page.on('websocket', () => { sockets += 1; });
   await request.delete(`/api/canvases/${canvas.id}`);

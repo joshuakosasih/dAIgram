@@ -73,12 +73,12 @@ test('chat and comments rise from the bottom and leave the top of the canvas in 
   }
 });
 
-test('Sync and Clear canvas are behind More', async ({ page }) => {
+test('Save now and Clear canvas are behind More', async ({ page }) => {
   await page.goto('/');
   await ready(page);
   await sync(page).tap();
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: 'Sync to backend' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Save now' })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Clear canvas' })).toBeVisible();
   await page.mouse.click(100, 600);
   await expect(menu).toHaveCount(0);

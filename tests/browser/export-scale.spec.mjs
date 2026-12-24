@@ -6,7 +6,7 @@ test('a browser PNG export honours the scale', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 100, y: 100, width: 200, height: 100 }] } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   const render = async scale => {
     const res = await request.post('/api/export/image', { data: { format: 'png', renderer: 'browser', scale } });

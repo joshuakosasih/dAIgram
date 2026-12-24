@@ -13,7 +13,7 @@ const aiElement = { type: 'rectangle', x: 900, y: 300, width: 100, height: 60, b
 async function openCanvas(page, request, elements = []) {
   expect((await request.post('/api/elements/sync', { data: { elements } })).ok()).toBeTruthy();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   if (elements.length) await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
   const { width, height } = page.viewportSize();
   await page.mouse.click(width - 100, height - 40);
@@ -25,7 +25,7 @@ const afterRender = page => page.evaluate(() => new Promise(done => requestAnima
 async function syncAndRead(page, request) {
   await Promise.all([
     page.waitForResponse(r => r.url().endsWith('/api/elements/sync') && r.ok()),
-    page.getByRole('button', { name: 'Sync to Backend', exact: true }).click(),
+    page.getByRole('button', { name: 'Save now', exact: true }).click(),
   ]);
   return (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
 }

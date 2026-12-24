@@ -28,7 +28,7 @@ test('opening the tutorial from the hint switches to its canvas', async ({ page 
 test('a canvas with something on it shows no hint', async ({ page, request }) => {
   await request.post('/api/elements', { data: { type: 'rectangle', x: 300, y: 300, width: 100, height: 60 } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
   await expect(page.getByRole('note', { name: 'Tutorial' })).toBeHidden();
 });

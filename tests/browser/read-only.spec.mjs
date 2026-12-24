@@ -33,7 +33,7 @@ test('a read-only page views, follows links and live edits, and exports, with no
   await expect(view.getByText('View only')).toBeVisible();
   await settled(view, BLUE);
 
-  for (const name of ['Sync to Backend', 'Chat', /^Comments/, 'Edit', 'Feedback', 'Add frame', '+ New canvas', /^Actions for/]) await expect(view.getByRole('button', { name })).toHaveCount(0);
+  for (const name of ['Save now', 'Chat', /^Comments/, 'Edit', 'Feedback', 'Add frame', '+ New canvas', /^Actions for/]) await expect(view.getByRole('button', { name })).toHaveCount(0);
   await expect(view.locator('.comment-pin')).toHaveCount(0);
   await expect(view.getByTestId('toolbar-rectangle')).toHaveCount(0);
   await view.getByRole('button', { name: 'File', exact: true }).click();
@@ -65,7 +65,7 @@ test('a read-only page views, follows links and live edits, and exports, with no
 
   // An edit made in an editing tab reaches the viewer.
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await settled(page, BLUE);
   const there = await paintedBox(page, BLUE);
   await page.mouse.click((there.left + there.right) / 2, (there.top + there.bottom) / 2);
@@ -93,7 +93,7 @@ test('the narrow layout of a read-only page has no editing controls either', asy
   for (const name of ['Chat', /^Comments/, 'Edit', 'Done']) await expect(view.getByRole('button', { name })).toHaveCount(0);
   await view.getByRole('button', { name: 'More' }).click();
   await expect(view.getByRole('menuitem', { name: 'Export & share…' })).toBeVisible();
-  for (const name of ['Sync to backend', 'Open file…', 'Clear canvas', 'Feedback…']) await expect(view.getByRole('menuitem', { name })).toHaveCount(0);
+  for (const name of ['Save now', 'Open file…', 'Clear canvas', 'Feedback…']) await expect(view.getByRole('menuitem', { name })).toHaveCount(0);
   await view.screenshot({ path: test.info().outputPath('read-only-narrow.png') });
   await context.close();
 });

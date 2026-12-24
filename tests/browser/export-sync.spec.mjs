@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const syncButton = page => page.getByRole('button', { name: 'Sync to Backend', exact: true });
+const syncButton = page => page.getByRole('button', { name: 'Save now', exact: true });
 const serverRectangles = async request =>
   (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted && e.type === 'rectangle');
 

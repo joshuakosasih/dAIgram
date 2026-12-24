@@ -21,7 +21,7 @@ async function open(page, request, urlTemplate) {
   await page.route('**/api/evidence', route => route.fulfill({ json: { urlTemplate } }));
   await page.addInitScript(() => { window.opened = []; window.open = (...args) => { window.opened.push(args); return null; }; });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await page.waitForTimeout(1500);
 }
 
@@ -84,7 +84,7 @@ test('Alt and a drag duplicates a shape with evidence and opens nothing', async 
   await page.mouse.move(700, 500, { steps: 8 });
   await page.mouse.up();
   await page.keyboard.up('Alt');
-  await page.getByRole('button', { name: 'Sync to Backend', exact: true }).click();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
   await page.waitForTimeout(700);
   const all = (await (await request.get('/api/elements')).json()).elements.filter(e => !e.isDeleted);
   expect(all.filter(e => e.type === 'rectangle').length, 'the box was copied').toBe(3);
@@ -135,7 +135,7 @@ test('a badge follows evidence that changes, and odd file names neither blank th
   await expect(page.locator('a.evidence-badge')).toHaveAttribute('href', 'https://example.test/blob/a1b2c3d4/src/other.ts#L5-L7');
   await request.put('/api/elements/a', { data: { customData: { evidence: { ...evidence, file: 'a\ud800b.ts' } } } });
   await expect(page.locator('a.evidence-badge')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeVisible();
 });
 
 test('a table and a sequence participant, which are groups, show their evidence in the card and open on Alt and a click', async ({ page, request }) => {

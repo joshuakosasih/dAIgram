@@ -13,7 +13,6 @@ interface Props {
   toScreen: (point: Point) => Point
   openId: string | null
   draft: CommentDraft | null
-  panelOpen: boolean
   showResolved: boolean
   onOpen: (id: string | null) => void
   onCreate: (text: string) => void
@@ -22,8 +21,6 @@ interface Props {
   onResolve: (id: string) => void
   onReopen: (id: string) => void
   onDelete: (id: string) => void
-  onShowResolved: (show: boolean) => void
-  onCopyPrompt: () => void
   onAskAi: (id: string | null) => void
 }
 
@@ -92,8 +89,15 @@ function Bubble({ pin, bounds, avoid, obstacles, label, children }: {
   )
 }
 
+// A comment keeps the number it was given; one from before numbers were kept is counted in order.
+function numberComments(comments: CanvasComment[]): { numbered: CanvasComment[]; number: (id: string) => number } {
+  const numbered = [...comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+  const numbers = new Map(numbered.map((c, index) => [c.id, c.number ?? index + 1]))
+  return { numbered, number: (id) => numbers.get(id)! }
+}
+
 export function CommentLayer(props: Props): JSX.Element {
-  const { comments, anchors, toScreen, openId, draft, panelOpen, showResolved } = props
+  const { comments, anchors, toScreen, openId, draft, showResolved } = props
   const layer = useRef<HTMLDivElement>(null)
   const thread = useRef<HTMLDivElement>(null)
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
@@ -107,10 +111,7 @@ export function CommentLayer(props: Props): JSX.Element {
     return () => observer.disconnect()
   }, [])
 
-  const numbered = [...comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-  // A comment keeps the number it was given; one from before numbers were kept is counted in order.
-  const numbers = new Map(numbered.map((c, index) => [c.id, c.number ?? index + 1]))
-  const number = (id: string): number => numbers.get(id)!
+  const { numbered, number } = numberComments(comments)
   const screenOf = (c: CanvasComment): Point => toScreen(pinPoint(c, c.anchorElementId ? anchors.get(c.anchorElementId) : undefined))
   const commentedRect = (c: CanvasComment): Rect[] => {
     const anchor = c.anchorElementId ? anchors.get(c.anchorElementId) : undefined
@@ -179,34 +180,43 @@ export function CommentLayer(props: Props): JSX.Element {
           </div>
         </Bubble>
       )}
-
-      {panelOpen && (
-        <aside className="comment-panel" aria-label="Comments">
-          <div className="comment-panel-head">
-            <strong>Comments</strong>
-            <label>
-              <input type="checkbox" checked={showResolved} onChange={(event) => props.onShowResolved(event.target.checked)} /> Resolved
-            </label>
-          </div>
-          <button className="btn-primary" onClick={() => props.onAskAi(null)} disabled={!comments.some((c) => c.status === 'open')}>
-            Ask AI to process
-          </button>
-          <button className="btn-secondary" onClick={props.onCopyPrompt} disabled={!comments.some((c) => c.status === 'open')}>
-            Copy for your agent
-          </button>
-          <ul>
-            {numbered.filter((c) => c.status === 'open' || showResolved).map((c) => (
-              <li key={c.id}>
-                <button className={`comment-item ${c.status}`} onClick={() => props.onOpen(c.id)}>
-                  <span className="comment-item-number">{c.status === 'resolved' ? '✓' : number(c.id)}</span>
-                  <span className="comment-item-text">{c.messages[0]?.text}</span>
-                </button>
-              </li>
-            ))}
-            {comments.length === 0 && <li className="comment-empty">Ctrl+right-click (Cmd on a Mac) the canvas to leave one.</li>}
-          </ul>
-        </aside>
-      )}
     </div>
+  )
+}
+
+type PanelProps = Pick<Props, 'comments' | 'showResolved' | 'onOpen' | 'onAskAi'> & {
+  onShowResolved: (show: boolean) => void
+  onCopyPrompt: () => void
+}
+
+export function CommentPanel(props: PanelProps): JSX.Element {
+  const { comments, showResolved } = props
+  const { numbered, number } = numberComments(comments)
+  return (
+    <aside className="comment-panel" aria-label="Comments">
+      <div className="comment-panel-head">
+        <strong>Comments</strong>
+        <label>
+          <input type="checkbox" checked={showResolved} onChange={(event) => props.onShowResolved(event.target.checked)} /> Resolved
+        </label>
+      </div>
+      <button className="btn-primary" onClick={() => props.onAskAi(null)} disabled={!comments.some((c) => c.status === 'open')}>
+        Ask AI to process
+      </button>
+      <button className="btn-secondary" onClick={props.onCopyPrompt} disabled={!comments.some((c) => c.status === 'open')}>
+        Copy for your agent
+      </button>
+      <ul>
+        {numbered.filter((c) => c.status === 'open' || showResolved).map((c) => (
+          <li key={c.id}>
+            <button className={`comment-item ${c.status}`} onClick={() => props.onOpen(c.id)}>
+              <span className="comment-item-number">{c.status === 'resolved' ? '✓' : number(c.id)}</span>
+              <span className="comment-item-text">{c.messages[0]?.text}</span>
+            </button>
+          </li>
+        ))}
+        {comments.length === 0 && <li className="comment-empty">Ctrl+right-click (Cmd on a Mac) the canvas to leave one.</li>}
+      </ul>
+    </aside>
   )
 }

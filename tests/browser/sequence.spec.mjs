@@ -14,7 +14,7 @@ async function drawSequence(request, spec) {
 test('messages stay level and attached to their ports when a participant is dragged', async ({ page, request }) => {
   await request.delete('/api/elements/clear');
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sync to Backend', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
   await drawSequence(request, {
     nodes: [{ id: 'client', label: 'Client' }, { id: 'api', label: 'API', color: 'green' }],
     edges: [{ from: 'client', to: 'api', label: 'request' }, { from: 'api', to: 'client', label: 'reply', style: 'dashed' }]
