@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchAiStatus, startRun, steerRun, stopRun, streamRun } from '../utils/aiClient'
 import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
-import type { AiEvent, AiStatus, Picture, Turn } from '../utils/aiClient'
+import type { AiEvent, AiStatus, Picture, StartedRun, Turn } from '../utils/aiClient'
 import { readPicture } from '../utils/picture'
 import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
 import type { OwnModel, Source } from '../utils/aiSettings'
@@ -92,11 +92,11 @@ const usesOwn = (own: OwnModel | null, source: Source, status: AiStatus | null):
   own !== null && (source === 'mine' || (status?.enabled === false && !status.unreachable))
 
 // A run outlives a switch of canvas, which remounts the drawer, so the runs under way are kept outside it.
-interface LiveRun { base: string; started: Promise<string> }
+interface LiveRun { base: string; started: Promise<StartedRun> }
 const liveRuns = new Map<string, LiveRun>()
 
 // A stop asked for before the server has answered with the run id is carried out as soon as it does.
-const endRun = (run: LiveRun): void => { void run.started.then((id) => stopRun(run.base, id), () => undefined) }
+const endRun = (run: LiveRun): void => { void run.started.then(({ runId }) => stopRun(run.base, runId), () => undefined) }
 
 // A closed or reloaded tab must not leave a run spending tokens.
 window.addEventListener('pagehide', () => liveRuns.forEach(endRun))
@@ -167,7 +167,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     const { signal } = reading.current
     setRunning(true)
     try {
-      const runId = await run.started
+      const { runId } = await run.started
       let finished = false
       await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; onEvent(event) }, signal)
       if (!finished) add('error', 'The connection to the run was lost.')

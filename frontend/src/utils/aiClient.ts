@@ -34,8 +34,11 @@ export async function fetchAiStatus(base: string): Promise<AiStatus> {
   return response.json()
 }
 
+// The key is what lets this page, and no other, add to the run.
+export interface StartedRun { runId: string; key: string }
+
 // The server's own message (busy, bad frame, not configured) is what the user needs to see.
-export async function startRun(base: string, own: OwnModel | null, message: string, frame: string | undefined, history: Turn[], picture?: Picture): Promise<string> {
+export async function startRun(base: string, own: OwnModel | null, message: string, frame: string | undefined, history: Turn[], picture?: Picture): Promise<StartedRun> {
   const response = await fetch(`${base}/api/ai/runs`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...ownHeaders(own) },
@@ -43,7 +46,7 @@ export async function startRun(base: string, own: OwnModel | null, message: stri
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.error ?? `The run could not start (${response.status})`)
-  return body.runId
+  return { runId: body.runId, key: body.key }
 }
 
 // Not EventSource: it reconnects on its own, and a reconnect would replay the whole run into the chat again.
@@ -77,8 +80,8 @@ export async function streamRun(base: string, runId: string, onEvent: (event: Ai
   }
 }
 
-export async function steerRun(base: string, runId: string, message: string): Promise<void> {
-  const response = await fetch(`${base}/api/ai/runs/${runId}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message }) })
+export async function steerRun(base: string, { runId, key }: StartedRun, message: string): Promise<void> {
+  const response = await fetch(`${base}/api/ai/runs/${runId}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, key }) })
   if (response.ok) return
   const body = await response.json().catch(() => ({}))
   throw new Error(body.error ?? `The message could not be added (${response.status})`)

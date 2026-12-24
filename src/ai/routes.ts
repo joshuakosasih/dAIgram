@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { loadAiConfig, envSecretResolver } from './config.js';
@@ -8,7 +8,7 @@ import { Inbox, runConversation } from './runner.js';
 import { hostToolsFromHeaders, loadHostTools } from './host-tools.js';
 import type { HostTools, HostToolkit } from './host-tools.js';
 import { createToolkit } from './tools.js';
-import { canvasReach, covers } from './canvas-reach.js';
+import { canvasReach } from './canvas-reach.js';
 import type { CanvasReach } from './canvas-reach.js';
 import type { CanvasSummary } from '../core/canvas-registry.js';
 import { frameScope } from '../core/frame-ops.js';
@@ -43,8 +43,8 @@ interface Run {
   finished: boolean;
   abort: AbortController;
   inbox: Inbox;
-  // Undefined when the run has its own canvas only.
-  reach?: CanvasReach;
+  // Given to whoever started the run and never repeated: the id is shown to anyone on the canvas.
+  key: string;
   listeners: Set<(event: RunEvent | null) => void>;
 }
 
@@ -62,6 +62,13 @@ function parseHistory(history: unknown): Message[] | string {
   }
   if (turns.some((turn, i) => turn.role !== (i % 2 === 0 ? 'user' : 'assistant')) || (turns.length > 0 && turns.at(-1)!.role !== 'assistant')) return 'history must alternate user and assistant turns, starting with a user turn and ending with an assistant turn';
   return turns;
+}
+
+function holdsKey(run: Run, key: unknown): boolean {
+  if (typeof key !== 'string') return false;
+  const given = Buffer.from(key);
+  const held = Buffer.from(run.key);
+  return given.length === held.length && timingSafeEqual(given, held);
 }
 
 // A string is the reason it was refused.
@@ -94,7 +101,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
   const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, own?: RequestAiSettings, host?: HostToolkit, reach?: CanvasReach): Run => {
     const config = loadAiConfig(process.env, own);
     const toolkit = createToolkit(frame, reach);
-    const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), inbox: new Inbox(), reach: frame ? undefined : reach, listeners: new Set() };
+    const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), inbox: new Inbox(), key: randomBytes(24).toString('base64url'), listeners: new Set() };
     runs.set(run.id, run);
     // Kept per canvas and never while under way: a run left behind on another canvas must stay readable and stoppable.
     const done = [...runs.values()].filter(r => r.canvasId === canvasId && r.finished);
@@ -167,7 +174,8 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     const running = active.get(req.canvas.id);
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
-      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, attached, chosen.own, host, reach).id });
+      const run = start(req.canvas.id, message, frame, turns, attached, chosen.own, host, reach);
+      res.status(202).json({ runId: run.id, key: run.key });
     } catch (error) {
       res.status(503).json({ error: (error as Error).message });
     }
@@ -190,15 +198,11 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
   router.post('/runs/:id/messages', (req: Request, res: Response) => {
     const run = runs.get(String(req.params.id));
     if (!run || run.canvasId !== req.canvas.id) { res.status(404).json({ error: 'Unknown run' }); return; }
-    const { message } = (req.body ?? {}) as { message?: unknown };
+    const { message, key } = (req.body ?? {}) as { message?: unknown; key?: unknown };
+    // The run works with the starter's model, tools and canvases, so only they may direct it.
+    if (!holdsKey(run, key)) { res.status(403).json({ error: 'Only whoever started this run can add to it' }); return; }
     if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
     if (message.length > MAX_MESSAGE_CHARS) { res.status(400).json({ error: `message is longer than ${MAX_MESSAGE_CHARS} characters` }); return; }
-    // Whoever adds to a run directs it, so they must be able to reach all that it can.
-    if (run.reach) {
-      let mine: CanvasReach | undefined;
-      try { mine = options.canvases && canvasReach(req.headers, req.canvas.id, options.canvases); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
-      if (!covers(mine, run.reach)) { res.status(403).json({ error: 'This run can reach canvases you cannot, so you cannot add to it' }); return; }
-    }
     const refused = run.finished || run.abort.signal.aborted ? 'The run has finished; send this as a new message' : run.inbox.add(message);
     if (refused) { res.status(409).json({ error: refused }); return; }
     res.status(202).json({ queued: true });

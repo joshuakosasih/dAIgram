@@ -45,10 +45,3 @@ export function canvasReach(headers: IncomingHttpHeaders, own: string, list: () 
   }
   return others.size ? { own, others, list } : undefined;
 }
-
-// Whether a request that may reach `mine` may also direct a run that reaches `theirs`.
-export const covers = (mine: CanvasReach | undefined, theirs: CanvasReach): boolean =>
-  [...theirs.others].every(([id, { uid, write }]) => {
-    const own = mine?.others.get(id);
-    return own?.uid === uid && (own.write || !write);
-  });

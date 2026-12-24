@@ -21,7 +21,7 @@ async function mockAi(page, { status = ENABLED, events = [{ type: 'done', steps:
   const stops = [];
   const streams = [];
   await page.route('**/api/ai/status', route => route.fulfill({ json: status }));
-  await page.route('**/api/ai/runs', async route => { runs.push(route.request().postDataJSON()); runHeaders.push(route.request().headers()); await route.fulfill({ status: 202, json: { runId: `run${runs.length}` } }); });
+  await page.route('**/api/ai/runs', async route => { runs.push(route.request().postDataJSON()); runHeaders.push(route.request().headers()); await route.fulfill({ status: 202, json: { runId: `run${runs.length}`, key: `key${runs.length}` } }); });
   await page.route('**/api/ai/runs/*/events', async route => {
     streams.push(route.request().url());
     if (hold) await hold.promise;
@@ -58,7 +58,7 @@ test('a message can be added to a run under way', async ({ page, request }) => {
   const hold = gate();
   const ai = await mockAi(page, { hold, events: [{ type: 'tool', name: 'describe_scene', isError: false }, { type: 'steer', text: 'make it blue', read: true }, { type: 'text', text: 'Blue it is.' }, { type: 'steer', text: 'and round', read: false }, { type: 'done', steps: 2, stopped: false }] });
   const added = [];
-  await page.route('**/api/ai/runs/*/messages', route => { added.push(route.request().postDataJSON().message); return route.fulfill({ status: 202, json: { queued: true } }); });
+  await page.route('**/api/ai/runs/*/messages', route => { added.push(route.request().postDataJSON()); return route.fulfill({ status: 202, json: { queued: true } }); });
   await open(page, request);
   await chat(page).click();
   await message(page).fill('draw a box');
@@ -69,7 +69,7 @@ test('a message can be added to a run under way', async ({ page, request }) => {
   }
   await expect(page.getByText('read at the next step')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  expect(added).toEqual(['make it blue', 'and round']);
+  expect(added).toEqual([{ message: 'make it blue', key: 'key1' }, { message: 'and round', key: 'key1' }]);
   hold.release();
   await expect(page.getByRole('log')).toContainText('Not read before the run ended: and round');
   await expect(page.getByText('read at the next step')).toHaveCount(0);
