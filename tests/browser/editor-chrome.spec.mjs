@@ -77,3 +77,13 @@ test('on a narrow screen a failed auto-save marks More', async ({ page, request 
   await expect(page.getByRole('menuitem', { name: 'Save now (not saved)' })).toBeVisible();
   await page.screenshot({ path: 'test-results/unsaved-phone.png' });
 });
+
+test('a failed auto-save stops saying so once the server’s news leaves nothing to save', async ({ page, request }) => {
+  await open(page, request, [box('b', 300, 300, 100)]);
+  await page.route('**/api/elements/sync', route => route.fulfill({ status: 500, json: { success: false, error: 'disk full' } }));
+  await page.mouse.click(400, 402);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText('Not saved')).toBeVisible();
+  expect((await request.delete('/api/elements/clear')).ok()).toBeTruthy();
+  await expect(page.getByText('Not saved')).toHaveCount(0);
+});

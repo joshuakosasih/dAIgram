@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './lib/free-port.mjs';
+import { revisionOf } from '../dist/core/scene-merge.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
@@ -141,6 +142,65 @@ async function checkClearKeepsSafetyCopies() {
   assert(lastCopy.elements.some(e => e.id === 'gone'), 'a sync that empties the canvas should keep a copy of what it discarded');
   const afterReplace = await request('/api/snapshots');
   assert(afterReplace.body.snapshots.some(s => s.name.startsWith('auto-') && s.elementCount === 1), 'a replace should keep a copy of the old scene');
+}
+
+// What an editor page sends: only its own changes, each with the revision it was made on.
+async function checkSyncMergesChanges() {
+  const post = changes => request('/api/elements/sync', { method: 'POST', ...json({ changes: { upserts: [], deletes: [], ...changes } }) });
+  const scene = async () => new Map((await request('/api/elements')).body.elements.map(e => [e.id, e]));
+  const box = (id, extra = {}) => ({ id, type: 'rectangle', x: 0, y: 0, width: 10, height: 10, version: 5, versionNonce: 5, ...extra });
+  await request('/api/elements/clear', { method: 'DELETE' });
+
+  await post({ upserts: [{ element: box('a') }, { element: box('b') }] });
+  const first = revisionOf((await scene()).get('a'));
+  assert(revisionOf(Object.fromEntries(Object.entries((await scene()).get('a')).reverse())) === first, 'a revision must not depend on key order, which durable storage changes');
+  assert((await scene()).size === 2, 'changes must leave other elements alone');
+
+  // Made on what is stored: taken, even with a lower number, and numbered past it.
+  await post({ upserts: [{ element: box('a', { x: 1, version: 2 }), base: first }] });
+  assert((await scene()).get('a').x === 1 && (await scene()).get('a').version === 6, 'a change to the stored revision must be taken');
+  // Made on an older one: the higher version wins.
+  await post({ upserts: [{ element: box('a', { x: 2, version: 4 }), base: first }] });
+  assert((await scene()).get('a').x === 1, 'an older version must not overwrite a newer one');
+  await post({ upserts: [{ element: box('a', { x: 3, version: 9 }), base: first }] });
+  assert((await scene()).get('a').x === 3, 'the higher version must win');
+  await post({ upserts: [{ element: box('a', { x: 4, version: 99 }), base: first, normalize: true }] });
+  assert((await scene()).get('a').x === 3, 'a rewrite nobody asked for must not win');
+
+  await post({ deletes: [{ id: 'a', base: first }] });
+  assert((await scene()).has('a'), 'a deletion of an element edited meanwhile must not be taken');
+  await post({ deletes: [{ id: 'a', base: revisionOf((await scene()).get('a')) }] });
+  assert(!(await scene()).has('a'), 'a deletion of the stored revision must be taken');
+
+  await post({ upserts: [{ element: box('f', { type: 'frame' }) }, { element: box('in', { frameId: 'f' }) }, { element: box('t', { type: 'text', containerId: 'b', text: 'B' }) }] });
+  const before = await scene();
+  await post({ upserts: [{ element: box('b', { x: 7, version: 6 }), base: revisionOf(before.get('b')) }] });
+  await post({ deletes: ['b', 't', 'f'].map(id => ({ id, base: revisionOf(before.get(id)) })) });
+  const after = await scene();
+  assert(after.has('b') && after.has('t'), 'a shape that stays must keep its label');
+  assert(!after.has('f') && after.get('in').frameId === null, 'nothing may stay on a deleted frame');
+
+  await post({ order: ['t', 'in', 'b'] });
+  assert([...(await scene()).keys()].join() === 't,in,b', 'a changed stacking order must be stored');
+  const all = await scene();
+  await post({ deletes: [...all.values()].map(e => ({ id: e.id, base: revisionOf(e) })) });
+  assert((await scene()).size === 0, 'deleting everything must empty the canvas');
+  const copies = (await request('/api/snapshots')).body.snapshots.filter(s => s.name.startsWith('auto-')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  assert(copies[0].elementCount === 3, 'changes that empty the canvas must keep a copy of it');
+  assert((await request('/api/elements/sync', { method: 'POST', ...json({ changes: { upserts: [{}], deletes: [] } }) })).status === 400, 'malformed changes must be refused');
+
+  // A page's own rewriting of what an agent wrote does not count as an edit against a deletion.
+  await request('/api/elements', { method: 'POST', ...json({ id: 's', type: 'rectangle', x: 0, y: 0 }) });
+  const unwritten = revisionOf((await scene()).get('s'));
+  await post({ upserts: [{ element: box('s'), base: unwritten, normalize: true }, { element: box('s-label', { type: 'text', containerId: 's', text: 'S' }), normalize: true }] });
+  await post({ deletes: [{ id: 's', base: unwritten }] });
+  assert((await scene()).size === 0, 'a rewrite must not defeat a deletion, and the label it made goes with its shape');
+
+  await post({ upserts: [{ element: box('c') }] });
+  const { epoch } = (await request('/api/elements')).body;
+  await request('/api/elements/clear', { method: 'DELETE' });
+  assert((await post({ epoch, upserts: [{ element: box('c', { version: 9 }) }] })).status === 409, 'changes made before a clear must be refused');
+  assert((await scene()).size === 0, 'refused changes must not be stored');
 }
 
 async function checkSnapshotsAreImmutable() {
@@ -292,6 +352,7 @@ try {
     ['replace imports are atomic', () => checkReplaceImportIsAtomic(importScene)],
     ['sync input is validated before use', checkSyncValidatesBeforeUse],
     ['clear and replace keep the last 3 safety copies', checkClearKeepsSafetyCopies],
+    ['an editor\'s changes are merged element by element', checkSyncMergesChanges],
     ['saved snapshots are immutable', checkSnapshotsAreImmutable],
     ['CLI snapshot restore is atomic and keeps frames', checkCliSnapshotRestore],
     ['MCP snapshot restore is atomic and keeps frames', () => checkMcpSnapshotRestore(callExcalidrawTool)],
