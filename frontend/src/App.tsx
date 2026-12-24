@@ -36,6 +36,8 @@ import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
+import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
+import { watermarkPng } from './utils/watermarkPng'
 import { actionTarget, groupEvidenceTarget, hasTextBackground, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
@@ -109,6 +111,7 @@ interface ExportImageOptions {
   maxDimension?: number;
   frameId?: string;
   embedScene?: boolean;
+  watermark?: string;
 }
 
 interface WebSocketMessage {
@@ -1138,7 +1141,10 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   exportPadding: opts.padding,
                   exportingFrame
                 })
-                const svgString = new XMLSerializer().serializeToString(svg)
+                const serialized = new XMLSerializer().serializeToString(svg)
+                const svgString = opts.watermark
+                  ? watermarkSvg(serialized, opts.watermark, data.background !== false ? appState.viewBackgroundColor : null)
+                  : serialized
                 await fetch(`${canvasBase}/api/export/image/result`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -1149,19 +1155,29 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   })
                 })
               } else {
-                const blob = await exportToBlob({
+                let drawnScale = exportScale
+                const drawn = await exportToBlob({
                   elements: exportElements,
                   appState: exportAppState,
                   files,
                   mimeType: 'image/png',
                   // exportToCanvas takes the scale from here, not from appState.exportScale.
                   getDimensions: (width: number, height: number) => {
-                    const scale = Math.min(exportScale, (opts.maxDimension ?? Infinity) / Math.max(width, height))
+                    const whole = opts.watermark ? watermarkBox(width, height, opts.watermark) : { width, height }
+                    const scale = Math.min(exportScale, (opts.maxDimension ?? Infinity) / Math.max(whole.width, whole.height))
+                    drawnScale = scale
                     return { width: width * scale, height: height * scale, scale }
                   },
                   exportPadding: opts.padding,
                   exportingFrame
                 })
+                const blob = opts.watermark
+                  ? await watermarkPng(drawn, opts.watermark, {
+                    scale: drawnScale,
+                    background: data.background !== false ? appState.viewBackgroundColor : null,
+                    dark: exportAppState.exportWithDarkMode
+                  })
+                  : drawn
                 const reader = new FileReader()
                 reader.onload = async () => {
                   try {

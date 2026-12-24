@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { zipSync } from 'fflate'
 import { download } from '../utils/fileActions'
+import { WATERMARK_MAX_LENGTH } from '../../../src/core/watermark'
 import type { NavLink } from '../utils/navLinks'
 
 export interface ExportFrame { id: string; name: string }
@@ -33,13 +34,14 @@ async function render(base: string, body: Record<string, unknown>, signal?: Abor
   const response = await fetch(`${base}/api/export/image`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
   const data = await response.json().catch(() => null) as { success?: boolean; data?: string; format?: string; error?: string } | null
   if (!response.ok || !data?.success || !data.data) throw new Error(data?.error ?? 'Could not render the picture')
-  const bytes = Uint8Array.from(atob(data.data), (c) => c.charCodeAt(0))
-  return new Blob([bytes], { type: data.format === 'svg' ? 'image/svg+xml' : 'image/png' })
+  // SVG comes as text, PNG as base64.
+  if (data.format === 'svg') return new Blob([data.data], { type: 'image/svg+xml' })
+  return new Blob([Uint8Array.from(atob(data.data), (c) => c.charCodeAt(0))], { type: 'image/png' })
 }
 
-// null until the first value has held still.
-function useSettled(value: number | null): number | null {
-  const [settled, setSettled] = useState<number | null>(null)
+// `first` until the value has held still.
+function useSettled<T>(value: T, first: T): T {
+  const [settled, setSettled] = useState<T>(first)
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), 300)
     return () => clearTimeout(timer)
@@ -98,7 +100,18 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
   // Our own save is echoed back as a change: waiting for it to settle draws once, not twice.
-  const drawn = useSettled(saved ? revision : null)
+  const drawn = useSettled<number | null>(saved ? revision : null, null)
+  // null until typed in: the server then draws what it is configured with.
+  const [watermark, setWatermark] = useState<string | null>(null)
+  const [configured, setConfigured] = useState<{ watermark: string; fixed: boolean } | null>(null)
+  // Typing in it must not draw a preview for every letter.
+  const settledWatermark = useSettled(watermark, null)
+
+  useEffect(() => {
+    void fetch(`${base}/api/export/options`).then(async (response) => {
+      if (response.ok) setConfigured(await response.json() as { watermark: string; fixed: boolean })
+    }).catch(() => {})
+  }, [base])
 
   useEffect(() => { void save().finally(() => setSaved(true)) }, [])
 
@@ -114,12 +127,13 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
   const request = (): Record<string, unknown> => ({
     format, background, dark, scale: 2,
     embedScene: embedded,
+    ...(watermark === null ? {} : { watermark }),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
   })
   const filename = zipped ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
 
   // Drawn as the file will be, but at 1x and without the scene. Never by the browser tab, which would reload the canvas in every open page.
-  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node' })
+  const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node', ...(settledWatermark === null ? { watermark: undefined } : { watermark: settledWatermark }) })
   const shots: Shot[] = zipped
     ? frames.map((f) => ({ name: f.name, body: preview({ ...request(), frameId: f.id }) }))
     : [{ name: scope === 'frame' && frame ? frame.name : scope === 'selection' ? 'the selection' : 'the whole canvas', body: preview(request()) }]
@@ -196,6 +210,11 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
               <label><input type="radio" name="format" checked={format === 'svg'} onChange={() => setFormat('svg')} /> SVG</label>
               <label><input type="checkbox" checked={embedScene} disabled={format !== 'png'} onChange={(event) => setEmbedScene(event.target.checked)} /> Embed scene (the picture can be opened and edited again)</label>
               <label><input type="checkbox" checked={background} onChange={(event) => setBackground(event.target.checked)} /> Background</label>
+              {configured && !configured.fixed && (
+                <label className="dialog-field">Watermark
+                  <input type="text" value={watermark ?? configured.watermark} maxLength={WATERMARK_MAX_LENGTH} placeholder="None" onChange={(event) => setWatermark(event.target.value)} />
+                </label>
+              )}
             </fieldset>
             <div className="dialog-actions">
               <button className="btn-primary" disabled={busy} onClick={() => void run('download')}>Download</button>

@@ -381,6 +381,32 @@ await check('scene prep: merged label updates keep one bound label', async () =>
   assert.deepEqual(bindings, ['arrow:edge', 'text:box-label']);
 });
 
+await check('watermark: none unless asked for or configured; a strip under the picture, in SVG and PNG', async () => {
+  delete process.env.DAIGRAM_WATERMARK;
+  const box = { elements: [{ id: 'b', type: 'rectangle', x: 0, y: 0, width: 300, height: 100 }], files: {} };
+  const plain = await renderScene(box, { format: 'svg' });
+  assert.ok(!plain.data.includes('text-anchor="end"'));
+  const marked = await renderScene(box, { format: 'svg', watermark: '  Draft <1> &\n two\u0000 ' });
+  assert.ok(marked.data.includes('>Draft &lt;1&gt; &amp; two</text>'), 'one escaped line');
+  assert.ok(marked.data.includes('font-family: "Liberation Sans"'), 'its font is embedded');
+  assert.equal(marked.width, plain.width);
+  assert.equal(marked.height, plain.height + 24);
+  const png = async (options) => pngDimensions(Buffer.from((await renderScene(box, { format: 'png', scale: 2, ...options })).data, 'base64'));
+  const before = await png({});
+  assert.deepEqual(await png({ watermark: 'Draft' }), { width: before.width, height: before.height + 48 });
+  assert.ok((await png({ watermark: 'W'.repeat(60) })).width > before.width, 'a narrow picture is widened, not cut');
+  process.env.DAIGRAM_WATERMARK = 'From the host';
+  try {
+    assert.ok((await renderScene(box, { format: 'svg' })).data.includes('>From the host</text>'));
+    assert.equal((await renderScene(box, { format: 'svg', watermark: '' })).data, plain.data);
+    const embedded = Buffer.from((await renderScene(box, { format: 'png', embedScene: true })).data, 'base64');
+    assert.equal(JSON.parse(extractPngScene(embedded)).daigram.picture.watermark, 'From the host');
+  } finally {
+    delete process.env.DAIGRAM_WATERMARK;
+  }
+  fs.writeFileSync(path.join(outDir, 'watermark.svg'), marked.data);
+});
+
 await check('render time: warm render under 500 ms', async () => {
   const t0 = performance.now();
   await renderScene(scene, { format: 'png' });

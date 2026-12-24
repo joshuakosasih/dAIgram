@@ -129,3 +129,26 @@ test('opening the dialog in the middle of a line keeps what an agent just added'
   expect(await ids()).toContain('agent');
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
+
+test('a watermark typed in the export dialog is on the picture, from the server and from the tab', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'a', type: 'rectangle', x: 100, y: 100, width: 300, height: 100 }] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+
+  const render = async data => (await (await request.post('/api/export/image', { data: { renderer: 'browser', ...data } })).json()).data;
+  const plain = size(Buffer.from(await render({ format: 'png' }), 'base64'));
+  const marked = size(Buffer.from(await render({ format: 'png', watermark: 'Draft' }), 'base64'));
+  expect(marked).toEqual({ width: plain.width, height: plain.height + 24 });
+  expect(await render({ format: 'svg', watermark: 'Draft' })).toContain('>Draft</text>');
+
+  await page.getByRole('button', { name: 'File' }).click();
+  await page.getByRole('menuitem', { name: /Export/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export and share' });
+  await dialog.getByRole('radio', { name: 'SVG' }).check();
+  await dialog.getByRole('textbox', { name: 'Watermark' }).fill('Draft');
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()]);
+  const { readFileSync } = await import('node:fs');
+  expect(readFileSync(await download.path(), 'utf8')).toContain('>Draft</text>');
+});

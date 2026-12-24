@@ -68,7 +68,8 @@ const imageRenderParams = {
   padding: z.number().min(0).optional(),
   elementIds: z.array(z.string()).min(1).optional(),
   frameId: z.string().optional(),
-  embedScene: z.boolean().default(false)
+  embedScene: z.boolean().default(false),
+  watermark: z.string().max(200).optional()
 };
 
 // Points schema: accept both {x, y} objects and [x, y] tuples
