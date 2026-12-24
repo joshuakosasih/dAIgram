@@ -1,4 +1,5 @@
 import type { ServerElement } from '../types.js';
+import { isShapeKind } from './shapes.js';
 import { arrowEnds, arrowLabel, cross, labelAnchor, lettersOf, pathOf, segmentCrosses, type Box } from './layout-check.js';
 
 export interface Rect { x: number; y: number; width: number; height: number }
@@ -583,6 +584,8 @@ function tangles(path: readonly Point[], others: readonly Drawn[]): number {
   return count;
 }
 
+const boxy = (e: ServerElement): boolean => e.type === 'rectangle' && !isShapeKind(String((e.customData?.intent as { kind?: string } | undefined)?.kind));
+
 function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<string, ServerElement>): void {
   const all = [...elements.values()].filter(e => !e.isDeleted);
   const bound = new Map(all.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, e]));
@@ -608,8 +611,9 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
     const [clashed, tangled] = [clashes(one, others, solid), tangles(one.path, others)];
     if (!clashed) return false;
     for (const step of LABEL_STEPS) {
-      // A straight arrow is one run, so it is moved whole, its ends staying on the two sides they leave from.
-      const straight = one.path.length === 2;
+      // A straight arrow is one run, so it is moved whole, its ends staying on the two sides they leave from. Only between
+      // boxes: the outline of a diamond, an ellipse or a drawn shape falls away from its box's side.
+      const straight = one.path.length === 2 && ends.length === 2 && ends.every(boxy);
       for (let k = straight ? 0 : 1; k < (straight ? 1 : one.path.length - 2); k++) {
         // The stretch a trunk shares stays together.
         if (mine.get(id)!.customData?.trunk && tangles(one.path.slice(k, k + 2), others)) continue;

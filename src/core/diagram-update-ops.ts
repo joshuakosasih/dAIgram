@@ -475,7 +475,7 @@ export async function updateDiagram(args: unknown) {
         ...(colors.has(edge.to.id) ? { strokeColor: PALETTE[colors.get(edge.to.id)!].stroke } : {}),
         ...(edge.evidence ? { customData: { ...(heads.customData as object), evidence: edge.evidence } } : {}),
         ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
-        ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
+        ...(edge.style && (edge.style !== 'solid' || edge.relation) ? { strokeStyle: edge.style } : {}),
         ...(scope && !edge.across ? { frameId: scope.frame.id } : {})
       };
     })

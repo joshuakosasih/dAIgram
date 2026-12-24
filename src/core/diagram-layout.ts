@@ -94,6 +94,7 @@ const ROW_H = Math.ceil(SMALL * LINE_EM + 16);
 export const rowId = (table: string, index: number): string => `${table}:row-${index + 1}`;
 const GROUP_PAD = { top: 44, side: 24, bottom: 24 };
 const LOOP_ROOM = 40;
+const ZONE_FONT = 18;
 
 // What a shape means, kept on it so it can be read back (see diagram-extract.ts); the position and look stay the layout's.
 export const intent = (record: Record<string, string>): { customData: { intent: Record<string, string> } } => ({ customData: { intent: record } });
@@ -125,7 +126,8 @@ const RELATION_HEADS: Record<Relation, Record<string, unknown>> = {
 
 /** The arrowheads of an edge: an arrow at its end, those of its UML relation, or the crow's feet of its cardinality. */
 export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality' | 'relation'>): Record<string, unknown> {
-  if (edge.relation) return RELATION_HEADS[edge.relation];
+  // Recorded, since a dashed or dotted line does not say which of inheritance and implementation was meant.
+  if (edge.relation) return { ...RELATION_HEADS[edge.relation], ...intent({ relation: edge.relation }) };
   const { from, to } = edge.cardinality ?? {};
   if (!from && !to) return { endArrowhead: 'arrow' };
   return { startArrowhead: from ? CROWFOOT[from] : null, endArrowhead: to ? CROWFOOT[to] : null, ...intent({ ...(from ? { cardinalityFrom: from } : {}), ...(to ? { cardinalityTo: to } : {}) }) };
@@ -284,7 +286,7 @@ function jsonLines(value: unknown): string[] {
   return lines.length > MAX_JSON_LINES ? [...lines.slice(0, MAX_JSON_LINES), '…'] : lines;
 }
 
-interface ElkNode { id: string; x?: number; y?: number; width?: number; height?: number; children?: ElkNode[]; edges?: unknown[]; layoutOptions?: Record<string, string> }
+interface ElkNode { minWidth?: number; id: string; x?: number; y?: number; width?: number; height?: number; children?: ElkNode[]; edges?: unknown[]; layoutOptions?: Record<string, string> }
 interface Elk { layout(graph: unknown): Promise<ElkNode> }
 
 const require = createRequire(import.meta.url);
@@ -469,10 +471,17 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const toElk = (id: string): ElkNode => ({ id: `${prefix}${id}`, width: sized.get(id)!.width + 2 * room(`${prefix}${id}`).x, height: sized.get(id)!.height + 2 * room(`${prefix}${id}`).y });
   const groupIds = drawn.groups.map(g => `${prefix}${g.zone}`);
   const zoneNamed = new Map(drawn.groups.map(g => [g.zone, g]));
-  const toZone = (g: Plan['groups'][number]): ElkNode => ({
-    id: `${prefix}${g.zone}`, children: g.nodes.map(member => (zoneNamed.has(member) ? toZone(zoneNamed.get(member)!) : toElk(member))),
-    layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
-  });
+  // A zone is at least as wide as its title, even when all it holds is a marker.
+  const toZone = (g: Plan['groups'][number]): ElkNode => {
+    const members = g.nodes.map(member => (zoneNamed.has(member) ? toZone(zoneNamed.get(member)!) : toElk(member)));
+    const widestMember = Math.max(...members.map(m => m.minWidth ?? m.width!));
+    const title = Math.ceil(g.label.length * ZONE_FONT * CHAR_EM) + 28;
+    const side = Math.max(GROUP_PAD.side, Math.ceil((title - widestMember) / 2));
+    return {
+      id: `${prefix}${g.zone}`, children: members, minWidth: Math.max(title, widestMember + 2 * GROUP_PAD.side),
+      layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${side},bottom=${GROUP_PAD.bottom},right=${side}]` }
+    };
+  };
   const children: ElkNode[] = [
     ...drawn.groups.filter(g => !grouped.has(g.zone)).map(toZone),
     ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
@@ -521,7 +530,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       const color = PALETTE[group.color ?? 'gray'];
       zones.push({ id: node.id, type: 'rectangle', x, y, width: node.width ?? 0, height: node.height ?? 0, backgroundColor: color.fill, strokeColor: color.stroke, fillStyle: 'solid', opacity: 40, strokeStyle: 'dashed', roughness: 0, ...intent({ group: group.zone }) });
       // The size is given: the server does not measure text, and the router needs it to keep arrows off the title.
-      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: y + 10, width: Math.ceil(group.label.length * 18 * CHAR_EM), height: Math.ceil(18 * LINE_EM), text: group.label, fontSize: 18, strokeColor: color.stroke, ...intent({ part: 'label', group: group.zone }) });
+      zones.push({ id: `${prefix}${group.zoneLabel}`, type: 'text', x: x + 14, y: y + 10, width: Math.ceil(group.label.length * ZONE_FONT * CHAR_EM), height: Math.ceil(ZONE_FONT * LINE_EM), text: group.label, fontSize: ZONE_FONT, strokeColor: color.stroke, ...intent({ part: 'label', group: group.zone }) });
       for (const child of node.children ?? []) place(child, x, y);
       return;
     }
@@ -547,7 +556,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
     type: 'arrow', x: 0, y: 0, startElementId: endOf(edge.from, edge.fromColumn), endElementId: endOf(edge.to, edge.toColumn), elbowed: !tree, ...edgeHeads(edge),
     ...(tree ? { strokeColor: PALETTE[drawn.nodes.find(n => n.id === edge.to)!.color!].stroke } : {}),
     ...(edge.label ? { text: edge.label, fontSize: SMALL } : {}),
-    ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {})
+    ...(edge.style && (edge.style !== 'solid' || edge.relation) ? { strokeStyle: edge.style } : {})
   }));
   // The arrows are in the order of the edges.
   arrows.forEach((arrow, i) => { const evidence = drawn.edges[i]!.evidence; if (evidence) arrow.customData = { ...(arrow.customData as object), evidence }; });

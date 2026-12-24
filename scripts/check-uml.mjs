@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { routeArrowAround, spreadParallel } from '../dist/core/arrow-routing.js';
 import { layoutDiagram } from '../dist/core/diagram-layout.js';
 import { freePort } from './lib/free-port.mjs';
 
@@ -43,6 +44,27 @@ await check('a group inside a group is drawn inside it; a group in itself, or an
   for (const word of ['inside itself', 'no nodes']) assert.ok(bad.warnings.some(w => w.includes(word)), bad.warnings.join('; '));
   const joined = await layoutDiagram({ ...nested, edges: [{ from: 'system', to: 'api' }] });
   assert.ok(joined.warnings.some(w => w.includes('its own members')));
+});
+
+await check('a title wider than what its group holds widens the zone, whether it holds one marker or two', async () => {
+  for (const ids of [['s'], ['s', 't']]) {
+    const laid = await layoutDiagram({ nodes: ids.map(id => ({ id, kind: 'start' })), groups: [{ label: 'A rather long group title', nodes: ids }] });
+    const [zone, title] = ['group-1', 'group-1-label'].map(id => laid.elements.find(e => e.id === id));
+    assert.ok(title.x + title.width <= zone.x + zone.width, `${ids.length}: ${title.x + title.width} > ${zone.x + zone.width}`);
+  }
+});
+
+await check('a straight arrow is not slid off the outline of a diamond to clear a label', async () => {
+  const shape = (id, type, x, y) => ({ id, type, x, y, width: 160, height: 100 });
+  const arrow = (id, from, to, label) => ({ id, type: 'arrow', x: 0, y: 0, elbowed: true, start: { id: from }, end: { id: to }, label: { text: label } });
+  for (const type of ['diamond', 'ellipse']) {
+    const a = shape('a', type, 0, 0), b = shape('b', type, 0, 300);
+    const arrows = [arrow('one', 'a', 'b', 'a longer label'), arrow('two', 'b', 'a', 'another label')];
+    const all = new Map([a, b, ...arrows].map(e => [e.id, e]));
+    for (const each of arrows) routeArrowAround(each, all.get(each.start.id), all.get(each.end.id), all.values());
+    spreadParallel(arrows, all);
+    for (const each of arrows) assert.ok(Math.abs(each.x - 80) <= 16, `${type}: ${each.x}`);
+  }
 });
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -122,6 +144,27 @@ try {
     assert.equal((await tool('diff_diagram', nested)).same, true);
     const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
     assert.match(mermaid, /subgraph g1\["System"\]\n {4}web\["web"\]\n {4}subgraph g2\["Backend"\]\n {6}api/);
+  });
+  await check('inheritance drawn dashed and implementation drawn dotted or solid are read back as what they are', async () => {
+    for (const [relation, style] of [['inheritance', 'dashed'], ['implementation', 'dotted'], ['implementation', 'solid']]) {
+      await clear();
+      const spec = { ...classes, edges: [{ from: 'circle', to: 'shape', relation, style }] };
+      await tool('layout_diagram', spec);
+      assert.equal((await tool('extract_diagram', {})).edges[0].relation, relation, `${relation} ${style}`);
+      assert.equal((await tool('diff_diagram', spec)).same, true, `${relation} ${style}`);
+    }
+  });
+
+  await check('two drawings whose groups share ids are read with ids of their own, and written as Mermaid', async () => {
+    await clear();
+    await tool('layout_diagram', nested);
+    const first = await scene();
+    const copy = first.filter(e => e.type !== 'arrow').map(e => ({ ...e, id: `copy-${e.id}`, x: e.x + 2000, boundElements: null }));
+    await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: copy }) });
+    const diagram = await tool('extract_diagram', {});
+    assert.equal(new Set(diagram.groups.map(g => g.id)).size, 4);
+    const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
+    assert.equal(mermaid.match(/subgraph/g).length, 4);
   });
 } finally {
   child.kill('SIGTERM');

@@ -1,5 +1,5 @@
 import type { ServerElement } from '../types.js';
-import { CARDINALITIES, isCard, wrapDecision } from './diagram-layout.js';
+import { CARDINALITIES, isCard, RELATIONS, wrapDecision } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality, Relation } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
@@ -24,7 +24,7 @@ const evidenceOn = (element: ServerElement): { evidence?: Evidence } => {
 // A start or end marker of a state diagram is a small ellipse with no text.
 const MARKER_SIZE = 40;
 
-interface Intent { id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string }
+interface Intent { id?: string; label?: string; kind?: string; part?: string; group?: string; column?: string; cardinalityFrom?: string; cardinalityTo?: string; relation?: string }
 type Loose = ServerElement & { label?: { text?: string }; text?: string; startArrowhead?: string | null; endArrowhead?: string | null; name?: string };
 
 const intentOf = (element: ServerElement): Intent => {
@@ -271,7 +271,15 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
 
   const edges: ExtractedEdge[] = [];
   // An arrow can end at a group's frame: that end is the group's id.
-  const groupOfZone = new Map(zones.map(zone => [zone.id, intentOf(zone).group!]));
+  // Two drawings, or a copy, repeat a group's id: each zone gets one of its own.
+  const takenGroups = new Set<string>();
+  const groupOfZone = new Map(zones.map(zone => {
+    const own = intentOf(zone).group!;
+    let id = own;
+    for (let n = 2; takenGroups.has(id); n++) id = `${own}-${n}`;
+    takenGroups.add(id);
+    return [zone.id, id];
+  }));
   const endOf = (shape: string | null | undefined): string | undefined => (shape ? nodeOfElement.get(shape) ?? groupOfZone.get(shape) : undefined);
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
@@ -297,7 +305,9 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ? [cardinalityOf(recorded.cardinalityTo, fromHead), cardinalityOf(recorded.cardinalityFrom, toHead)]
       : [cardinalityOf(recorded.cardinalityFrom, fromHead), cardinalityOf(recorded.cardinalityTo, toHead)];
     const cardinality = { ...(fromCardinality ? { from: fromCardinality } : {}), ...(toCardinality ? { to: toCardinality } : {}) };
-    const relation: Relation | undefined = toHead === 'triangle_outline' ? (arrow.strokeStyle === 'dashed' ? 'implementation' : 'inheritance')
+    // The heads say what relation is drawn now; the record only tells apart the two that share a head.
+    const meant = RELATIONS.find(r => r === recorded.relation && (r === 'inheritance' || r === 'implementation'));
+    const relation: Relation | undefined = toHead === 'triangle_outline' ? meant ?? (arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? 'implementation' : 'inheritance')
       : fromHead === 'diamond' ? 'composition' : fromHead === 'diamond_outline' ? 'aggregation' : undefined;
     const special = { ...(fromHead && !PLAIN_HEADS.has(fromHead) ? { from: fromHead } : {}), ...(toHead && !PLAIN_HEADS.has(toHead) ? { to: toHead } : {}) };
     edges.push({
@@ -321,10 +331,10 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   const startY = (id: string): number => { const e = byElement.get(id)!; return e.y + (e.points?.[0]?.[1] ?? 0); };
   if (sequence) edges.sort((a, b) => startY(a.element) - startY(b.element));
   const groups: ExtractedGroup[] = zones.map(zone => {
-    const id = intentOf(zone).group!;
+    const id = groupOfZone.get(zone.id)!;
     const members = nodes.filter(node => holds(zone, byElement.get(node.element)!)).map(node => node.id);
     const around = zones.filter(other => other !== zone && encloses(other, zone) && area(other) > area(zone)).sort((a, b) => area(a) - area(b))[0];
-    return { id, label: String(partOf(zone, 'label', 'group')?.text ?? '').trim() || id, nodes: members, element: zone.id, ...(around ? { parent: intentOf(around).group! } : {}) };
+    return { id, label: String(partOf(zone, 'label', 'group')?.text ?? '').trim() || id, nodes: members, element: zone.id, ...(around ? { parent: groupOfZone.get(around.id)! } : {}) };
   });
 
   const spread = (pick: (e: ServerElement) => number): number => {
