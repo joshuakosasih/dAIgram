@@ -7,6 +7,7 @@ import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import WebSocket from 'ws';
 import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
