@@ -243,6 +243,16 @@ await check('hatching is measured by its strokes: a thin pen, points larger than
   }
 });
 
+await check('a fill style the editor does not offer is drawn as hachure, and counted', async () => {
+  for (const fillStyle of ['dashed', 'zigzag-line', 'dots']) {
+    const box = (size, strokeWidth) => ({ elements: [corner('a', 0, 0, { width: size, height: size, strokeWidth, backgroundColor: '#ffc9c9', fillStyle })], files: {} });
+    assert.equal((await prepareScene(box(60, 2).elements))[0].fillStyle, 'hachure', fillStyle);
+    await renderScene(box(60, 0.00001), { format: 'svg' });
+    await renderScene(box(5600, 2), { format: 'svg' });
+    await assert.rejects(renderScene(box(3e6, 2), { format: 'svg' }), RenderError, fillStyle);
+  }
+});
+
 await check('a frame export counts only the hatching on the frame', async () => {
   const fill = { backgroundColor: '#ffc9c9', fillStyle: 'hachure' };
   const elements = [{ id: 'f', type: 'frame', x: 0, y: 0, width: 300, height: 200 }, corner('in', 20, 20, { ...fill, frameId: 'f' }), corner('out', 5000, 5000, { ...fill, width: 3e6, height: 3e6 })];

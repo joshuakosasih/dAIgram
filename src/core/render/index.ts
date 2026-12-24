@@ -136,18 +136,13 @@ function hatchStrokes(element: Record<string, any>): number {
   const { type, fillStyle, backgroundColor, points } = element;
   if (fillStyle === 'solid' || !backgroundColor || backgroundColor === 'transparent' || type === 'text' || type === 'image' || type === 'frame' || type === 'magicframe') return 0;
   const gap = Math.max(element.strokeWidth * 4, 0.1);
-  let width = Math.abs(element.width);
-  let height = Math.abs(element.height);
   // Half the way round, as `width + height` is for a box. A line or freehand stroke is filled from its points, whatever size it declares.
-  let reach = width + height;
+  let reach = Math.abs(element.width) + Math.abs(element.height);
   if (points) {
     const [xs, ys] = [0, 1].map(axis => points.map((p: number[]) => p[axis]!)) as [number[], number[]];
-    const span = (values: number[]) => values.reduce((max, v) => Math.max(max, v), -Infinity) - values.reduce((min, v) => Math.min(min, v), Infinity);
     const travel = (values: number[]) => values.reduce((sum, v, i) => sum + Math.abs(v - values.at(i - 1)!), 0);
-    [width, height] = [span(xs), span(ys)];
     reach = (travel(xs) + travel(ys)) / 2;
   }
-  if (fillStyle === 'dots' || fillStyle === 'dashed' || fillStyle === 'zigzag-line') return (width * height) / (gap * gap);
   return (reach / gap) * (fillStyle === 'cross-hatch' ? 2 : 1);
 }
 
