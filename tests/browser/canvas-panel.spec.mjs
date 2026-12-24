@@ -341,38 +341,36 @@ test('a host can name the app', async ({ page }) => {
   await expect(page).toHaveTitle('Acme board');
 });
 
-test('a page whose session ended says so and links to the host\'s sign-in', async ({ page }) => {
-  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], signIn: '/login' } }));
-  let ended = false;
-  let open;
-  await page.route('**/api/mode', route => (ended ? route.fulfill({ status: 401, json: { success: false } }) : route.continue()));
-  await page.routeWebSocket(/.*/, ws => {
-    if (ended) { ws.close({ code: 1006 }); return; }
-    ws.connectToServer();
-    open = ws;
-  });
-  await page.goto('/');
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
-  ended = true;
-  await open.close({ code: 4000 });
-  const alert = page.getByRole('alert').filter({ hasText: 'signed out' });
-  await expect(alert.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
-  ended = false;
-  await expect(alert).toBeHidden();
-});
-
 const signedOutAlert = page => page.getByRole('alert').filter({ hasText: 'signed out' });
 
 // Lets a test close the page's socket and keep it closed, or not.
 async function socketControl(page) {
-  const control = { refused: false, open: null };
+  const control = { refused: false, open: null, attempts: 0 };
   await page.routeWebSocket(/.*/, ws => {
+    control.attempts++;
     if (control.refused) { ws.close({ code: 1006 }); return; }
     ws.connectToServer();
     control.open = ws;
   });
   return control;
 }
+
+test('a page whose session ended says so and links to the host\'s sign-in', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], signIn: '/login' } }));
+  let ended = false;
+  await page.route('**/api/mode', route => (ended ? route.fulfill({ status: 401, json: { success: false } }) : route.continue()));
+  const socket = await socketControl(page);
+  await page.goto('/');
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  ended = true;
+  socket.refused = true;
+  await socket.open.close({ code: 4000 });
+  const alert = signedOutAlert(page);
+  await expect(alert.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  ended = false;
+  socket.refused = false;
+  await expect(alert).toBeHidden();
+});
 
 test('the signed-out notice goes when a save is taken again, the socket having stayed open', async ({ page }) => {
   let status = 401;
@@ -415,8 +413,11 @@ test('a viewer whose link stops working is not told they are signed out', async 
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   revoked = true;
   socket.refused = true;
+  const before = socket.attempts;
   await socket.open.close({ code: 4000 });
-  await expect.poll(() => asked).toBeGreaterThan(1);
+  // Two more tries to connect: the closes before them have been dealt with.
+  await expect.poll(() => socket.attempts).toBeGreaterThan(before + 1);
+  expect(asked).toBe(0);
   await expect(signedOutAlert(page)).toHaveCount(0);
 });
 

@@ -553,7 +553,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       }
 
       // A socket cannot say why it was refused, and a host's ended session stops every save: ask over HTTP.
-      void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
+      // Not for a viewer, who has nothing to save: their 401 is a revoked link, not an ended session.
+      if (!readOnly) void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
         .then((response) => { if (websocketRef.current === socket) setSignedOut(response.status === 401) })
         .catch(() => {})
 
@@ -1700,8 +1701,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         </div>
       )}
 
-      {/* A viewer has nothing to save: their 401 is a revoked link, not an ended session. */}
-      {signedOut && !readOnly && (
+      {signedOut && (
         <div className="scene-load-status" role="alert">
           <span>You are signed out. Changes made here are not saved until you sign in again.</span>
           {host?.signIn

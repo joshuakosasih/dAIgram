@@ -16,7 +16,8 @@ export interface Host {
 
 const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
 
-// A host in front of the canvas can answer /api/nav with links for the signed-in user; without one there are none.
+// A host in front of the canvas can answer /api/nav with links for the signed-in user, its name and its sign-in page;
+// without one there are none.
 export async function fetchHost(): Promise<Host> {
   try {
     const response = await fetch('/api/nav', { signal: AbortSignal.timeout(5000) })
