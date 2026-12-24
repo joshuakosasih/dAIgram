@@ -1,6 +1,8 @@
 export async function paintedBox(page, rgb) {
   return page.evaluate(([r, g, b]) => {
     const canvas = document.querySelector('canvas.static');
+    // Not there yet: the page asks the server what it may do before it draws.
+    if (!canvas) return null;
     const { width, height } = canvas;
     const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
     const origin = canvas.getBoundingClientRect();
