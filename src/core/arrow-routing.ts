@@ -1,5 +1,5 @@
 import type { ServerElement } from '../types.js';
-import { arrowEnds } from './layout-check.js';
+import { arrowEnds, arrowLabel, cross, labelAnchor, lettersOf, pathOf, segmentCrosses, type Box } from './layout-check.js';
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export type Point = [number, number];
@@ -327,7 +327,10 @@ const END_GAP = 14;
 const END_MARGIN = 10;
 const END_NEAR = 12;
 
-interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; from: number; toward: number; side: number; bend: number; first: boolean }
+// Arrows meet a side at the same distance from it, give or take a rounded coordinate.
+const END_DEPTH = 2;
+
+interface End { arrow: ServerElement; shape: ServerElement; vertical: boolean; across: number; along: number; toward: number; first: boolean }
 
 function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string, ServerElement>): void {
   const groups = new Map<string, End[]>();
@@ -343,27 +346,26 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
       if (!shape || shape.type === 'diamond' || shape.type === 'ellipse' || (at[0] !== next[0] && at[1] !== next[1])) continue;
       const vertical = at[0] === next[0];
       const [across, along] = vertical ? [at[0], at[1]] : [at[1], at[0]];
-      const key = `${shape.id}|${vertical}|${Math.round(along)}`;
+      const key = `${shape.id}|${vertical}`;
       if (!groups.has(key)) groups.set(key, []);
       // Where the arrow is going, across the side: the end that goes furthest one way takes the place furthest that way.
       const other = shapes.get((first ? ends[1] : ends[0]) ?? '');
       const toward = other ? (vertical ? other.x + (other.width ?? 0) / 2 : other.y + (other.height ?? 0) / 2) : vertical ? further[0] : further[1];
-      // Which way the path came from along the side (-1 before it, 1 after it, 0 straight in), and how far out its last bend is.
-      const [side, bend] = [Math.sign((vertical ? further[0] : further[1]) - across), vertical ? Math.abs(next[1] - at[1]) : Math.abs(next[0] - at[0])];
-      groups.get(key)!.push({ arrow, shape, vertical, across, from: vertical ? further[0] : further[1], toward, side, bend, first });
+      groups.get(key)!.push({ arrow, shape, vertical, across, along, toward, first });
     }
   }
   // Ends on one side of a shape that lie within a few px of each other are one fan, though the router put them at slightly
   // different places: left apart, a straight arrow and a bent one that meet there would cross.
-  const fans: End[][] = [];
-  for (const group of groups.values()) {
-    let fan: End[] = [];
-    for (const end of group.sort((a, b) => a.across - b.across)) {
-      if (fan.length && end.across - fan.at(-1)!.across > END_NEAR) { fans.push(fan); fan = []; }
-      fan.push(end);
+  const clusters = (ends: End[], at: (end: End) => number, reach: number): End[][] => {
+    const out: End[][] = [];
+    for (const end of [...ends].sort((a, b) => at(a) - at(b))) {
+      const last = out.at(-1);
+      if (last && at(end) - at(last.at(-1)!) <= reach) last.push(end);
+      else out.push([end]);
     }
-    fans.push(fan);
-  }
+    return out;
+  };
+  const fans = [...groups.values()].flatMap(group => clusters(group, end => end.along, END_DEPTH).flatMap(level => clusters(level, end => end.across, END_NEAR)));
   for (const fan of fans) {
     if (fan.length < 2) continue;
     const { shape, vertical } = fan[0]!;
@@ -380,16 +382,25 @@ function spreadEnds(arrows: readonly ServerElement[], shapes: ReadonlyMap<string
       return target >= farLo + 4 && target <= farHi - 4;
     };
     const clamp = (target: number): number => Math.max(lo + END_MARGIN, Math.min(hi - END_MARGIN, target));
+    // Read now, not when the ends were collected: placing the fan at an arrow's other end can have moved its path.
+    // Which way the path comes from along the side (-1 before it, 1 after it, 0 straight in), and how far out its last bend is.
+    const keys = new Map(fan.map(end => {
+      const path = paths.get(end.arrow)!;
+      const [at, next, further] = end.first ? [path[0]!, path[1]!, path[2] ?? path[0]!] : [path.at(-1)!, path.at(-2)!, path.at(-3) ?? path.at(-1)!];
+      const axis = end.vertical ? 0 : 1;
+      return [end, { from: further[axis], side: Math.sign(further[axis] - at[axis]), bend: Math.abs(next[1 - axis]! - at[1 - axis]!) }];
+    }));
+    const key = (end: End) => keys.get(end)!;
     // Arrows that come from before the side take the places nearest its start, the inner bend first, so each outer one runs round
     // the inner; those from after take the later places, the outer bend first. Otherwise two bends cross.
-    const sorted = fan.sort((a, b) => a.side - b.side || (a.side > 0 ? b.bend - a.bend : a.bend - b.bend) || a.from - b.from || a.toward - b.toward);
+    const sorted = fan.sort((a, b) => key(a).side - key(b).side || (key(a).side > 0 ? key(b).bend - key(a).bend : key(a).bend - key(b).bend) || key(a).from - key(b).from || a.toward - b.toward);
     const targets = new Map<End, number>(sorted.map((end, i) => [end, clamp(across + (i - (fan.length - 1) / 2) * gap)]));
     const stuck = sorted.filter(end => !reach(end, targets.get(end)!));
     if (stuck.length) {
       // What cannot move stays; the others take the places on the side they come from, nearest the stuck one first.
       const fixed = stuck[0]!.across;
       stuck.forEach(end => targets.set(end, end.across));
-      const [before, after] = [sorted.filter(end => !stuck.includes(end) && end.from < fixed).reverse(), sorted.filter(end => !stuck.includes(end) && end.from >= fixed)];
+      const [before, after] = [sorted.filter(end => !stuck.includes(end) && key(end).from < fixed).reverse(), sorted.filter(end => !stuck.includes(end) && key(end).from >= fixed)];
       // Close to the edge of the side if need be: a place nearer the stuck arrow than the margin still beats crossing it.
       const close = (target: number): number => Math.max(lo + 4, Math.min(hi - 4, target));
       before.forEach((end, j) => targets.set(end, close(fixed - (j + 1) * gap)));
@@ -456,6 +467,107 @@ export function spreadParallel(routed: readonly ServerElement[], shapes: Readonl
     const moved = paths[i]!.map(([x, y], k): Point => [x + shift[i]![k]![0], y + shift[i]![k]![1]]);
     if (keepsShape(paths[i]!, moved)) setPath(arrow, moved);
   });
+  clearLabels(routed, shapes);
+}
+
+// The editor puts a label on the middle of its arrow, where another arrow, a label or a shape may already be. A run of one of
+// the arrows involved is then slid sideways, by the least that leaves fewer such clashes; the ends stay where they are.
+const LABEL_STEPS = [8, 16, 24, 32, 40, 48, 64].flatMap(step => [step, -step]);
+const LABEL_PASSES = 3;
+// What a slid run does not newly come within of a shape, and what the run at an end keeps for its arrowhead.
+const LABEL_CLEARANCE = 8;
+const LABEL_END_RUN = 16;
+// Two runs this close that overlap read as one line.
+const SAME_LINE = 6;
+
+interface Drawn { path: Point[]; size: { w: number; h: number } | null }
+
+const labelAt = ({ path, size }: Drawn): Box | null => {
+  if (!size) return null;
+  const [x, y] = labelAnchor(path);
+  return lettersOf({ x: x - size.w / 2, y: y - size.h / 2, w: size.w, h: size.h });
+};
+const through = (path: readonly Point[], box: Box): boolean => path.slice(1).some((p, i) => segmentCrosses(path[i]!, p, box));
+const meets = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// What one arrow and its label run into, and what of that is another arrow's doing.
+function clashes(one: Drawn, others: readonly Drawn[], solid: readonly Box[]): number {
+  const box = labelAt(one);
+  let count = box ? solid.filter(s => meets(box, s)).length : 0;
+  for (const other of others) {
+    const theirs = labelAt(other);
+    if (box && through(other.path, box)) count++;
+    if (theirs && through(one.path, theirs)) count++;
+    if (box && theirs && meets(box, theirs)) count++;
+  }
+  return count;
+}
+
+// How many times a path crosses the others, or lies along one of them.
+function tangles(path: readonly Point[], others: readonly Drawn[]): number {
+  let count = 0;
+  path.slice(1).forEach((b, i) => {
+    const a = path[i]!;
+    const axis = a[0] === b[0] ? 0 : 1;
+    for (const { path: line } of others) {
+      line.slice(1).forEach((d, k) => {
+        const c = line[k]!;
+        if (cross(a, b, c, d)) count++;
+        else if (c[axis] === d[axis] && Math.abs(c[axis] - a[axis]) < SAME_LINE && Math.min(Math.max(a[1 - axis]!, b[1 - axis]!), Math.max(c[1 - axis]!, d[1 - axis]!)) - Math.max(Math.min(a[1 - axis]!, b[1 - axis]!), Math.min(c[1 - axis]!, d[1 - axis]!)) >= SPREAD_MIN_OVERLAP) count++;
+      });
+    }
+  });
+  return count;
+}
+
+function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<string, ServerElement>): void {
+  const all = [...elements.values()].filter(e => !e.isDeleted);
+  const bound = new Map(all.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, e]));
+  const drawn = new Map(all.filter(e => e.type === 'arrow').map(e => {
+    const path = pathOf(e);
+    const drawing: Drawn = { path, size: path.length < 2 ? null : arrowLabel(e, bound.get(e.id)) };
+    return [e.id, drawing] as const;
+  }));
+  if (![...drawn.values()].some(d => d.size)) return;
+  const shapes = all.filter(e => SHAPE_TYPES.has(e.type) || e.type === 'image' || (e.type === 'text' && !e.containerId));
+  const mine = new Map(movable.filter(a => drawn.has(a.id)).map(a => [a.id, a]));
+
+  // Slides one run of one arrow when that leaves fewer clashes and no more crossings.
+  const slide = (id: string): boolean => {
+    const one = drawn.get(id)!;
+    const others = [...drawn].filter(([other]) => other !== id).map(([, d]) => d);
+    const ends = arrowEnds(mine.get(id)!).flatMap(end => (end && elements.has(end) ? [elements.get(end)!] : []));
+    // A zone holding one of the arrow's own shapes is behind it; any other shape is in the way, whatever it holds.
+    const solid = shapes.filter(s => !ends.some(end => end.id !== s.id && contains(rectOf(s), rectOf(end)))).map((s): Box => ({ x: s.x, y: s.y, w: s.width ?? 0, h: s.height ?? 0 }));
+    const grown = solid.map(s => ({ x: s.x - LABEL_CLEARANCE, y: s.y - LABEL_CLEARANCE, w: s.w + 2 * LABEL_CLEARANCE, h: s.h + 2 * LABEL_CLEARANCE }));
+    // Shape by shape: clearing one is no excuse for running into another.
+    const barred = [...solid, ...grown].filter(box => !through(one.path, box));
+    const [clashed, tangled] = [clashes(one, others, solid), tangles(one.path, others)];
+    if (!clashed) return false;
+    for (const step of LABEL_STEPS) {
+      for (let k = 1; k < one.path.length - 2; k++) {
+        // The stretch a trunk shares stays together.
+        if (mine.get(id)!.customData?.trunk && tangles(one.path.slice(k, k + 2), others)) continue;
+        const axis = one.path[k]![0] === one.path[k + 1]![0] ? 0 : 1;
+        const path = one.path.map((point): Point => [...point]);
+        path[k]![axis] += step;
+        path[k + 1]![axis] += step;
+        const shortened = [[0, 1], [path.length - 2, path.length - 1]].some(([i, j]) => length([path[i!]!, path[j!]!]) < Math.min(LABEL_END_RUN, length([one.path[i!]!, one.path[j!]!])));
+        if (shortened || !keepsShape(one.path, path) || barred.some(box => through(path, box)) || tangles(path, others) > tangled) continue;
+        if (clashes({ ...one, path }, others, solid) >= clashed) continue;
+        one.path = path;
+        setPath(mine.get(id)!, path);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (let pass = 0; pass < LABEL_PASSES; pass++) {
+    let moved = false;
+    for (const id of mine.keys()) moved = slide(id) || moved;
+    if (!moved) return;
+  }
 }
 
 // Moving a run shortens or lengthens the runs beside it: the path must keep every run pointing the way it did and long

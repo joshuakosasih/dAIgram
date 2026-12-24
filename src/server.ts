@@ -31,6 +31,7 @@ import { z } from 'zod';
 import WebSocket from 'ws';
 import { isMainModule } from './core/entry.js';
 import { packageVersion } from './core/version.js';
+import { prepareFeedback } from './core/feedback.js';
 import { shapeLibrary } from './core/shape-library.js';
 import { createCommentRouter } from './core/comments.js';
 import { createAiRouter } from './ai/routes.js';
@@ -606,7 +607,12 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       // The size kept is that of the old text: a label in a shape loses it, so the checker wraps it to the shape; a free text gets an estimate.
       if (updatedElement.text !== existingElement.text && !['width', 'height'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
         if (updatedElement.containerId) { delete updatedElement.width; delete updatedElement.height; }
-        else Object.assign(updatedElement, estimatedTextSize(String(updatedElement.text ?? ''), Number(updatedElement.fontSize ?? 20)));
+        else {
+          // A text kept to a width wraps to it, so only its height follows the text.
+          const fixed = (updatedElement as { autoResize?: boolean }).autoResize === false && updatedElement.width ? updatedElement.width : undefined;
+          const size = estimatedTextSize(String(updatedElement.text ?? ''), Number(updatedElement.fontSize ?? 20), fixed);
+          Object.assign(updatedElement, fixed ? { height: size.height } : size);
+        }
       }
     }
 
@@ -1914,26 +1920,47 @@ app.get('/api/evidence', (_req: Request, res: Response) => {
   res.json({ urlTemplate: process.env.DAIGRAM_EVIDENCE_URL || null });
 });
 
+const healthOf = (canvas: Canvas) => ({
+  status: 'healthy',
+  version: packageVersion(),
+  timestamp: new Date().toISOString(),
+  canvas: canvas.id,
+  elements_count: canvas.elements.size,
+  websocket_clients: clientsOf(canvas).size,
+  // Image renderers available right now: headless (always, in-process) and
+  // the number of browser tabs that can render on request
+  renderers: { node: true, browser: clientsOf(canvas).size },
+  ...(durableStateEnabled() ? { durable_state_enabled: true } : {}),
+  // Identity for `stop`: it must only ever signal a process that both
+  // identifies as this service AND self-reports its pid — never a pid
+  // from a stale pidfile or an unrelated app squatting on the port.
+  service: 'daigram-canvas',
+  pid: process.pid
+});
+
 // Health check endpoint
 app.get('/health', (req: Request, res: Response) => {
-  const canvas = req.canvas;
-  res.json({
-    status: 'healthy',
-    version: packageVersion(),
-    timestamp: new Date().toISOString(),
-    canvas: canvas.id,
-    elements_count: canvas.elements.size,
-    websocket_clients: clientsOf(canvas).size,
-    // Image renderers available right now: headless (always, in-process) and
-    // the number of browser tabs that can render on request
-    renderers: { node: true, browser: clientsOf(canvas).size },
-    ...(durableStateEnabled() ? { durable_state_enabled: true } : {}),
-    // Identity for `stop`: it must only ever signal a process that both
-    // identifies as this service AND self-reports its pid — never a pid
-    // from a stale pidfile or an unrelated app squatting on the port.
-    service: 'daigram-canvas',
-    pid: process.pid
-  });
+  res.json(healthOf(req.canvas));
+});
+
+// A GitHub issue takes 65,536 characters; this leaves room for the diagnostics.
+const MAX_FEEDBACK_CHARS = 60_000;
+
+// The page's Feedback form. It only writes the report up (see core/feedback.ts): the person reads it and sends it from their browser.
+app.post('/api/feedback', async (req: Request, res: Response) => {
+  const { text, title, diagnostics } = (req.body ?? {}) as { text?: unknown; title?: unknown; diagnostics?: unknown };
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ success: false, error: 'Write the feedback first' });
+  if (text.length > MAX_FEEDBACK_CHARS) return res.status(413).json({ success: false, error: `Feedback is limited to ${MAX_FEEDBACK_CHARS} characters` });
+  try {
+    const result = await prepareFeedback(text, typeof title === 'string' ? title : undefined, {
+      diagnose: diagnostics !== false,
+      source: { health: healthOf(req.canvas), browser: req.get('user-agent') }
+    });
+    res.json({ success: true, ...result });
+  } catch (error) {
+    logger.error('Preparing feedback failed:', error);
+    res.status(500).json({ success: false, error: (error as Error).message });
+  }
 });
 
 // Sync status endpoint

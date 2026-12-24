@@ -52,6 +52,7 @@ import { canvasBaseOf } from './utils/canvasPath'
 import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
+import { FeedbackDialog } from './components/FeedbackDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { NavLink } from './utils/navLinks'
@@ -1451,6 +1452,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const sceneReady = !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'
   // Excalidraw owns the theme: onChange copies it back to the prop and storage. Setting the prop here would be undone by that.
   const toggleTheme = (): void => {
@@ -1494,6 +1496,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onClose={() => setExportOpen(false)}
         />
       )}
+      {feedbackOpen && <FeedbackDialog base={canvasBase} onClose={() => setFeedbackOpen(false)} />}
       {compact ? (
         <CompactBar
           panelOpen={canvasPanelOpen}
@@ -1504,7 +1507,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           aiOpen={aiOpen}
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
-          menuItems={[...fileItems, ...settingsItems]}
+          menuItems={[...fileItems, ...settingsItems, { label: 'Feedback…', run: () => setFeedbackOpen(true) }]}
           navLinks={navLinks}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
@@ -1524,6 +1527,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </button>
             <HeaderMenu label="File" items={fileItems} links={fileLinks} />
             <HeaderMenu label="Settings" items={settingsItems} links={[]} />
+            <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>
             <h1>daigram</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
@@ -1665,8 +1669,6 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
               event.stopPropagation()
             }
           }}
-          // A file dropped in from outside comes with no pointer or key event, and its scene must be saved all the same.
-          onDropCapture={() => { userInteractedRef.current = true }}
           onPointerDownCapture={(event) => {
             userInteractedRef.current = true
             const api = excalidrawAPIRef.current
@@ -1715,6 +1717,13 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             }, 30)
           }}
           onKeyDownCapture={() => {
+            userInteractedRef.current = true
+          }}
+          // A file can be dropped, or pasted, on a page that has had no click or key.
+          onDropCapture={() => {
+            userInteractedRef.current = true
+          }}
+          onPasteCapture={() => {
             userInteractedRef.current = true
           }}
           style={{ width: '100%', height: '100%' }}
