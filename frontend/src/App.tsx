@@ -7,7 +7,8 @@ import {
   exportToBlob,
   exportToSvg,
   elementsOverlappingBBox,
-  useHandleLibrary
+  useHandleLibrary,
+  getCommonBounds
 } from '@excalidraw/excalidraw'
 import type { ExcalidrawElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 import { containerAt } from './utils/containerAt'
@@ -54,6 +55,7 @@ import { canvasBaseOf } from './utils/canvasPath'
 import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
+import { FeedbackDialog } from './components/FeedbackDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { NavLink } from './utils/navLinks'
@@ -373,19 +375,24 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
     } else if (!openedOnContentRef.current) {
       // After the render this load causes: until then the editor is in view mode and has no toolbar.
       setTimeout(() => {
-        // Content past the screen or behind the toolbar on first open reads as cut off; a view that already shows it all stays put. Frames keep their own view.
+        // Content past the screen or behind the toolbar on first open reads as cut off. Frames keep their own view, unless it would show nothing at all.
         const content = api.getSceneElements()
         const { scrollX, scrollY, zoom, width, height } = api.getAppState()
-        const bar = toolbarBox()
-        const boxes = content.map((e) => {
-          const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
-          return { left, top, right: left + e.width * zoom.value, bottom: top + e.height * zoom.value }
-        })
+        // x/y is an arrow's first point, not its corner.
+        const onScreen = (e: ExcalidrawElement) => {
+          const [x1, y1, x2, y2] = getCommonBounds([e])
+          return { left: (x1 + scrollX) * zoom.value, top: (y1 + scrollY) * zoom.value, right: (x2 + scrollX) * zoom.value, bottom: (y2 + scrollY) * zoom.value }
+        }
+        const boxes = content.map(onScreen)
         const offScreen = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
+        const bar = toolbarBox()
         const covered = !!bar && boxes.some((b) => b.left < bar.right && b.right > bar.left && b.top < bar.bottom && b.bottom > bar.top)
-        if ((offScreen || covered) && !content.some((e) => e.type === 'frame')) {
-          // Only covered, not cut off: moved out from under the bar without being blown up.
-          api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
+        // A frame paints no more than its edge, so it only counts when there is nothing else.
+        const shapes = content.filter((e) => e.type !== 'frame')
+        const blank = !(shapes.length ? shapes : content).map(onScreen).some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
+        if (content.length && (blank || ((offScreen || covered) && !content.some((e) => e.type === 'frame')))) {
+          // Only covered, not cut off: moved out from under the bar at the same zoom.
+          api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
         }
       }, 0)
     }
@@ -1467,6 +1474,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const sceneReady = !!excalidrawAPI && isConnected && sceneLoadStatus === 'ready'
   // Excalidraw owns the theme: onChange copies it back to the prop and storage. Setting the prop here would be undone by that.
   const toggleTheme = (): void => {
@@ -1510,6 +1518,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           onClose={() => setExportOpen(false)}
         />
       )}
+      {feedbackOpen && <FeedbackDialog base={canvasBase} onClose={() => setFeedbackOpen(false)} />}
       {compact ? (
         <CompactBar
           panelOpen={canvasPanelOpen}
@@ -1521,8 +1530,8 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
           syncFailed={syncStatus === 'error'}
-          menuItems={[...fileItems, ...settingsItems]}
-          navLinks={navLinks}
+          menuItems={[...fileItems, ...settingsItems, { label: 'Feedback…', run: () => setFeedbackOpen(true) }]}
+          navLinks={[...fileLinks, ...headerLinks]}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
           onComments={toggleComments}
@@ -1541,6 +1550,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
             </button>
             <HeaderMenu label="File" items={fileItems} links={fileLinks} />
             <HeaderMenu label="Settings" items={settingsItems} links={[]} />
+            <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>
             <h1>daigram</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">

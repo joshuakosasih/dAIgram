@@ -2,10 +2,11 @@
 // Feedback is prepared for sending, never sent: a copy on this machine, a GitHub issue link, versions and platform added.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
 
 let failed = 0;
 async function check(name, fn) {
@@ -101,5 +102,51 @@ await check('the CLI command reads a report from stdin and prints the same, and 
   assert.match(result.issueUrl, /^https:\/\/github\.com\/.*\/issues\/new\?/);
   assert.match(result.next, /Nothing has been sent/);
 });
+
+// Runs `use` against a canvas server of its own, and stops it afterwards.
+async function withServer(env, use) {
+  const port = await freePort();
+  const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOG_LEVEL: 'error', ...env }, stdio: 'ignore' });
+  const exited = new Promise(resolve => server.on('exit', resolve));
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 60; i++) {
+      try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    await use(base);
+  } finally {
+    server.kill('SIGTERM');
+    await exited;
+  }
+}
+
+await check('the canvas server writes up the page\'s feedback itself: its health and the browser, not a server found over HTTP', () => withServer({}, async base => {
+    const post = (body, headers = {}) => fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'TestBrowser/1', ...headers }, body: JSON.stringify(body) });
+    const result = await (await post({ text: 'The grid is off', title: 'Grid' })).json();
+    assert.equal(result.success, true);
+    assert.equal(result.sendUrl, undefined);
+    assert.match(result.body, new RegExp(`daigram server: ${packageVersion().replace(/\./g, '\\.')}`));
+    assert.match(result.body, /browser: TestBrowser\/1/);
+    assert.match(result.issueUrl, /\/issues\/new\?title=Grid&body=/);
+    assert.doesNotMatch((await (await post({ text: 'x', diagnostics: false })).json()).body, /Diagnostics/);
+    assert.equal((await post({ text: '  ' })).status, 400);
+    assert.equal((await post({ text: 'x'.repeat(60001) })).status, 413);
+    const copies = () => readdirSync(join(home, '.daigram', 'feedback')).length;
+    const before = copies();
+    const long = await (await post({ text: 'a detailed line of feedback '.repeat(400) })).json();
+    assert.equal(copies(), before, 'the server keeps no copy');
+    assert.equal(long.savedTo, undefined);
+    assert.equal(long.truncated, true);
+    const shown = new URL(long.issueUrl).searchParams.get('body');
+    assert.match(shown, /copy the whole report from the Feedback dialog/);
+    assert.ok(!shown.includes('.daigram') && !JSON.stringify(long).includes(home), 'no path of the server');
+    assert.equal((await post({ text: 'x' }, { origin: 'https://elsewhere.example' })).status, 403);
+}));
+
+await check('the page is told where to send a report only when the server was given an address', () => withServer({ DAIGRAM_FEEDBACK_URL: '/reports' }, async base => {
+    const result = await (await fetch(`${base}/api/feedback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x' }) })).json();
+    assert.equal(result.sendUrl, '/reports');
+}));
 
 process.exit(failed ? 1 : 0);
