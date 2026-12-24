@@ -51,7 +51,7 @@ export async function serializeSceneForPng(
   const mod = await loadExcalidrawNode();
   // Match Excalidraw's frame export, including ungrouped overlapping elements.
   const scoped = exportingFrame
-    ? mod.elementsOverlappingBBox({ elements, bounds: exportingFrame, type: 'overlap' })
+    ? (await overlapping(elements, exportingFrame))
       .filter(el => !el.frameId || el.frameId === exportingFrame.id)
     : elements;
   // Preparation may bump versions/timestamps and generate random label seeds.

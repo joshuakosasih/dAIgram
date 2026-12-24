@@ -204,7 +204,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
   }
   if (largest > 0 && largest * scale > limit) {
     // May go far below 1 when the scene itself is larger than the limit; the cap
-    // exists to bound memory, so the image shrinks rather than failing.
+    // exists to bound memory, so the image shrinks, and fails only when a side would vanish.
     const exact = limit / largest;
     const step = 10 ** (Math.floor(Math.log10(exact)) - 2);
     scale = Number((Math.floor(exact / step) * step).toPrecision(3));

@@ -194,6 +194,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const mark = (marks: Map<string, Mark>, ids: readonly string[], as: Mark): void => { for (const id of ids) marks.set(id, as); };
   const changed: Comparison['changed'] = [];
 
+  // Reversed so that the first of any repeated ids wins.
   const [inBefore, inAfter] = [beforeElements, afterElements].map(elements => new Map([...elements].reverse().map(e => [e.id, e]))) as [Map<string, ServerElement>, Map<string, ServerElement>];
   for (const [old, node] of nodes) {
     const differs: Comparison['changed'] = [];
