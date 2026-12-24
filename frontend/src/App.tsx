@@ -351,15 +351,17 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
       window.history.replaceState(window.history.state, '', link)
       api.scrollToContent(link, { animate: false })
     } else if (!openedOnContentRef.current) {
-      // Content past the screen on first open reads as cut off; a view that already shows it all stays put. Frames keep their own view.
+      // Content past the screen on first open reads as cut off. Frames keep their own view, unless it would show nothing at all.
       const content = api.getSceneElements()
       const { scrollX, scrollY, zoom, width, height } = api.getAppState()
-      const offScreen = content.some((e) => {
+      const boxes = content.map((e) => {
         const [left, top] = [(e.x + scrollX) * zoom.value, (e.y + scrollY) * zoom.value]
-        return left < 0 || top < 0 || left + e.width * zoom.value > width || top + e.height * zoom.value > height
+        return { left, top, right: left + e.width * zoom.value, bottom: top + e.height * zoom.value }
       })
-      if (offScreen && !content.some((e) => e.type === 'frame')) {
-        api.scrollToContent(content, { fitToViewport: true, viewportZoomFactor: 0.92, animate: false })
+      const offScreen = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height)
+      const blank = !boxes.some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
+      if (content.length && (blank || (offScreen && !content.some((e) => e.type === 'frame')))) {
+        api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false })
       }
     }
     if (prepared.length) openedOnContentRef.current = true
@@ -1495,7 +1497,7 @@ function App({ canvasId, navLinks, locked, onLockedChange, takeElementLink, onSw
           syncing={syncStatus === 'syncing'}
           canSync={syncStatus !== 'syncing' && sceneReady}
           menuItems={[...fileItems, ...settingsItems]}
-          navLinks={navLinks}
+          navLinks={[...fileLinks, ...headerLinks]}
           onPanel={toggleCanvasPanel}
           onLock={() => onLockedChange(!locked)}
           onComments={toggleComments}
