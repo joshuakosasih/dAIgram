@@ -6,7 +6,7 @@ import { isShapeKind, shapeElements, shapeSize } from './shapes.js';
 import { asMapNode, asPlanned, mindTree, radialPositions } from './mindmap-layout.js';
 import { layoutPacked, type LayoutEdge } from './layout-pack.js';
 
-export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json';
+export type NodeKind = 'box' | 'decision' | 'terminator' | 'database' | 'queue' | 'cloud' | 'person' | 'note' | 'table' | 'step' | 'json' | 'class' | 'state' | 'start' | 'end';
 export type ColorName = 'blue' | 'green' | 'red' | 'purple' | 'orange' | 'cyan' | 'gray';
 
 export interface DiagramRow { name: string; value?: string; marker?: string }
@@ -14,7 +14,7 @@ export interface DiagramNode {
   id: string;
   label?: string;
   kind?: NodeKind;
-  /** table: columns (name, type as value, key marker); step: sections (name = Reads, value = what). */
+  /** table: columns (name, type as value, key marker); step: sections (name = Reads, value = what); class: members (name, type as value, visibility as marker; a name with "(" is a method). */
   rows?: DiagramRow[];
   json?: unknown;
   color?: ColorName;
@@ -28,14 +28,20 @@ export interface DiagramNode {
 export const CARDINALITIES = ['one', 'zero-or-one', 'one-or-many', 'zero-or-many'] as const;
 export type Cardinality = typeof CARDINALITIES[number];
 export type EdgeCardinality = { from?: Cardinality; to?: Cardinality };
+/** How two classes of a UML class diagram are related; a dependency is a plain dashed edge. */
+export const RELATIONS = ['inheritance', 'implementation', 'composition', 'aggregation'] as const;
+export type Relation = typeof RELATIONS[number];
 export interface DiagramEdge {
   from: string; to: string; label?: string; style?: 'solid' | 'dashed' | 'dotted';
   /** How many of the node at each end take part (an ER relationship), drawn as a crow's foot at that end. */
   cardinality?: EdgeCardinality;
+  /** inheritance and implementation run from the subtype to the supertype, composition and aggregation from the whole to its part. */
+  relation?: Relation;
   /** A column of a table node: the arrow joins that row of the table, not the table. */
   fromColumn?: string; toColumn?: string;
   evidence?: Evidence;
 }
+/** `nodes` may name other groups (by id), which are then drawn inside this one. */
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
   /** A mind map: a tree drawn round its centre instead of in layers. */
@@ -74,7 +80,7 @@ export const PALETTE: Record<ColorName, { stroke: string; fill: string }> = {
   gray: { stroke: '#868e96', fill: '#e9ecef' }
 };
 export const COLOR_NAMES = Object.keys(PALETTE) as ColorName[];
-export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', queue: 'orange', cloud: 'gray', person: 'purple', note: 'gray', table: 'blue', step: 'purple', json: 'gray' };
+export const DEFAULT_COLOR: Record<NodeKind, ColorName> = { box: 'blue', decision: 'orange', terminator: 'green', database: 'cyan', queue: 'orange', cloud: 'gray', person: 'purple', note: 'gray', table: 'blue', step: 'purple', json: 'gray', class: 'blue', state: 'blue', start: 'gray', end: 'gray' };
 
 const FONT = 16;
 const SMALL = 14;
@@ -87,6 +93,7 @@ const ROW_H = Math.ceil(SMALL * LINE_EM + 16);
 /** The id of the shape for a table's row (counting from 0) in the table with this shape id. */
 export const rowId = (table: string, index: number): string => `${table}:row-${index + 1}`;
 const GROUP_PAD = { top: 44, side: 24, bottom: 24 };
+const LOOP_ROOM = 40;
 
 // What a shape means, kept on it so it can be read back (see diagram-extract.ts); the position and look stay the layout's.
 export const intent = (record: Record<string, string>): { customData: { intent: Record<string, string> } } => ({ customData: { intent: record } });
@@ -109,8 +116,16 @@ function wrapWords(text: string, count: number): string[] {
 // Excalidraw has no crow's foot with a zero, so an optional end is drawn as the plain one; the exact value is kept on the arrow.
 const CROWFOOT: Record<Cardinality, string> = { 'one': 'crowfoot_one', 'zero-or-one': 'crowfoot_one', 'one-or-many': 'crowfoot_one_or_many', 'zero-or-many': 'crowfoot_many' };
 
-/** The arrowheads of an edge: an arrow at its end, or the crow's feet of its cardinality. */
-export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality'>): Record<string, unknown> {
+const RELATION_HEADS: Record<Relation, Record<string, unknown>> = {
+  inheritance: { startArrowhead: null, endArrowhead: 'triangle_outline' },
+  implementation: { startArrowhead: null, endArrowhead: 'triangle_outline', strokeStyle: 'dashed' },
+  composition: { startArrowhead: 'diamond', endArrowhead: null },
+  aggregation: { startArrowhead: 'diamond_outline', endArrowhead: null }
+};
+
+/** The arrowheads of an edge: an arrow at its end, those of its UML relation, or the crow's feet of its cardinality. */
+export function edgeHeads(edge: Pick<DiagramEdge, 'cardinality' | 'relation'>): Record<string, unknown> {
+  if (edge.relation) return RELATION_HEADS[edge.relation];
   const { from, to } = edge.cardinality ?? {};
   if (!from && !to) return { endArrowhead: 'arrow' };
   return { startArrowhead: from ? CROWFOOT[from] : null, endArrowhead: to ? CROWFOOT[to] : null, ...intent({ ...(from ? { cardinalityFrom: from } : {}), ...(to ? { cardinalityTo: to } : {}) }) };
@@ -141,8 +156,12 @@ export function buildNode(node: DiagramNode, taken: ReadonlySet<string>): Sized 
     return id;
   };
   const kind = node.kind ?? 'box';
-  return sizeNode(node, '', kind === 'table' || kind === 'step' || kind === 'json' ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined);
+  return sizeNode(node, '', isCard(kind) ? { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) } : undefined);
 }
+
+export const isCard = (kind: string | undefined): boolean => kind === 'table' || kind === 'step' || kind === 'json' || kind === 'class';
+const INK = '#1e1e1e';
+const MARKER = 28;
 
 export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Sized {
   const id = `${prefix}${node.id}`;
@@ -154,9 +173,32 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
   const textH = labelLines.length * FONT * LINE_EM;
   const base = { strokeColor: color.stroke, backgroundColor: color.fill, fillStyle: 'solid', fontSize: FONT };
 
-  if (kind === 'table' || kind === 'step' || kind === 'json') {
+  if (kind === 'start' || kind === 'end') {
+    // A filled dot, and for the end a ring round it: no label, so the Intent is all that says which it is.
+    const size = kind === 'end' ? MARKER + 8 : MARKER;
+    const dot = { type: 'ellipse', strokeColor: INK, backgroundColor: INK, fillStyle: 'solid', roughness: 0 };
+    const lane = kind === 'end' ? { groupIds: [`${id}:marker`] } : {};
+    return {
+      width: size, height: size,
+      build: (x, y) => kind === 'start'
+        ? [{ ...dot, id, x, y, width: size, height: size, ...intent({ id: node.id, kind }) }]
+        : [
+          { ...dot, id, x, y, width: size, height: size, backgroundColor: 'transparent', ...lane, ...intent({ id: node.id, kind }) },
+          { ...dot, id: `${id}:dot`, x: x + 8, y: y + 8, width: size - 16, height: size - 16, ...lane, ...intent({ id: node.id, part: 'shape' }) }
+        ]
+    };
+  }
+
+  if (isCard(kind)) {
     const title = kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
-    const body = kind === 'json' ? jsonLines(node.json) : (node.rows ?? []).map(row => rowLine(kind, row, node.rows ?? []));
+    const rows = node.rows ?? [];
+    // A class lists its attributes, then its methods under a rule, which lies on the empty line between them.
+    const methods = kind === 'class' ? rows.filter(row => row.name.includes('(')) : [];
+    const fields = kind === 'class' ? rows.filter(row => !row.name.includes('(')) : [];
+    const divider = fields.length && methods.length ? fields.length : -1;
+    const body = kind === 'json' ? jsonLines(node.json)
+      : kind === 'class' ? [...fields.map(memberLine), ...(divider < 0 ? [] : ['']), ...methods.map(memberLine)]
+        : rows.map(row => rowLine(kind as 'table' | 'step', row, rows));
     const bodyW = widest(body) * SMALL * MONO_EM;
     // A table is one component, a group: a coloured title bar and a bordered rectangle for each column, so an arrow can join a column.
     // The first shape, with the table's id, is an invisible frame around them: it is where an arrow to the whole table lands.
@@ -183,7 +225,8 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
       build: (x, y) => [
         { id, type: 'rectangle', x, y, width, height: header + bodyH, strokeColor: color.stroke, backgroundColor: '#ffffff', fillStyle: 'solid', roughness: 0, groupIds: [`${id}:card`], ...intent({ id: node.id, kind }) },
         { id: `${prefix}${parts!.header}`, type: 'rectangle', x, y, width, height: header, text: title, ...base, roughness: 0, groupIds: [`${id}:card`], ...intent({ id: node.id, part: 'header' }) },
-        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', groupIds: [`${id}:card`], ...intent({ id: node.id, part: 'body' }) }] : [])
+        ...(body.length ? [{ id: `${prefix}${parts!.body}`, type: 'text', x: x + 14, y: y + header + 10, width: Math.ceil(bodyW), height: Math.ceil(body.length * SMALL * LINE_EM), text: body.join('\n'), fontSize: SMALL, fontFamily: MONO, strokeColor: '#1e1e1e', groupIds: [`${id}:card`], ...intent({ id: node.id, part: 'body' }) }] : []),
+        ...(divider < 0 ? [] : [{ id: `${id}:rule`, type: 'line', x, y: y + header + 10 + Math.round((divider + 0.5) * SMALL * LINE_EM), width, height: 0, points: [[0, 0], [width, 0]], strokeColor: color.stroke, roughness: 0, groupIds: [`${id}:card`], ...intent({ id: node.id, part: 'shape' }) }])
       ]
     };
   }
@@ -202,9 +245,11 @@ export function sizeNode(node: DiagramNode, prefix: string, parts?: Parts): Size
     return { width, height, build: (x, y) => [{ id, type: 'ellipse', x, y, width, height, text: label, ...base, ...intent({ id: node.id, kind }) }] };
   }
   const [width, height] = [Math.max(120, Math.ceil(textW + 40)), Math.max(60, Math.ceil(textH + 36))];
-  const extra = kind === 'note' ? { strokeStyle: 'dashed', fontSize: SMALL } : {};
+  const extra = kind === 'note' ? { strokeStyle: 'dashed', fontSize: SMALL } : kind === 'state' ? { roundness: { type: 3 } } : {};
   return { width, height, build: (x, y) => [{ id, type: 'rectangle', x, y, width, height, text: label, ...base, ...extra, ...intent({ id: node.id, kind }) }] };
 }
+
+const memberLine = (row: DiagramRow): string => `${row.marker ? `${row.marker} ` : ''}${row.name}${row.value ? `: ${row.value}` : ''}`;
 
 // One line per row, aligned in columns (the body is monospace): "PK id        uuid".
 function rowLine(kind: 'table' | 'step', row: DiagramRow, all: DiagramRow[]): string {
@@ -276,6 +321,8 @@ function plan(spec: DiagramSpec): Plan {
     warnings.push(`The column "${column}" is not a row of the table "${end}", so the edge joins the table`);
     return undefined;
   };
+  // A state or a class can point at itself; its arrow loops over a corner.
+  const loops = new Set<string>();
   const groupNamed = new Set((spec.groups ?? []).flatMap(group => (group.id && !known.has(group.id) ? [group.id] : [])));
   const edges = (spec.edges ?? []).flatMap((given): DiagramEdge[] => {
     const missing = [given.from, given.to].find(end => !known.has(end) && !groupNamed.has(end));
@@ -283,7 +330,12 @@ function plan(spec: DiagramSpec): Plan {
     const [fromColumn, toColumn] = [columnOf(given.from, given.fromColumn), columnOf(given.to, given.toColumn)];
     const edge: DiagramEdge = { ...given, fromColumn, toColumn };
     // Two columns of one table (a reference to itself) can be joined; the table to itself cannot.
-    if (edge.from === edge.to && !(fromColumn && toColumn && fromColumn !== toColumn)) { warnings.push(`An edge from "${edge.from}" to itself was left out`); return []; }
+    if (edge.from === edge.to && !(fromColumn && toColumn && fromColumn !== toColumn)) {
+      const kind = nodes.find(n => n.id === edge.from)?.kind;
+      if (kind !== 'state' && kind !== 'class') { warnings.push(`An edge from "${edge.from}" to itself was left out`); return []; }
+      if (loops.has(edge.from)) { warnings.push(`"${edge.from}" has more than one edge to itself; one is drawn`); return []; }
+      loops.add(edge.from);
+    }
     const key = JSON.stringify([edge.from, edge.to, edge.label ?? '', fromColumn ?? '', toColumn ?? '']);
     if (drawnEdges.has(key)) { warnings.push(`The edge from "${edge.from}" to "${edge.to}" is listed twice; it is drawn once`); return []; }
     drawnEdges.add(key);
@@ -299,28 +351,42 @@ function plan(spec: DiagramSpec): Plan {
     return out;
   };
   const parts = new Map<string, Parts>();
-  for (const node of nodes) if (node.kind === 'table' || node.kind === 'step' || node.kind === 'json') parts.set(node.id, { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) });
+  for (const node of nodes) if (isCard(node.kind)) parts.set(node.id, { header: unique(`${node.id}-header`), body: unique(`${node.id}-body`) });
   const inGroup = new Set<string>();
+  const parentOf = new Map<string, string>();
   const groups: Plan['groups'] = [];
   const zoned = new Set<string>();
+  const within = (inner: string, outer: string): boolean => {
+    for (let at = parentOf.get(inner); at !== undefined; at = parentOf.get(at)) if (at === outer) return true;
+    return false;
+  };
   (spec.groups ?? []).forEach((group, i) => {
+    const own = group.id !== undefined && groupNamed.has(group.id) && !zoned.has(group.id);
     const members = group.nodes.filter(member => {
-      if (!known.has(member)) { warnings.push(`Group "${group.label}" left out "${member}": it is not a node`); return false; }
+      if (!known.has(member) && !groupNamed.has(member)) { warnings.push(`Group "${group.label}" left out "${member}": it is not a node or a group`); return false; }
+      if (groupNamed.has(member) && (!own || member === group.id || within(group.id!, member))) { warnings.push(`Group "${group.label}" left out "${member}": ${own ? 'a group cannot be inside itself' : 'only a group with an id of its own can hold groups'}`); return false; }
       if (inGroup.has(member)) { warnings.push(`"${member}" is in two groups; it stays in the first`); return false; }
       return true;
     });
     if (members.length === 0) { warnings.push(`Group "${group.label}" has no nodes and was left out`); return; }
-    members.forEach(member => inGroup.add(member));
-    const zone = group.id !== undefined && groupNamed.has(group.id) && !zoned.has(group.id) ? group.id : unique(group.id ?? `group-${i + 1}`);
+    const zone = own ? group.id! : unique(group.id ?? `group-${i + 1}`);
+    members.forEach(member => { inGroup.add(member); parentOf.set(member, zone); });
     zoned.add(zone);
     groups.push({ ...group, nodes: members, zone, zoneLabel: unique(`${zone}-label`) });
   });
-  const zoneOf = (end: string): string | undefined => (zoned.has(end) ? end : groups.find(g => g.nodes.includes(end))?.zone);
-  // ELK has no edge between a group and its own members.
+  // A group named as a member may have been left out, for having nothing in it.
+  for (let dropped = true; dropped;) {
+    dropped = false;
+    for (const group of groups) {
+      group.nodes = group.nodes.filter(member => known.has(member) || zoned.has(member));
+      if (!group.nodes.length) { warnings.push(`Group "${group.label}" has no nodes and was left out`); zoned.delete(group.zone); groups.splice(groups.indexOf(group), 1); dropped = true; break; }
+    }
+  }
+  // ELK has no edge between a group and what is inside it.
   const joinable = edges.filter(edge => {
     const empty = [edge.from, edge.to].find(end => groupNamed.has(end) && !zoned.has(end));
     if (empty !== undefined) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: the group "${empty}" has no nodes`); return false; }
-    if ((zoned.has(edge.from) || zoned.has(edge.to)) && zoneOf(edge.from) === zoneOf(edge.to)) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
+    if ((zoned.has(edge.from) && within(edge.to, edge.from)) || (zoned.has(edge.to) && within(edge.from, edge.to))) { warnings.push(`An edge from "${edge.from}" to "${edge.to}" was left out: a group cannot be joined to its own members`); return false; }
     return true;
   });
   const rowIds = nodes.flatMap(node => (node.kind === 'table' ? (node.rows ?? []).map((_, i) => rowId(node.id, i)) : []));
@@ -349,6 +415,7 @@ function starOf(drawn: Plan, requested: DiagramSpec['direction']): Map<string, 0
   const sides = new Map<string, 0 | 1 | 2>();
   for (const scope of drawn.groups.length ? drawn.groups.map(g => g.nodes) : [drawn.nodes.map(n => n.id)]) {
     const members = drawn.nodes.filter(n => scope.includes(n.id));
+    if (!members.length) continue;
     const links = drawn.edges.filter(e => e.from !== e.to && scope.includes(e.from) && scope.includes(e.to));
     const degree = (id: string): number => links.filter(e => e.from === id || e.to === id).length;
     const hub = members.reduce((best, n) => (degree(n.id) > degree(best.id) ? n : best));
@@ -396,20 +463,27 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   const sideways = spec.direction === 'right' || !!star;
   const labelRoom = sideways ? widest(drawn.edges.map(e => e.label ?? '')) * SMALL * CHAR_EM : 0;
   const spacingOptions = { 'elk.spacing.nodeNode': String(spacing), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.ceil(spacing + 30 + labelRoom)) };
-  const toElk = (id: string): ElkNode => ({ id: `${prefix}${id}`, width: sized.get(id)!.width, height: sized.get(id)!.height });
+  // Room round a node for the arrow that loops from it to itself, the same on both sides so its other arrows stay straight.
+  const looped = new Set(drawn.edges.filter(e => e.from === e.to && !e.fromColumn).map(e => `${prefix}${e.from}`));
+  const room = (id: string): { x: number; y: number } => (looped.has(id) ? { x: LOOP_ROOM, y: LOOP_ROOM } : { x: 0, y: 0 });
+  const toElk = (id: string): ElkNode => ({ id: `${prefix}${id}`, width: sized.get(id)!.width + 2 * room(`${prefix}${id}`).x, height: sized.get(id)!.height + 2 * room(`${prefix}${id}`).y });
   const groupIds = drawn.groups.map(g => `${prefix}${g.zone}`);
+  const zoneNamed = new Map(drawn.groups.map(g => [g.zone, g]));
+  const toZone = (g: Plan['groups'][number]): ElkNode => ({
+    id: `${prefix}${g.zone}`, children: g.nodes.map(member => (zoneNamed.has(member) ? toZone(zoneNamed.get(member)!) : toElk(member))),
+    layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
+  });
   const children: ElkNode[] = [
-    ...drawn.groups.map((g, i): ElkNode => ({
-      id: groupIds[i]!, children: g.nodes.map(toElk),
-      layoutOptions: { ...spacingOptions, 'elk.padding': `[top=${GROUP_PAD.top},left=${GROUP_PAD.side},bottom=${GROUP_PAD.bottom},right=${GROUP_PAD.side}]` }
-    })),
+    ...drawn.groups.filter(g => !grouped.has(g.zone)).map(toZone),
     ...drawn.nodes.filter(n => !grouped.has(n.id)).map(n => toElk(n.id))
   ];
   // ELK is not asked to lay out an edge from a table to itself (two of its columns): it only joins two rows of one card.
   const joins: LayoutEdge[] = drawn.edges.filter(e => e.from !== e.to).map((e, i) => {
     // Layers run from the source of an edge to its target, so an edge turned round puts its table on the hub's other side.
     const [a, b] = [star?.get(e.from), star?.get(e.to)];
-    const [from, to] = (a === 2 && b === 1) || (a === 1 && b === 0) ? [e.to, e.from] : [e.from, e.to];
+    // A supertype goes above its subtypes, so the edge to it is turned round too.
+    const turned = (a === 2 && b === 1) || (a === 1 && b === 0) || e.relation === 'inheritance' || e.relation === 'implementation';
+    const [from, to] = turned ? [e.to, e.from] : [e.from, e.to];
     return { id: `e${i}`, sources: [`${prefix}${from}`], targets: [`${prefix}${to}`] };
   });
   const graph: ElkNode = tree ? radialGraph(radialPositions(tree, sized), sized, prefix) : await layoutPacked(children, joins, (some, edges) => engine().layout({
@@ -419,6 +493,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       'elk.direction': sideways ? 'RIGHT' : 'DOWN',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       ...spacingOptions,
+      // A state machine has cycles; it reads from its first states down, not from wherever the engine breaks one.
+      ...(drawn.nodes.some(n => n.kind === 'state') ? { 'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER' } : {}),
       'elk.edgeRouting': 'ORTHOGONAL'
     },
     children: some,
@@ -449,7 +525,7 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
       for (const child of node.children ?? []) place(child, x, y);
       return;
     }
-    const parts = sized.get(node.id.slice(prefix.length))!.build(x, y);
+    const parts = sized.get(node.id.slice(prefix.length))!.build(x + room(node.id).x, y + room(node.id).y);
     const shape = parts.find(e => e.id === node.id)!;
     if (tree) {
       const own = node.id.slice(prefix.length);
@@ -462,6 +538,8 @@ export async function layoutDiagram(spec: DiagramSpec, taken: ReadonlySet<string
   };
   for (const child of graph.children ?? []) place(child, 0, 0);
 
+  // An arrow from a shape to itself is drawn first, so that the others are routed clear of its loop.
+  drawn.edges.sort((a, b) => Number(b.from === b.to) - Number(a.from === a.to));
   // The shape an arrow joins: the table, or the row of the column.
   const endOf = (node: string, column: string | undefined): string =>
     column === undefined ? `${prefix}${node}` : rowId(`${prefix}${node}`, drawn.nodes.find(n => n.id === node)!.rows!.findIndex(row => row.name === column));
