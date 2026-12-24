@@ -53,10 +53,13 @@ export class SceneLedger {
   epoch: number | undefined
   private held = new Map<string, Held>()
   private order: string[] = []
+  // Labels of shapes this tab has deleted and the server has not yet: wanted again if a shape comes back.
+  private aside = new Map<string, Element>()
 
   reset(): void {
     this.held.clear()
     this.order = []
+    this.aside.clear()
   }
 
   private edited(e: Element): boolean {
@@ -107,6 +110,7 @@ export class SceneLedger {
   wholeScene(elements: readonly Element[]): Remote {
     const present = new Set(elements.map((e) => e.id))
     const deletedIds = [...this.held].flatMap(([id, h]) => (h.rev !== undefined && !present.has(id) ? [id] : []))
+    deletedIds.push(...[...this.aside.keys()].filter((id) => !present.has(id)))
     return { elements, deletedIds, order: elements.map((e) => e.id) }
   }
 
@@ -130,14 +134,23 @@ export class SceneLedger {
 
     const gone = new Set(remote.deletedIds)
     if (new Set(remote.elements.map((e) => e.id)).size !== remote.elements.length) throw new Error('Scene contains a duplicate element ID')
-    for (const stored of remote.elements) {
+    const aside = new Map(this.aside)
+    const offered = new Set([...remote.elements.map((e) => e.id), ...gone])
+    // Shapes before labels, so that a label knows whether its shape is back.
+    const news = [...remote.elements, ...[...aside.values()].filter((e) => !offered.has(e.id))]
+      .sort((a, b) => Number(!!a.containerId) - Number(!!b.containerId))
+    for (const stored of news) {
+      aside.delete(stored.id)
       if (stored.isDeleted) { gone.add(stored.id); continue }
       const known = held.get(stored.id)
       const rev = revisionOf(stored)
       if (known?.rev === rev) continue
       const local = mine.get(stored.id)
       // Another page's label for a shape this one has deleted, which the server is about to hear of.
-      if (!local && stored.containerId && !mine.has(stored.containerId) && this.held.get(stored.containerId)?.rev !== undefined && isPageMade(stored)) continue
+      if (!local && stored.containerId && !merged.has(stored.containerId) && this.held.get(stored.containerId)?.rev !== undefined && isPageMade(stored)) {
+        aside.set(stored.id, stored)
+        continue
+      }
       const next = { ...local, ...stored }
       const pending = local ? unsaved.has(stored.id) : known?.rev !== undefined
       const rewritten = !!known?.rev && unchangedSince(stored, known.rev)
@@ -158,6 +171,7 @@ export class SceneLedger {
       held.delete(id)
     }
     for (const id of gone) {
+      aside.delete(id)
       // An edit this tab has not saved beats the deletion: the element is saved again as a new one.
       if (unsaved.has(id)) { held.delete(id); continue }
       remove(id)
@@ -188,6 +202,7 @@ export class SceneLedger {
         }
       }
       this.held = held
+      this.aside = aside
       if (!orderUnsaved) this.order = shown.map((e) => e.id)
     }
     if (!changed) return { scene: null, commit }

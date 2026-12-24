@@ -271,6 +271,37 @@ test('another tab rewriting an agent\'s shapes does not bring back a deleted one
   for (const tab of [mover, deleter]) await expect.poll(() => shownIds(tab.page)).toEqual(['a', 'a-label']);
 });
 
+// The label comes back with its shape, whether it is in the same news or was in earlier news.
+for (const [name, edit] of [
+  // Recolouring leaves the label as it was, so it reaches the server as the page's own rewrite, beside the shape.
+  ['another tab recolouring the shape', async mover => {
+    await mover.page.mouse.click(...await centreOf(mover.page, BLUE));
+    await mover.page.getByTestId('color-top-pick-#b2f2bb').click();
+  }],
+  ['an agent recolouring it after another tab wrote its label', async (mover, request) => {
+    await drag(mover.page, RED, 50);
+    await expect.poll(async () => (await stored(request)).map(e => e.id)).toContain('a-label');
+    expect((await request.put('/api/elements/a', { data: { backgroundColor: '#b2f2bb' } })).ok()).toBeTruthy();
+  }],
+]) {
+  test(`a deletion refused because of ${name} leaves the shape its label`, async ({ browser, request, contextOptions }) => {
+    await seedShorthand(request);
+    const [mover, deleter] = [await open(browser, contextOptions), await open(browser, contextOptions)];
+    deleter.hold();
+    await remove(deleter.page, BLUE);
+    await deleter.saving();
+    await edit(mover, request);
+    await expect.poll(async () => (await shownIds(deleter.page)).includes('a-label')).toBe(true);
+    deleter.release();
+    await deleter.page.waitForTimeout(2500);
+    for (const scene of [await stored(request), await shown(deleter.page), await shown(mover.page)]) {
+      expect(scene.map(e => e.id).sort()).toEqual(['a', 'a-label', 'b']);
+      expect(scene.find(e => e.id === 'a-label').containerId).toBe('a');
+      expect(scene.find(e => e.id === 'a').boundElements.map(e => e.id)).toEqual(['a-label']);
+    }
+  });
+}
+
 test('the label a page makes for an agent\'s shape stays on the shape in the stack', async ({ browser, request, contextOptions }) => {
   await seedShorthand(request);
   const { page } = await open(browser, contextOptions);

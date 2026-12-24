@@ -180,7 +180,7 @@ Every top-level frame is listed under its canvas in the side panel (the **Canvas
 
 Agents work one frame at a time: `frame list`, `describe`, `add`, `apply`, `update`, `get` and `query` with `--frame <name>`, `screenshot --frame <name>` and `frame reorder <name> <position>` (frame order only). With `--frame`, every position the agent reads or writes is relative to the frame's top-left corner, which is (0, 0) and never negative; `add`, `apply` and `update` grow the frame right and down to hold shapes you add, move or resize, because a frame clips what lies outside it. (Stored coordinates are still canvas coordinates, as in Excalidraw.) Shapes may also sit on no frame. Frames sync, undo and export like any other shape; only the frame order is stored beyond them.
 
-Several tabs, and agents, can work on one canvas at once. A tab saves only what it changed and takes in everyone else's changes around its unsaved ones. Two changes to one element are settled by the element's version (the other properties are not merged), and an edit beats a deletion. Clearing or replacing the scene discards what tabs had not saved yet.
+Several tabs, and agents, can work on one canvas at once. A tab saves only what it changed and takes in everyone else's changes around its unsaved ones. Two changes to one element are settled by the element's version (the other properties are not merged), and an edit beats a deletion. Clearing the canvas, restoring a snapshot and replacing it by import (or `batch` with `replace`) discard what tabs had not saved yet; replacing it through `/api/elements/sync` with `{elements}` keeps their unsaved edits.
 
 ## Comments
 
