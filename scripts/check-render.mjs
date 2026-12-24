@@ -232,12 +232,13 @@ await check('many hatched shapes of an ordinary size still render', async () => 
   await renderScene({ elements: boxes, files: {} }, { format: 'svg' });
 });
 
-await check('hatching is measured by its strokes: a thin pen, points larger than the declared size', async () => {
+await check('hatching is measured by its strokes: a thin or very thick pen, points larger than the declared size', async () => {
   const fill = { backgroundColor: '#ffc9c9', fillStyle: 'hachure' };
   const points = [[0, 0], [3e6, 0], [3e6, 3e6], [0, 3e6], [0, 0]];
   for (const shape of [
     corner('thin', 0, 0, { ...fill, width: 200000, height: 200000, strokeWidth: 0.01 }),
-    corner('pen', 0, 0, { ...fill, type: 'freedraw', width: 1, height: 1, points })
+    corner('pen', 0, 0, { ...fill, type: 'freedraw', width: 1, height: 1, points }),
+    corner('thick', 0, 0, { ...fill, width: 1e9, height: 1e9, strokeWidth: 1e5, roughness: 0 })
   ]) {
     await assert.rejects(renderScene({ elements: [shape], files: {} }, { format: 'svg' }), RenderError, shape.id);
   }

@@ -135,7 +135,8 @@ export function findFrame(elements: Record<string, any>[], frameId: string): Rec
 function hatchStrokes(element: Record<string, any>): number {
   const { type, fillStyle, backgroundColor, points } = element;
   if (fillStyle === 'solid' || !backgroundColor || backgroundColor === 'transparent' || type === 'text' || type === 'image' || type === 'frame' || type === 'magicframe') return 0;
-  const gap = Math.max(element.strokeWidth * 4, 0.1);
+  // Capped: the filler also steps through the shape unit by unit, so a very thick pen must not make a huge one look cheap.
+  const gap = Math.min(Math.max(element.strokeWidth * 4, 0.1), 20);
   // Half the way round, as `width + height` is for a box. A line or freehand stroke is filled from its points, whatever size it declares.
   let reach = Math.abs(element.width) + Math.abs(element.height);
   if (points) {
