@@ -112,6 +112,13 @@ await check('the canvases named are listed, read and drawn on; a read-only one i
   assert.deepEqual(await named.texts('Readable'), [`note-${Readable}`]);
   assert.deepEqual(await named.texts('Private'), [`note-${Private}`]);
   assert.deepEqual(run.events.filter(e => e.type === 'tool' && !e.isError && e.canvas).map(e => e.canvas), ['Readable', 'Open']);
+  // Refused writes say which canvas they were for; a canvas out of reach is not named.
+  assert.deepEqual(run.events.filter(e => e.type === 'tool' && e.isError).map(e => e.canvas), ['Readable', 'Readable', undefined, undefined, undefined]);
+});
+await check('a call that throws on another canvas is reported with that canvas\'s name', async () => {
+  const run = await named.ask([['batch_create_elements', { canvas: named.ids.Open, elements: [box('drawn')] }]], header());
+  assert.match(run.results[0], /already exists/);
+  assert.deepEqual(run.events.filter(e => e.type === 'tool').map(e => [e.isError, e.canvas]), [[true, 'Open']]);
 });
 await check('a run limited to a frame gets no other canvas', async () => {
   await named.post(`/c/${named.ids.Here}/api/elements`, { id: 'f1', type: 'frame', x: 500, y: 500, width: 300, height: 300, name: 'Part' });
@@ -133,6 +140,16 @@ await check('with AI_CANVASES=all every canvas is reachable, and the header narr
   for (const id of Object.values(all.ids)) assert.ok(listed.includes(id), id);
   const narrow = await all.ask([['list_canvases', {}]], { 'x-ai-canvases': `${all.ids.Open}:read` });
   assert.deepEqual(JSON.parse(narrow.results[0]).map(c => c.id).sort(), [all.ids.Here, all.ids.Open].sort());
+});
+
+await check('a long list of canvases is compact, starts with the current one and can be filtered by name', async () => {
+  const canvases = [...Array.from({ length: 150 }, (_, i) => ({ id: `c${i}`, uid: `u${i}`, name: `Canvas number ${i}` })), { id: 'here', uid: 'h', name: 'Here' }];
+  const toolkit = createToolkit(undefined, canvasReach({}, 'here', () => canvases, { AI_CANVASES: 'all' }));
+  const all = (await toolkit.call('list_canvases', {})).text;
+  assert.ok(all.length < 20000 && !all.includes('\n'), `${all.length} characters`);
+  assert.equal(JSON.parse(all)[0].id, 'here');
+  assert.equal(JSON.parse(all).length, 151);
+  assert.deepEqual(JSON.parse((await toolkit.call('list_canvases', { name: 'NUMBER 14' })).text).map(c => c.id), ['here', 'c14', ...Array.from({ length: 10 }, (_, i) => `c14${i}`)]);
 });
 
 await check('named twice the narrower access holds, and a new canvas that takes a removed one\'s id is not reached', async () => {

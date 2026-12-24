@@ -36,8 +36,8 @@ const BY_IDS: Record<string, (args: Record<string, unknown>) => string[]> = {
 const READS = new Set(['describe_scene', 'list_frames', 'get_element', 'query_elements', 'check_layout', 'extract_diagram', 'diff_diagram', 'list_comments', 'read_diagram_guide']);
 const LIST_CANVASES: ToolSpec = {
   name: 'list_canvases',
-  description: 'List the canvases you can reach: id, name, and whether you may only read it or also draw on it. "current" marks the one this chat is on.',
-  inputSchema: { type: 'object', properties: {} }
+  description: 'List the canvases you can reach: id, name, and whether you may only read it or also draw on it. The one this chat is on comes first, marked "current". With many canvases, or a list cut short, filter by name.',
+  inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Only canvases whose name contains this, in any letter case; the current one is always listed' } } }
 };
 const CANVAS_ARGUMENT = { type: 'string', description: 'Another canvas, by its id from list_canvases. Leave out for the current canvas.' };
 const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
@@ -108,13 +108,16 @@ async function assertWithinFrame(name: string, ids: string[], frameId: string): 
   }
 }
 
-function listCanvases(reach: CanvasReach): { text: string; isError: boolean } {
+function listCanvases(reach: CanvasReach, filter: unknown): { text: string; isError: boolean } {
+  const wanted = typeof filter === 'string' ? filter.toLowerCase() : '';
   const canvases = reach.list().flatMap(({ id, uid, name }) => {
     if (id === reach.own) return [{ id, name, access: 'read and draw', current: true }];
     const other = reach.others.get(id);
-    return other?.uid === uid ? [{ id, name, access: other.write ? 'read and draw' : 'read' }] : [];
+    return other?.uid === uid && name.toLowerCase().includes(wanted) ? [{ id, name, access: other.write ? 'read and draw' : 'read' }] : [];
   });
-  return { text: JSON.stringify(canvases, null, 2), isError: false };
+  // The current one first and no indentation: a long result is cut off at the end.
+  canvases.sort((a, b) => Number('current' in b) - Number('current' in a));
+  return { text: JSON.stringify(canvases), isError: false };
 }
 
 // A run limited to a frame sees nothing else, so it is given no other canvas.
@@ -150,7 +153,7 @@ export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
       ? [LIST_CANVASES, ...specs.map(spec => (spec.name === 'read_diagram_guide' ? spec : { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...(spec.inputSchema.properties as object), canvas: CANVAS_ARGUMENT } } }))]
       : specs,
     async call(name, args) {
-      if (others && name === 'list_canvases') return listCanvases(others);
+      if (others && name === 'list_canvases') return listCanvases(others, args.name);
       if (!names.has(name)) throw new Error(`The tool "${name}" is not available.`);
       const { canvas, ...rest } = args;
       if (canvas === undefined || canvas === '') return local(name, rest);
@@ -160,8 +163,13 @@ export function createToolkit(frame?: string, reach?: CanvasReach): Toolkit {
       const other = typeof canvas === 'string' ? others.others.get(canvas) : undefined;
       const found = other && others.list().find(c => c.id === canvas && c.uid === other.uid);
       if (!other || !found) throw new Error(`There is no canvas "${String(canvas)}" you can reach: see list_canvases`);
-      if (!other.write && !READS.has(name)) throw new Error(`The canvas "${found.name}" can only be read`);
-      return { ...await withCanvas(found.id, () => local(name, rest)), canvas: found.name };
+      // A failure names the canvas too, so it does not read as one on the current canvas.
+      try {
+        if (!other.write && !READS.has(name)) throw new Error(`The canvas "${found.name}" can only be read`);
+        return { ...await withCanvas(found.id, () => local(name, rest)), canvas: found.name };
+      } catch (error) {
+        return { text: (error as Error).message, isError: true, canvas: found.name };
+      }
     }
   };
 }
