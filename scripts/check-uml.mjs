@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeArrowAround, spreadParallel } from '../dist/core/arrow-routing.js';
+import { compareDiagrams } from '../dist/core/diagram-compare.js';
+import { prepareElement } from '../dist/core/normalize.js';
 import { layoutDiagram } from '../dist/core/diagram-layout.js';
 import { freePort } from './lib/free-port.mjs';
 
@@ -65,6 +67,20 @@ await check('a straight arrow is not slid off the outline of a diamond to clear 
     spreadParallel(arrows, all);
     for (const each of arrows) assert.ok(Math.abs(each.x - 80) <= 16, `${type}: ${each.x}`);
   }
+});
+
+await check('compare tells inheritance from implementation, and marks the title of a copied group whose id is taken', async () => {
+  const draw = async spec => (await layoutDiagram(spec)).elements.map((e, i) => prepareElement({ ...e, id: e.id ?? `arrow-${i}` }));
+  const related = relation => draw({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b', relation, style: 'dashed' }] });
+  const { comparison } = compareDiagrams(await related('inheritance'), await related('implementation'));
+  assert.deepEqual(comparison.changed.map(c => [c.what, c.before, c.after]), [['relation', 'inheritance', 'implementation']]);
+
+  const group = await draw({ nodes: [{ id: 'a' }], groups: [{ id: 'g', label: 'Zone', nodes: ['a'] }] });
+  const copy = group.map(e => ({ ...e, id: `copy-${e.id}`, x: e.x + 2000, ...(e.containerId ? { containerId: `copy-${e.containerId}` } : {}) }));
+  const { scenes } = compareDiagrams(group, [...group, ...copy]);
+  const stroke = id => scenes.after.find(e => e.id === id);
+  assert.deepEqual([stroke('copy-g-label').strokeColor, stroke('copy-g-label').opacity], [stroke('copy-g').strokeColor, stroke('copy-g').opacity]);
+  assert.notEqual(stroke('copy-g-label').opacity, stroke('g-label').opacity);
 });
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');

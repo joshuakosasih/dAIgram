@@ -71,7 +71,7 @@ export interface ExtractedEdge {
   evidence?: Evidence;
 }
 /** `nodes` are all the nodes it holds, those of the groups inside it too; `parent` is the group round it. */
-export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string; parent?: string }
+export interface ExtractedGroup { id: string; label: string; nodes: string[]; element: string; title?: string; parent?: string }
 export interface ExtractedDiagram {
   /** A sequence diagram has participants and its edges are messages, in order from the top; an ER diagram's edges all have a cardinality. */
   type: 'flow' | 'sequence' | 'er' | 'swimlane' | 'gantt';
@@ -338,7 +338,8 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     const id = groupOfZone.get(zone.id)!;
     const members = nodes.filter(node => holds(zone, byElement.get(node.element)!)).map(node => node.id);
     const around = zones.filter(other => other !== zone && encloses(other, zone) && area(other) > area(zone)).sort((a, b) => area(a) - area(b))[0];
-    return { id, label: String(partOf(zone, 'label', 'group')?.text ?? '').trim() || id, nodes: members, element: zone.id, ...(around ? { parent: groupOfZone.get(around.id)! } : {}) };
+    const title = partOf(zone, 'label', 'group');
+    return { id, label: String(title?.text ?? '').trim() || id, nodes: members, element: zone.id, ...(title ? { title: title.id } : {}), ...(around ? { parent: groupOfZone.get(around.id)! } : {}) };
   });
 
   const spread = (pick: (e: ServerElement) => number): number => {
