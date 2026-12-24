@@ -360,3 +360,80 @@ test('a page whose session ended says so and links to the host\'s sign-in', asyn
   ended = false;
   await expect(alert).toBeHidden();
 });
+
+const signedOutAlert = page => page.getByRole('alert').filter({ hasText: 'signed out' });
+
+// Lets a test close the page's socket and keep it closed, or not.
+async function socketControl(page) {
+  const control = { refused: false, open: null };
+  await page.routeWebSocket(/.*/, ws => {
+    if (control.refused) { ws.close({ code: 1006 }); return; }
+    ws.connectToServer();
+    control.open = ws;
+  });
+  return control;
+}
+
+test('the signed-out notice goes when a save is taken again, the socket having stayed open', async ({ page }) => {
+  let status = 401;
+  await page.route('**/api/elements/sync', route => (status ? route.fulfill({ status, json: { success: false } }) : route.continue()));
+  await page.goto('/');
+  await ready(page);
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await expect(signedOutAlert(page)).toBeVisible();
+  status = 0;
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await expect(signedOutAlert(page)).toBeHidden();
+});
+
+test('the signed-out notice goes when the server no longer answers 401, even without a socket', async ({ page }) => {
+  let status = 0;
+  await page.route('**/api/mode', route => (status ? route.fulfill({ status, json: { success: false } }) : route.continue()));
+  const socket = await socketControl(page);
+  await page.goto('/');
+  await ready(page);
+  status = 401;
+  socket.refused = true;
+  await socket.open.close({ code: 4000 });
+  await expect(signedOutAlert(page)).toBeVisible();
+  // Signed in again as an account that cannot open this canvas.
+  status = 404;
+  await expect(signedOutAlert(page)).toBeHidden();
+});
+
+test('a viewer whose link stops working is not told they are signed out', async ({ page }) => {
+  let revoked = false;
+  let asked = 0;
+  await page.route('**/api/mode', route => {
+    if (!revoked) return route.fulfill({ json: { success: true, readOnly: true } });
+    asked++;
+    return route.fulfill({ status: 401, json: { success: false } });
+  });
+  const socket = await socketControl(page);
+  await page.goto('/');
+  await expect(page.getByText('View only')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  revoked = true;
+  socket.refused = true;
+  await socket.open.close({ code: 4000 });
+  await expect.poll(() => asked).toBeGreaterThan(1);
+  await expect(signedOutAlert(page)).toHaveCount(0);
+});
+
+test('an image upload refused with 401 says the person is signed out', async ({ page }) => {
+  await page.route('**/api/files', route => (route.request().method() === 'POST' ? route.fulfill({ status: 401, json: { success: false } }) : route.continue()));
+  await page.goto('/');
+  await ready(page);
+  await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], 'b.png', { type: 'image/png' }));
+    const target = document.querySelector('.excalidraw');
+    for (const type of ['dragover', 'drop']) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: 600, clientY: 500 }));
+    }
+  });
+  await expect(signedOutAlert(page)).toBeVisible();
+});

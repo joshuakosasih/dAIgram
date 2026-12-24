@@ -554,7 +554,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
 
       // A socket cannot say why it was refused, and a host's ended session stops every save: ask over HTTP.
       void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
-        .then((response) => { if (websocketRef.current === socket && response.status === 401) setSignedOut(true) })
+        .then((response) => { if (websocketRef.current === socket) setSignedOut(response.status === 401) })
         .catch(() => {})
 
       // Reconnect after 3 seconds if not a clean close
@@ -1396,6 +1396,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             id: file.id, dataURL: file.dataURL, mimeType: file.mimeType, created: file.created
           }] })
         })
+        if (fileResponse.status === 401) setSignedOut(true)
         if (!fileResponse.ok) throw new Error(`Image upload failed: HTTP ${fileResponse.status}`)
         serverFileIdsRef.current.add(file.id)
       }
@@ -1417,6 +1418,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         })
       })
 
+      setSignedOut(response.status === 401)
+
       if (response.ok) {
         const result: ApiResponse = await response.json()
         // Until its message is merged, a second save would be made on a stale view of the server.
@@ -1437,7 +1440,6 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         saved = true
         setSyncStatus('idle')
       } else {
-        if (response.status === 401) setSignedOut(true)
         const error: ApiResponse = await response.json()
         console.error('Sync failed:', error.error)
         // Also after an auto-save: it is the only sign that an edit is not on the server.
@@ -1698,7 +1700,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         </div>
       )}
 
-      {signedOut && (
+      {/* A viewer has nothing to save: their 401 is a revoked link, not an ended session. */}
+      {signedOut && !readOnly && (
         <div className="scene-load-status" role="alert">
           <span>You are signed out. Changes made here are not saved until you sign in again.</span>
           {host?.signIn
