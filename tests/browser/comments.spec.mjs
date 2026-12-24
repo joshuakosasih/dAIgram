@@ -316,3 +316,12 @@ test('with "Right-click to comment" on, a right-click on a frame\'s name comment
   await name.locator('input').click({ button: 'right' });
   await expect(draft).toHaveCount(0);
 });
+
+test('inside a frame stacked above its shapes, a comment anchors to the shape, and to the frame only on empty space', async ({ page, request }) => {
+  const frame = { ...base, id: 'area', type: 'frame', name: 'Area', x: 200, y: 200, width: 500, height: 300, index: 'a1' };
+  await openCanvas(page, request, [{ ...target, frameId: 'area' }, frame]);
+  const shape = await paintedBox(page, BLUE);
+  await comment(page, { x: shape.left + 40, y: shape.top + 30 }, 'This box');
+  await comment(page, { x: shape.right + 80, y: shape.top + 30 }, 'This area');
+  expect((await comments(request)).map(c => c.anchorElementId)).toEqual(['target', 'area']);
+});
