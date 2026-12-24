@@ -167,14 +167,15 @@ test('undo takes back only what this tab did', async ({ browser, request, contex
   const [a, b] = [await open(browser, contextOptions), await open(browser, contextOptions)];
   await draw(a.page, 300, 500);
   await expect.poll(async () => (await stored(request)).length).toBe(3);
-  const mine = (await ids(request)).filter(id => !['keep', 'other'].includes(id));
+  const [mine] = (await ids(request)).filter(id => !['keep', 'other'].includes(id));
   await draw(b.page, 700, 500);
   await expect.poll(async () => (await stored(request)).length).toBe(4);
   await expect.poll(() => shownIds(a.page)).toEqual(await ids(request));
-  await a.page.mouse.click(1100, 800);
+  // "Save to file" took the focus, and Excalidraw reads keys only inside its container.
+  await a.page.locator('.excalidraw').focus();
   await a.page.keyboard.press('Control+z');
   await expect.poll(async () => (await stored(request)).length).toBe(3);
-  expect(await ids(request)).not.toContain(mine[0]);
+  expect(await ids(request)).not.toContain(mine);
   await expect.poll(() => shownIds(b.page)).toEqual(await ids(request));
 });
 

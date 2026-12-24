@@ -140,7 +140,7 @@ export class SceneLedger {
     }
 
     const remove = (id: string): void => {
-      changed ||= merged.delete(id)
+      if (merged.delete(id)) changed = true
       held.delete(id)
     }
     for (const id of gone) {
