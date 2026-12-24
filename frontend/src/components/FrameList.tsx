@@ -17,6 +17,8 @@ export interface FrameListProps {
   onAdd: () => void
   canMakeFrame: boolean
   onMakeFromSelection: () => void
+  /** Frames to go to, with nothing that changes them. */
+  readOnly?: boolean
 }
 
 function NameInput({ initial, commit, cancel }: { initial: string; commit: (name: string) => void; cancel: () => void }): JSX.Element {
@@ -41,7 +43,7 @@ function NameInput({ initial, commit, cancel }: { initial: string; commit: (name
 
 /** The frames of the open canvas, in order: click one to go there, drag one to move it in the order. */
 export function FrameList(props: FrameListProps): JSX.Element {
-  const { frames, activeId, openComments, renamingId } = props
+  const { frames, activeId, openComments, renamingId, readOnly } = props
   const [menuId, setMenuId] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
@@ -59,21 +61,21 @@ export function FrameList(props: FrameListProps): JSX.Element {
                 aria-selected={frame.id === activeId}
                 title={frame.name}
                 className="frame-name"
-                draggable
+                draggable={!readOnly}
                 onDragStart={(event) => { event.dataTransfer.setData('text/plain', frame.id); setDragId(frame.id) }}
                 onDragOver={(event) => { if (dragId) { event.preventDefault(); setOverId(frame.id) } }}
                 onDrop={(event) => { event.preventDefault(); if (dragId) props.onReorder(dragId, frame.id) }}
                 onDragEnd={() => { setDragId(null); setOverId(null) }}
                 onClick={() => props.onSelect(frame.id)}
-                onDoubleClick={() => props.onStartRename(frame.id)}
-                onContextMenu={(event) => { event.preventDefault(); setMenuId(menuId === frame.id ? null : frame.id) }}
+                onDoubleClick={readOnly ? undefined : () => props.onStartRename(frame.id)}
+                onContextMenu={readOnly ? undefined : (event) => { event.preventDefault(); setMenuId(menuId === frame.id ? null : frame.id) }}
               >
                 <span className="frame-label">{frame.name}</span>
                 {(openComments.get(frame.id) ?? 0) > 0 && (
                   <span className="frame-comments" aria-label={`${openComments.get(frame.id)} open comments`}>{openComments.get(frame.id)}</span>
                 )}
               </button>
-              <button className="canvas-more" aria-label={`Actions for ${frame.name}`} onClick={() => setMenuId(menuId === frame.id ? null : frame.id)}>⋯</button>
+              {!readOnly && <button className="canvas-more" aria-label={`Actions for ${frame.name}`} onClick={() => setMenuId(menuId === frame.id ? null : frame.id)}>⋯</button>}
             </div>
           )}
           {menuId === frame.id && (
@@ -85,10 +87,12 @@ export function FrameList(props: FrameListProps): JSX.Element {
           )}
         </li>
       ))}
-      <li role="none" className="frame-actions">
-        <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>
-        {props.canMakeFrame && <button className="frame-add" onClick={props.onMakeFromSelection}>Make frame from selection</button>}
-      </li>
+      {!readOnly && (
+        <li role="none" className="frame-actions">
+          <button className="frame-add" onClick={props.onAdd} aria-label="Add frame">+ Frame</button>
+          {props.canMakeFrame && <button className="frame-add" onClick={props.onMakeFromSelection}>Make frame from selection</button>}
+        </li>
+      )}
     </ul>
   )
 }

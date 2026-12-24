@@ -325,6 +325,16 @@ export DAIGRAM_HEADERS='{"Authorization":"Bearer <secret>"}'
 - Redirects are not followed while they are set, so the headers cannot leak to another host. Point `EXPRESS_SERVER_URL` at the final URL.
 - Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, ...) cannot be set. Invalid configuration fails at once (the MCP server exits at startup) with a message that never echoes header values.
 
+### Read-only Requests
+
+A request with the header `X-Daigram-Read-Only` (any value) may only look. A reverse proxy adds it, on the WebSocket upgrade too, to let someone view a canvas without changing it. The page opens in view mode and follows edits live; pan, zoom, frames, links, saving and image export work. Every other request is refused, including comments, snapshots, the list of canvases, MCP and the AI chat, and comments are not sent to the page.
+
+The header only restricts; a request without it has full access. So the proxy must add it to every such visitor's request, and must also restrict what core does not:
+
+- **Which canvas.** Any canvas can be read by its address, and every path without `/c/<id>` (a WebSocket on any path included) is the main canvas. To show one canvas, pass only `/c/<id>` (page and WebSocket), `/c/<id>/api/{mode,elements,files,evidence,export/image}`, `/api/nav` and `/assets/*`.
+- **What is on it.** A viewer gets every element with its `customData` (evidence, quotes) and links, and `DAIGRAM_EVIDENCE_URL`.
+- **Load.** An image export costs server CPU and memory: rate-limit `export/image`, and limit connections. A viewer that falls more than 16 MB behind in reading is disconnected.
+
 ### Remote Canvas and HTTP-Only MCP Clients
 
 There are two separate connections:
