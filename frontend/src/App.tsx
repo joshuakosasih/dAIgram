@@ -1779,6 +1779,13 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
           onKeyDownCapture={() => {
             userInteractedRef.current = true
           }}
+          // A file can be dropped, or pasted, on a page that has had no click or key.
+          onDropCapture={() => {
+            userInteractedRef.current = true
+          }}
+          onPasteCapture={() => {
+            userInteractedRef.current = true
+          }}
           style={{ width: '100%', height: '100%' }}
         >
           <Excalidraw
