@@ -323,6 +323,8 @@ Kinds: `box` (default), `decision`, `terminator`, `database` (a cylinder), `queu
 
 - **State machine:** kinds `state`, `start` and `end`; label each edge with its transition. A state may have one edge to itself. List the states in the order they happen.
 - **UML class diagram:** kind `class` with rows `{name, value: type, marker: + - #}` (a name with `(` is a method); an edge takes `relation`: `inheritance` or `implementation` from subtype to supertype, `composition` or `aggregation` from whole to part. A dependency is a dashed edge. `update_diagram` adds classes but does not edit the members of one: draw it again.
+- **Swimlanes:** `"type": "swimlane"`: each group is a lane (a role or a system) and the flow runs left to right across them.
+- **Gantt:** `"type": "gantt"`: nodes are tasks `{id, label, start: "2026-01-05", days: 5}` (no `start`: after what it depends on; `days` 0: a milestone), edges are finish-to-start dependencies, groups are sections. `extract` reads the dates from where the bars are; `update_diagram` does not change one, so draw it again or move the bars.
 - **C4-style:** a group's `nodes` may name other groups by id, which are drawn inside it; put the technology on its own line of a node's label.
 
 The layout sizes shapes to their labels, lays them out in layers (`direction` `right` or `down`) and routes right-angled arrows round the others. A second diagram on the same canvas needs an `idPrefix`. Read the reply: it names each node's shape and lists any layout problem.

@@ -13,14 +13,16 @@ import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { centreIn, clear, findNode, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED } from './diagram-update.js';
+import { centreIn, clear, findNode, placeInLane, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED, GANTT_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
-import { arrowEnds, pathOf } from './layout-check.js';
+import { arrowEnds, fittedSize, pathOf } from './layout-check.js';
 import { prepareElement, prepareElementUpdate } from './normalize.js';
 
 const ARROW_ROOM = 12;
+// The least a step keeps between itself and the edge of its lane.
+const LANE_MARGIN = 8;
 const REF = z.string().min(1).max(80);
 const STYLE = z.enum(['solid', 'dashed', 'dotted']);
 // A new node is described as layout_diagram describes one, plus the group it belongs to.
@@ -83,6 +85,7 @@ export async function updateDiagram(args: unknown) {
   const whole = scope ? extractDiagram(all) : canvas;
   const shapeById = new Map(whole.nodes.map(n => [n.id, n.element]));
   if (canvas.type === 'sequence') throw new Error(SEQUENCE_UNSUPPORTED);
+  if (canvas.type === 'gantt') throw new Error(GANTT_UNSUPPORTED);
   const summary: string[] = [];
   const warnings: string[] = [];
 
@@ -289,19 +292,59 @@ export async function updateDiagram(args: unknown) {
     const [x0, y0] = [Math.min(zone.x, inner.x - GROUP_PAD), inner.y - GROUP_PAD < zone.y ? Math.min(zone.y, inner.y - ZONE_TITLE) : zone.y];
     return { x: x0, y: y0, width: Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD) - x0, height: Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD) - y0 };
   };
+  const isLane = (id: string): boolean => !!byElement.get(id)!.customData?.intent?.lane;
+  // The lanes of the swimlane a lane is in: those stacked against it, as they were drawn.
+  const lanesWith = (id: string): string[] => {
+    if (!isLane(id)) return [];
+    const found = new Set([id]);
+    for (const at of found) {
+      const a = byElement.get(at)!;
+      for (const other of zones.keys()) {
+        const b = byElement.get(other)!;
+        if (isLane(other) && a.frameId === b.frameId && Math.abs(a.x - b.x) < 2 && (Math.abs(a.y + a.height! - b.y) < 2 || Math.abs(b.y + b.height! - a.y) < 2)) found.add(other);
+      }
+    }
+    return [...found];
+  };
   // The groups that change to hold `box`: the group itself and every group around it, each at its new size.
   const stretched = (zoneId: string, box: Box): Map<string, Box> => {
     const grown = new Map<string, Box>();
     const hold = (id: string, inner: Box): void => {
       const zone = grown.get(id) ?? zones.get(id)!;
-      const next = around(zone, inner);
+      const reach = around(zone, inner);
+      // A lane only gets longer: growing taller would run it over the lane next to it.
+      const next = isLane(id) ? { ...reach, y: zone.y, height: zone.height } : reach;
       if (next.x === zone.x && next.y === zone.y && next.width === zone.width && next.height === zone.height) return;
       grown.set(id, next);
       for (const [other, outer] of zones) if (other !== id && inside(zones.get(id)!, outer)) hold(other, next);
     };
     hold(zoneId, box);
+    // The lanes of one swimlane stay one width; another swimlane beside it is left alone.
+    for (const [id, next] of [...grown]) {
+      for (const other of lanesWith(id)) {
+        const zone = grown.get(other) ?? zones.get(other)!;
+        if (zone.x + zone.width < next.x + next.width) grown.set(other, { ...zone, width: next.x + next.width - zone.x });
+      }
+    }
     return grown;
   };
+  // A shape grows for a longer label where it stands, so in a lane that is checked before anything is written.
+  for (const { node, label } of labelChanges) {
+    const group = canvas.groups.find(g => g.nodes.includes(node.id) && isLane(g.element));
+    if (!group || node.parts || node.labelElement) continue;
+    const target = byElement.get(node.element)!;
+    const fontSize = Number(all.find(e => e.type === 'text' && e.containerId === target.id)?.fontSize ?? target.fontSize ?? (target as { label?: { fontSize?: number } }).label?.fontSize ?? 20);
+    const text = node.kind === 'step' && node.number !== undefined ? `${node.number}. ${label}` : label;
+    const wanted = target.type === 'diamond' ? wrapDecision(label, fontSize) : fittedSize({ ...target, text: undefined, fontSize, label: { text } } as ServerElement);
+    const [width, height] = [Math.max(target.width ?? 0, wanted?.width ?? 0), Math.max(target.height ?? 0, wanted?.height ?? 0)];
+    if (width <= (target.width ?? 0) && height <= (target.height ?? 0)) continue;
+    // A diamond grows to both sides, another shape to the right.
+    const x = target.type === 'diamond' ? target.x - (width - (target.width ?? 0)) / 2 : target.x;
+    const lane = zones.get(group.element)!;
+    if (x < lane.x || x + width > lane.x + lane.width || target.y + height > lane.y + lane.height - LANE_MARGIN) {
+      throw new Error(`With the label "${label}", ${named(node)} would not fit its lane: use a shorter label, or draw the swimlane again with layout_diagram`);
+    }
+  }
   // A table that grows is not moved, and nothing else is: its groups stretch to hold it where they can.
   const partsOf = (t: { node: ExtractedNode; plan: TablePlan }): string[] => [t.node.element, ...Object.values(t.node.parts ?? {}), ...Object.values(t.plan.columns), ...t.plan.removed];
   for (const [index, table] of tables.entries()) {
@@ -322,6 +365,10 @@ export async function updateDiagram(args: unknown) {
     if (crowds(plan.box)) warnings.push(`${named(node)} is bigger now and is up against another shape`);
     obstacles.push(plan.box);
     for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
+      const lane = isLane(group.element) ? zones.get(group.element)! : undefined;
+      if (lane && plan.box.height > before.height && plan.box.y + plan.box.height > lane.y + lane.height - LANE_MARGIN) {
+        throw new Error(`With these rows ${named(node)} would not fit its lane: give it fewer, or draw the swimlane again with layout_diagram`);
+      }
       for (const [id, next] of stretched(group.element, plan.box)) { zones.set(id, next); grownZones.add(id); }
     }
   }
@@ -350,6 +397,8 @@ export async function updateDiagram(args: unknown) {
     const wanted = node.group === undefined ? (groups.size === 1 ? [...groups][0] : undefined) : canvas.groups.find(g => g.id === node.group || norm(g.label) === norm(node.group))?.id;
     if (node.group !== undefined && wanted === undefined) warnings.push(`There is no group "${node.group}", so "${node.label ?? node.id}" is not in one`);
     const zoneId = wanted === undefined ? undefined : canvas.groups.find(g => g.id === wanted)!.element;
+    // A section of a Gantt chart is read as a group, but it is only its heading.
+    if (zoneId && byElement.get(zoneId)!.type === 'text') throw new Error(GANTT_UNSUPPORTED);
     const sized = built.get(node.id)!;
     const taken = [...obstacles, ...[...placed.values()].map(p => p.box)];
     const place = (extra: { within?: Box; accept?: (box: Box) => boolean }): Box => ({
@@ -359,7 +408,17 @@ export async function updateDiagram(args: unknown) {
     const parent = mapped.has(node.id) ? anchors.find(a => a.anchor.after)?.anchor.box : undefined;
     const middle = (b: Box): [number, number] => [b.x + b.width / 2, b.y + b.height / 2];
     const far = (a: Box, b: Box): number => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
-    let box = parent
+    const lane = zoneId && isLane(zoneId) ? zones.get(zoneId)! : undefined;
+    if (lane && sized.height + 2 * LANE_MARGIN > lane.height) throw new Error(`"${node.label ?? node.id}" is taller than its lane: use a shorter label or another kind, or draw the swimlane again with layout_diagram`);
+    // The right edge of the lane's name, which runs down its left side; a node goes past it.
+    const pastName = (): number => {
+      const group = byElement.get(zoneId!)!.customData!.intent!.group;
+      const names = remaining.filter(e => e.type === 'text' && e.customData?.intent?.part === 'label' && e.customData.intent.group === group && centreIn(boxOf(e), lane!));
+      return Math.max(lane!.x, ...names.map(e => e.x + (e.width ?? 0))) + GROUP_PAD;
+    };
+    let box = lane
+      ? { ...placeInLane(sized, lane, anchors.map(a => a.anchor), taken, pastName()), width: sized.width, height: sized.height }
+      : parent
       ? (() => {
         const shapes = [...solid.map(boxOf), ...[...placed.values()].map(p => p.box)];
         const far = (a: Box): number => Math.hypot(a.x + a.width / 2 - parent.x - parent.width / 2, a.y + a.height / 2 - parent.y - parent.height / 2);
@@ -368,6 +427,7 @@ export async function updateDiagram(args: unknown) {
       })()
       : place(zoneId ? { within: zones.get(zoneId)!, accept: at => takesNothingIn(zoneId, at) } : {});
     const fits = !zoneId || takesNothingIn(zoneId, box);
+    if (!fits && lane) throw new Error(`There is no room for "${node.label ?? node.id}" in its lane without running into what is beside the swimlane: draw the swimlane again with layout_diagram`);
     if (!fits) {
       warnings.push(`"${node.label ?? node.id}" is not in the group: there is no room to stretch it without taking in other shapes`);
       // It goes where it would with no group, and outside the one it was meant for.

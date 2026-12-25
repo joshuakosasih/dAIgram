@@ -233,6 +233,10 @@ function widenedDiamond(shape: ServerElement, bound: ServerElement | undefined, 
 
 const onLifeline = (e?: ServerElement): boolean => ['lifeline', 'port'].includes((e?.customData?.intent as { part?: string } | undefined)?.part ?? '');
 
+const onTimeline = (e?: ServerElement): boolean => ['task', 'milestone'].includes((e?.customData?.intent as { kind?: string } | undefined)?.kind ?? '');
+
+const isLane = (e: ServerElement): boolean => !!(e.customData?.intent as { lane?: string } | undefined)?.lane;
+
 /** Looks for what makes a diagram hard to read, without drawing it: a pure function of the elements. */
 export function checkLayout(all: readonly ServerElement[]): LayoutReport {
   const elements = all.filter(e => !e.isDeleted);
@@ -283,13 +287,16 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
     const [start, end] = arrowEnds(arrow);
     const joined = new Set([start, end].filter((id): id is string => !!id));
     const message = joined.size > 0 && [...joined].every(id => onLifeline(byId.get(id)));
+    // A dependency of a Gantt chart drops through the rows between its two tasks, under their bars.
+    const dependency = joined.size > 0 && [...joined].every(id => onTimeline(byId.get(id)));
     const backdrops = [...joined].map(id => byId.get(id)).filter((e): e is ServerElement => !!e).map(boxOf);
     // The title of a zone behind the arrow's ends is annotation, not something the arrow must avoid.
     const zones = shapes.filter(z => !joined.has(z.id) && backdrops.some(b => contains(boxOf(z), b))).map(boxOf);
     for (const s of [...shapes, ...texts.filter(t => !t.containerId && t.width && t.height && !zones.some(z => contains(z, boxOf(t))))]) {
-      if (joined.has(s.id) || s.type === 'image') continue;
+      if (joined.has(s.id) || s.type === 'image' || isLane(s)) continue;
       // A message between two participants is meant to cross the lifelines between them.
       if (message && onLifeline(s)) continue;
+      if (dependency && onTimeline(s)) continue;
       const box = boxOf(s);
       if (backdrops.some(b => contains(box, b))) continue;
       if (contains(box, { x: path[0]![0], y: path[0]![1], w: 0, h: 0 })) continue;
@@ -356,7 +363,8 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       const [a, b] = [boxOf(shapes[i]!), boxOf(shapes[j]!)];
       // The rows and header of one table touch by design.
       const [ia, ib] = [shapes[i]!.customData?.intent?.id, shapes[j]!.customData?.intent?.id];
-      if (overlapOf(a, b) || shapes[i]!.frameId !== shapes[j]!.frameId || (ia !== undefined && ia === ib)) continue;
+      // Lanes lie against each other by design.
+      if (overlapOf(a, b) || (isLane(shapes[i]!) && isLane(shapes[j]!)) || shapes[i]!.frameId !== shapes[j]!.frameId || (ia !== undefined && ia === ib)) continue;
       const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
       const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
       const sideBySide = gapX >= 0 && gapY < 0;

@@ -3,6 +3,7 @@ import { batchCreateElementsStrict, getElements, sendMermaid } from './canvas-cl
 import { CARDINALITIES, layoutDiagram, RELATIONS } from './diagram-layout.js';
 import type { EdgeCardinality } from './diagram-layout.js';
 import { layoutSequence } from './sequence-layout.js';
+import { layoutGantt } from './gantt-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
 import { checkLayout } from './layout-check.js';
 import { parseFlowchart } from './mermaid-flowchart.js';
@@ -30,7 +31,7 @@ const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)
 
 // The layout runs in the server's own process and blocks it while it works: the counts below keep that to about a second.
 export const DiagramArgs = z.object({
-  type: z.enum(['flow', 'sequence', 'mindmap']).optional(),
+  type: z.enum(['flow', 'sequence', 'mindmap', 'swimlane', 'gantt']).optional(),
   nodes: z.array(z.object({
     id: NAME,
     label: z.string().max(MAX_NODE_LABEL).optional(),
@@ -38,6 +39,8 @@ export const DiagramArgs = z.object({
     rows: z.array(RowSchema).max(MAX_ROWS).optional(),
     json: z.unknown().optional(),
     color: COLORS.optional(),
+    start: z.string().date().optional(),
+    days: z.number().int().min(0).max(3650).optional(),
     number: z.union([z.number(), z.string().max(10)]).optional(),
     link: z.string().max(80).optional(),
     evidence: EvidenceSchema.optional()
@@ -58,7 +61,8 @@ export async function drawDiagram(args: unknown) {
   const scope = frameRef === undefined ? undefined : await frameScope(frameRef);
   const existing = await getElements();
   const taken = new Set(existing.map(e => e.id));
-  const laid = type === 'sequence' ? layoutSequence(spec, taken) : await layoutDiagram({ ...spec, ...(type === 'mindmap' ? { type } : {}) }, taken, linkTargets(existing));
+  const laid = type === 'sequence' ? layoutSequence(spec, taken) : type === 'gantt' ? layoutGantt(spec, taken)
+    : await layoutDiagram({ ...spec, ...(type === 'mindmap' || type === 'swimlane' ? { type } : {}) }, taken, linkTargets(existing));
   const right = existing.length ? Math.max(...existing.map(e => e.x + (e.width ?? 0))) + 120 : 0;
   const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
   // An arrow joined to shapes has its position worked out from its ends; any other element is moved.
@@ -92,7 +96,7 @@ export async function extractFromCanvas(args: unknown) {
 }
 
 const DefinitionArgs = z.object({
-  nodes: z.array(z.object({ id: z.string().max(80), label: z.string().max(200).optional(), kind: z.string().max(30).optional() })).max(300).optional(),
+  nodes: z.array(z.object({ id: z.string().max(80), label: z.string().max(200).optional(), kind: z.string().max(30).optional(), start: z.string().max(10).optional(), days: z.number().optional() })).max(300).optional(),
   edges: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(100).optional(), style: z.string().max(10).optional(), cardinality: CardinalitySchema.optional(), relation: z.enum(RELATIONS).optional(), ...COLUMN_REFS })).max(600).optional(),
   groups: z.array(z.object({ id: z.string().max(80).optional(), label: z.string().max(100), nodes: z.array(z.string().max(80)).max(300) })).max(40).optional(),
   mermaid: z.string().max(100000).optional(),
@@ -102,6 +106,7 @@ const DefinitionArgs = z.object({
 /** What differs between a definition of the diagram and what the canvas shows: missing, extra, changed, reversed. */
 export async function diffAgainstCanvas(args: unknown) {
   const { frame: frameRef, mermaid, ...given } = DefinitionArgs.parse(args);
+  if (mermaid !== undefined && /^\s*gantt\b/.test(mermaid)) throw new Error('A Mermaid gantt chart is not read: give the tasks as nodes, with start and days');
   const er = mermaid !== undefined && isEr(mermaid);
   const parsed = mermaid === undefined ? undefined : isSequence(mermaid) ? parseSequence(mermaid) : er ? parseEr(mermaid) : parseFlowchart(mermaid);
   // An ER diagram on the canvas may be drawn by the converter, whose entities are plain boxes: kinds are not compared.
