@@ -50,22 +50,37 @@ function distance(point: Point, a: Point, b: Point): number {
 
 const isLinear = (e: ExcalidrawElement): boolean => e.type === 'arrow' || e.type === 'line'
 
-/** A closed line with a fill is drawn as a shape (the body of a database, a polygon), and covers what is under it. */
-function isFilled(e: ExcalidrawElement): boolean {
+function isClosed(e: ExcalidrawElement): boolean {
   const path = pathOf(e)
   const [first, last] = [path[0], path[path.length - 1]]
-  return e.type === 'line' && e.backgroundColor !== 'transparent' && path.length > 2 && Math.hypot(first!.x - last!.x, first!.y - last!.y) <= 8
+  return path.length > 2 && Math.hypot(first!.x - last!.x, first!.y - last!.y) <= 8
 }
 
-/** How far the point is from the line as drawn: a turned one is turned about the middle of its points. */
-function lineDistance(e: ExcalidrawElement, point: Point): number {
+/** A closed line with a fill is drawn as a shape (the body of a database, a polygon), and covers what is under it. */
+const isFilled = (e: ExcalidrawElement): boolean => e.type === 'line' && e.backgroundColor !== 'transparent' && isClosed(e)
+
+/** The drawn path, and the point turned back by the element's angle about the middle of that path's bounds. */
+function unturned(e: ExcalidrawElement, point: Point): { path: Point[]; at: Point } {
   const path = drawnPath(e)
-  const xs = pathOf(e).map((p) => p.x)
-  const ys = pathOf(e).map((p) => p.y)
+  const xs = path.map((p) => p.x)
+  const ys = path.map((p) => p.y)
   const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
   const [sin, cos] = [Math.sin(-e.angle), Math.cos(-e.angle)]
-  const at = { x: cx + (point.x - cx) * cos - (point.y - cy) * sin, y: cy + (point.x - cx) * sin + (point.y - cy) * cos }
+  return { path, at: { x: cx + (point.x - cx) * cos - (point.y - cy) * sin, y: cy + (point.x - cx) * sin + (point.y - cy) * cos } }
+}
+
+function lineDistance(e: ExcalidrawElement, point: Point): number {
+  const { path, at } = unturned(e, point)
   return Math.min(...path.slice(1).map((p, i) => distance(at, path[i]!, p)))
+}
+
+/** Whether the point is within a closed line: its x and y are where it starts, not the top left, so `inside` does not do. */
+function inPolygon(e: ExcalidrawElement, point: Point): boolean {
+  const { path, at } = unturned(e, point)
+  return path.filter((a, i) => {
+    const b = path[(i + 1) % path.length]!
+    return a.y > at.y !== b.y > at.y && at.x < a.x + ((at.y - a.y) / (b.y - a.y)) * (b.x - a.x)
+  }).length % 2 === 1
 }
 
 /**
@@ -75,8 +90,9 @@ function lineDistance(e: ExcalidrawElement, point: Point): number {
  */
 export function evidenceAt(elements: readonly ExcalidrawElement[], point: Point, reach: number): ReturnType<typeof evidenceOf> {
   const byId = new Map(elements.map((e) => [e.id, e]))
-  const under = elements.filter((e) => !e.isDeleted && e.type !== 'frame' && (!isLinear(e) || isFilled(e)) && inside(e, point) && shownAt(e, byId, point))
-  const covering = under.filter((e) => e.type === 'image' || e.backgroundColor !== 'transparent')
+  const under = elements.filter((e) => !e.isDeleted && e.type !== 'frame' && (isLinear(e) ? isFilled(e) && inPolygon(e, point) : inside(e, point)) && shownAt(e, byId, point))
+  // A text's background and an open drawing's are not painted.
+  const covering = under.filter((e) => e.type === 'image' || (e.backgroundColor !== 'transparent' && e.type !== 'text' && (e.type !== 'freedraw' || isClosed(e))))
   const above = covering.length ? elements.indexOf(covering[covering.length - 1]!) : -1
   let nearest: { element: ExcalidrawElement; away: number } | undefined
   for (const element of elements.slice(above + 1)) {

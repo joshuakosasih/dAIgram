@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { shapeElements } from '../../dist/core/shapes.js';
 
 const evidence = { grade: 'cited', file: 'src/a b/pay.ts', lines: [5, 7], commit: 'a1b2c3d4', quote: 'pay()' };
 const rect = { id: 'a', type: 'rectangle', x: 100, y: 200, width: 160, height: 80, customData: { evidence } };
@@ -214,4 +215,31 @@ test('Alt and a click on lines: hidden, turned, filled and close ones', async ({
   await altClick(page, 920, 452); // where it would be if it were not turned
   await altClick(page, 450, 603);
   expect(await files()).toEqual(['db.ts', 'polygon.ts', 'turned.ts', 'near.ts']);
+});
+
+test('Alt and a click on polygons, a cloud, a turned curve and unpainted backgrounds', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const of = file => ({ customData: { evidence: { grade: 'parsed', file, lines: [1, 1], commit: 'a1b2c3d4' } } });
+  const across = (id, x, y, width) => ({ id, type: 'arrow', x, y, width, height: 0, points: [[0, 0], [width, 0]], ...of(id) });
+  const fill = { backgroundColor: '#99e9f2', fillStyle: 'solid' };
+  const cloud = shapeElements({ id: 'cloud', nodeId: 'cloud', kind: 'cloud', x: 900, y: 150, width: 200, height: 120, label: '', fill: '#99e9f2', stroke: '#1e1e1e', fontSize: 16 });
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await add(request, [
+    // Drawn from its apex, so half of it is left of its x.
+    { id: 'tri', type: 'line', x: 600, y: 150, width: 200, height: 200, points: [[0, 0], [100, 200], [-100, 200], [0, 0]], ...fill, ...of('tri') },
+    across('under', 920, 210, 160),
+    across('below', 920, 320, 150),
+    ...cloud.map(e => (e.id === 'cloud' ? { ...e, ...of('cloud') } : e)),
+    { id: 'curve', type: 'arrow', x: 400, y: 450, width: 480, height: 200, points: [[0, 0], [160, 200], [320, 200], [480, 0]], roundness: { type: 2 }, angle: Math.PI / 2, ...of('curve') },
+    across('noted', 100, 550, 250),
+    { id: 'note', type: 'text', x: 150, y: 540, width: 60, height: 25, text: 'note', fontSize: 20, backgroundColor: '#99e9f2' },
+    { id: 'scribble', type: 'freedraw', x: 250, y: 530, width: 60, height: 40, points: [[0, 0], [30, 0], [60, 40]], pressures: [], simulatePressure: true, backgroundColor: '#99e9f2' }
+  ]);
+  await page.waitForTimeout(800);
+  // The page is 52px below the top of the window.
+  for (const [x, y] of [[560, 320], [960, 210], [1040, 320], [527, 562], [180, 550], [260, 550]]) {
+    await altClick(page, x, y + 52);
+    await page.mouse.click(1150, 800);
+  }
+  expect((await opened(page)).map(url => url.match(/a1b2c3d4\/(.*)#/)[1])).toEqual(['tri', 'cloud', 'below', 'curve', 'noted', 'noted']);
 });
