@@ -66,9 +66,11 @@ export function convertTextToLabel(element: ServerElement): ServerElement {
       return element; // Keep text as direct property
     }
     // For other elements (rectangle, ellipse, diamond), convert to label format
+    // A label with words wins, as it is what gets drawn; one that only carries style takes them from `text`.
+    if (element.label?.text) return rest as ServerElement;
     return {
       ...rest,
-      label: { text }
+      label: { ...element.label, text }
     } as ServerElement;
   }
   return element;

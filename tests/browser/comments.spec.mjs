@@ -317,6 +317,18 @@ test('with "Right-click to comment" on, a right-click on a frame\'s name comment
   await expect(draft).toHaveCount(0);
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('nothing offers a right-click', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(page.getByRole('menuitemcheckbox', { name: /Focus on the current frame/ })).toBeVisible();
+    await expect(page.getByRole('menuitemcheckbox', { name: /Right-click to comment/ })).toHaveCount(0);
+  });
+});
+
 test('inside a frame stacked above its shapes, a comment anchors to the shape, and to the frame only on empty space', async ({ page, request }) => {
   const frame = { ...base, id: 'area', type: 'frame', name: 'Area', x: 200, y: 200, width: 500, height: 300, index: 'a1' };
   await openCanvas(page, request, [{ ...target, frameId: 'area' }, frame]);

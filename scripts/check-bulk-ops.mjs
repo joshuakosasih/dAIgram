@@ -262,6 +262,14 @@ try {
     assert.equal(out.scene.elements, (await scene()).length);
   });
 
+  await check('apply: text beside a label that only carries style is the label', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'apply-'));
+    const file = join(dir, 'patch.json');
+    writeFileSync(file, JSON.stringify({ create: [{ id: 'styled', type: 'rectangle', x: 7500, y: 0, width: 90, height: 40, text: 'Words', label: { textAlign: 'left' } }] }));
+    cli('apply', file);
+    assert.deepEqual((await find('styled')).label, { textAlign: 'left', text: 'Words' });
+  });
+
   await check('apply: a replacement whose create fails puts the original back', async () => {
     await seed([{ id: 'keep', type: 'rectangle', x: 7000, y: 0, width: 50, height: 50 }]);
     const dir = mkdtempSync(join(tmpdir(), 'apply-'));
