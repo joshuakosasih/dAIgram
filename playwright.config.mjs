@@ -16,8 +16,8 @@ export default defineConfig({
     viewport: { width: 1280, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    // The side panel starts open on a first visit; the tests place things by coordinates, so they start with it closed.
-    storageState: { cookies: [], origins: [{ origin: baseURL, localStorage: [{ name: 'daigram-canvas-panel', value: 'closed' }] }] },
+    // The side panel starts open on a first visit, and shapes snap to each other; the tests place things by coordinates, so they start with neither.
+    storageState: { cookies: [], origins: [{ origin: baseURL, localStorage: [{ name: 'daigram-canvas-panel', value: 'closed' }, { name: 'daigram-snap', value: 'off' }] }] },
   },
   webServer: {
     command: 'node dist/server.js',
