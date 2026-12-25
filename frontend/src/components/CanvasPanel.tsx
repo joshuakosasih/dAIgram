@@ -86,7 +86,8 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     setCreatingNow(true)
     try {
       const { id } = await createCanvas('Untitled')
-      await moveCanvas(id, draft.trim())
+      // A canvas that never reached the folder would sit unseen, one more for each retry.
+      await moveCanvas(id, draft.trim()).catch(async (e) => { await deleteCanvas(id).catch(() => {}); throw e })
       if (closed.has(draft.trim())) saveClosed(new Set([...closed].filter((name) => name !== draft.trim())))
       open(id)
     } catch (e) {

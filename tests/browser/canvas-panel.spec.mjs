@@ -389,6 +389,20 @@ test('New folder starts a folder with a canvas in it, and a right-click on a row
   await expect(panel(page).getByRole('button', { name })).toHaveCount(0);
 });
 
+test('a folder that cannot be made leaves no canvas behind', async ({ page, request }) => {
+  const count = async () => (await (await request.get('/api/canvases')).json()).canvases.length;
+  const before = await count();
+  await page.route(/\/api\/canvases\/[^/]+$/, route => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: 'No room' } }) : route.fallback()));
+  await page.goto('/');
+  await ready(page);
+  await toggle(page).click();
+  await panel(page).getByRole('button', { name: '+ New folder' }).click();
+  await panel(page).getByRole('textbox', { name: 'New folder name' }).fill('Work');
+  await panel(page).getByRole('textbox', { name: 'New folder name' }).press('Enter');
+  await expect(panel(page).getByRole('alert')).toHaveText('No room');
+  await expect.poll(count).toBe(before);
+});
+
 test('a host can name the app', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
   await page.goto('/');

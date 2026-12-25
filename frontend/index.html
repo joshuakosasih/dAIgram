@@ -497,6 +497,8 @@
         .element-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
         .element-fills { display: flex; flex-wrap: wrap; gap: 6px; }
         .element-fills button { width: 24px; height: 24px; padding: 0; border: 1px solid #ced4da; border-radius: 6px; cursor: pointer; }
+        /* The editor turns the canvas's colours in the dark theme: the swatches have to show what is drawn. */
+        .app[data-theme="dark"] .element-fills button { filter: invert(93%) hue-rotate(180deg); }
         .element-fills button[aria-pressed="true"] { border: 2px solid #1971c2; box-shadow: 0 0 0 2px #a5d8ff; }
         .element-evidence { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
         .element-evidence code { font-family: monospace; font-size: 12px; overflow-wrap: anywhere; }
