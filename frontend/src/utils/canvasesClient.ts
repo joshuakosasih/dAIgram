@@ -5,6 +5,7 @@ import { canvasBaseOf } from './canvasPath'
 export interface CanvasInfo {
   id: string
   name: string
+  folder?: string
 }
 
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -21,6 +22,7 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 export const listCanvases = async (): Promise<CanvasInfo[]> => (await call<{ canvases: CanvasInfo[] }>('')).canvases
 export const createCanvas = async (name: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>('', 'POST', { name })).canvas
 export const renameCanvas = async (id: string, name: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>(`/${id}`, 'PUT', { name })).canvas
+export const moveCanvas = async (id: string, folder: string): Promise<void> => { await call(`/${id}`, 'PUT', { folder }) }
 export const duplicateCanvas = async (id: string): Promise<CanvasInfo> => (await call<{ canvas: CanvasInfo }>(`/${id}/duplicate`, 'POST', {})).canvas
 export const deleteCanvas = async (id: string): Promise<void> => { await call(`/${id}`, 'DELETE') }
 

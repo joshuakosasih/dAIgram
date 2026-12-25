@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { shapeElements } from '../../dist/core/shapes.js';
 
 const evidence = { grade: 'cited', file: 'src/a b/pay.ts', lines: [5, 7], commit: 'a1b2c3d4', quote: 'pay()' };
 const rect = { id: 'a', type: 'rectangle', x: 100, y: 200, width: 160, height: 80, customData: { evidence } };
@@ -170,4 +171,75 @@ test('tabbing to a badge off the screen leaves every badge where its element is'
   const before = await first.boundingBox();
   await page.locator('.evidence-badge').last().focus();
   expect((await first.boundingBox()).x).toBe(before.x);
+});
+
+test('Alt and a click on an arrow or its curve opens its source, and not away from it', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const lines = { grade: 'cited', file: 'a.ts', lines: [1, 1], commit: 'a1b2c3d4', quote: 'x' };
+  await add(request, [{ id: 'curve', type: 'arrow', x: 400, y: 500, width: 200, height: 160, points: [[0, 0], [100, 160], [200, 0]], roundness: { type: 2 }, customData: { evidence: lines } }]);
+  await request.put('/api/elements/ar', { data: { customData: { evidence: lines } } });
+  await page.waitForTimeout(800);
+  const url = 'https://example.test/blob/a1b2c3d4/a.ts#L1-L1';
+  await altClick(page, 450, 355); // the page is 52px below the top of the window
+  expect(await opened(page), 'just off a straight arrow').toEqual([url]);
+  await altClick(page, 450, 382);
+  expect(await opened(page), 'well off it').toHaveLength(1);
+  // Where the rounded curve runs, away from the straight segment between its points.
+  await altClick(page, 472, 691);
+  expect(await opened(page)).toHaveLength(2);
+});
+
+test('Alt and a click on lines: hidden, turned, filled and close ones', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const of = file => ({ customData: { evidence: { grade: 'cited', file, lines: [1, 1], commit: 'a1b2c3d4', quote: 'x' } } });
+  const across = (id, x, y) => ({ id, type: 'arrow', x, y, width: 200, height: 0, points: [[0, 0], [200, 0]] });
+  const square = { type: 'line', width: 100, height: 100, points: [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]], backgroundColor: '#99e9f2', fillStyle: 'solid' };
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await add(request, [
+    // An arrow passing under a database: its body is a filled line, its evidence on a see-through box over it.
+    { ...across('under', 650, 150), ...of('under.ts') },
+    { ...square, id: 'body', x: 700, y: 100 },
+    { id: 'db', type: 'rectangle', x: 700, y: 100, width: 100, height: 100, ...of('db.ts') },
+    { ...square, id: 'polygon', x: 900, y: 100, ...of('polygon.ts') },
+    // Turned a quarter, it is drawn down the page from (1000, 300) to (1000, 500).
+    { ...across('turned', 900, 400), angle: Math.PI / 2, ...of('turned.ts') },
+    { ...across('near', 400, 550), ...of('near.ts') },
+    { ...across('higher', 400, 560), ...of('higher.ts') }
+  ]);
+  await page.waitForTimeout(800);
+  const files = async () => (await opened(page)).map(url => url.match(/a1b2c3d4\/(.*)#/)[1]);
+  // The page is 52px below the top of the window.
+  await altClick(page, 725, 202);
+  await altClick(page, 950, 202);
+  await altClick(page, 1000, 382);
+  await altClick(page, 920, 452); // where it would be if it were not turned
+  await altClick(page, 450, 603);
+  expect(await files()).toEqual(['db.ts', 'polygon.ts', 'turned.ts', 'near.ts']);
+});
+
+test('Alt and a click on polygons, a cloud, a turned curve and unpainted backgrounds', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const of = file => ({ customData: { evidence: { grade: 'parsed', file, lines: [1, 1], commit: 'a1b2c3d4' } } });
+  const across = (id, x, y, width) => ({ id, type: 'arrow', x, y, width, height: 0, points: [[0, 0], [width, 0]], ...of(id) });
+  const fill = { backgroundColor: '#99e9f2', fillStyle: 'solid' };
+  const cloud = shapeElements({ id: 'cloud', nodeId: 'cloud', kind: 'cloud', x: 900, y: 150, width: 200, height: 120, label: '', fill: '#99e9f2', stroke: '#1e1e1e', fontSize: 16 });
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await add(request, [
+    // Drawn from its apex, so half of it is left of its x.
+    { id: 'tri', type: 'line', x: 600, y: 150, width: 200, height: 200, points: [[0, 0], [100, 200], [-100, 200], [0, 0]], ...fill, ...of('tri') },
+    across('under', 920, 210, 160),
+    across('below', 920, 320, 150),
+    ...cloud.map(e => (e.id === 'cloud' ? { ...e, ...of('cloud') } : e)),
+    { id: 'curve', type: 'arrow', x: 400, y: 450, width: 480, height: 200, points: [[0, 0], [160, 200], [320, 200], [480, 0]], roundness: { type: 2 }, angle: Math.PI / 2, ...of('curve') },
+    across('noted', 100, 550, 250),
+    { id: 'note', type: 'text', x: 150, y: 540, width: 60, height: 25, text: 'note', fontSize: 20, backgroundColor: '#99e9f2' },
+    { id: 'scribble', type: 'freedraw', x: 250, y: 530, width: 60, height: 40, points: [[0, 0], [30, 0], [60, 40]], pressures: [], simulatePressure: true, backgroundColor: '#99e9f2' }
+  ]);
+  await page.waitForTimeout(800);
+  // The page is 52px below the top of the window.
+  for (const [x, y] of [[560, 320], [960, 210], [1040, 320], [527, 562], [180, 550], [260, 550]]) {
+    await altClick(page, x, y + 52);
+    await page.mouse.click(1150, 800);
+  }
+  expect((await opened(page)).map(url => url.match(/a1b2c3d4\/(.*)#/)[1])).toEqual(['tri', 'cloud', 'below', 'curve', 'noted', 'noted']);
 });

@@ -62,7 +62,7 @@ import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
 import type { Host } from './utils/navLinks'
 import { CompactBar } from './components/CompactBar'
-import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
+import { COMPACT_QUERY, MOUSE_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
 const LIBRARY_STORAGE_KEY = 'daigram-library'
 const SHAPES_ADDED_KEY = 'daigram-library-shapes'
@@ -200,6 +200,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   }, [canvasBase])
   const compact = useMediaQuery(COMPACT_QUERY)
   const touchDevice = useMediaQuery(TOUCH_QUERY)
+  const hasMouse = useMediaQuery(MOUSE_QUERY)
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawAPIRefValue | null>(null)
   // Ref so WS message handlers (captured in stale closures) always see the latest API instance
   const excalidrawAPIRef = useRef<ExcalidrawAPIRefValue | null>(null)
@@ -406,7 +407,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     } else if (!openedOnContentRef.current) {
       // After the render this load causes: until then the editor is in view mode and has no toolbar.
       setTimeout(() => {
-        // Content past the screen or behind the toolbar on first open reads as cut off. Frames keep their own view, unless it would show nothing at all.
+        // Content past the screen or behind the toolbar on first open reads as cut off. Frames keep their own view, unless it would show
+        // nothing at all, or the one frame that holds the whole drawing runs past the screen.
         const content = api.getSceneElements()
         const { scrollX, scrollY, zoom, width, height } = api.getAppState()
         // x/y is an arrow's first point, not its corner.
@@ -421,7 +423,10 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
         // A frame paints no more than its edge, so it only counts when there is nothing else.
         const shapes = content.filter((e) => e.type !== 'frame')
         const blank = !(shapes.length ? shapes : content).map(onScreen).some((b) => b.right > 0 && b.bottom > 0 && b.left < width && b.top < height)
-        if (content.length && (blank || ((offScreen || covered) && !content.some((e) => e.type === 'frame')))) {
+        const frames = content.filter((e) => e.type === 'frame')
+        const inside = shapes.filter((e) => !(e.type === 'text' && e.containerId))
+        const oneFrame = frames.length === 1 && inside.length > 0 && inside.every((e) => e.frameId === frames[0]!.id)
+        if (content.length && (blank || (offScreen && (!frames.length || oneFrame)) || (covered && !frames.length))) {
           // Only covered, not cut off: moved out from under the bar at the same zoom.
           api.scrollToContent(content, { fitToContent: true, viewportZoomFactor: 0.92, animate: false, canvasOffsets: toolbarOffsets(), ...(offScreen ? {} : { maxZoom: zoom.value }) })
         }
@@ -1583,9 +1588,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
     ...(readOnly ? [] : [
       { label: 'Snap to objects', run: () => toggleSnap('objects'), checked: snap === 'objects', disabled: !excalidrawAPI },
-      { label: 'Snap to grid', run: () => toggleSnap('grid'), checked: snap === 'grid', disabled: !excalidrawAPI },
-      { label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }
+      { label: 'Snap to grid', run: () => toggleSnap('grid'), checked: snap === 'grid', disabled: !excalidrawAPI }
     ]),
+    ...(readOnly || !hasMouse ? [] : [{ label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }]),
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   const navLinks = host?.links ?? []
@@ -1823,7 +1828,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             const onCanvas = event.target instanceof Element && event.target.matches('canvas.interactive')
             if (api && onCanvas && event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey) {
               const { clientX, clientY } = event
-              const found = evidenceAt(api.getSceneElements(), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()))
+              const found = evidenceAt(api.getSceneElements(), toScene(clientX, clientY, event.currentTarget.getBoundingClientRect()), 6 / api.getAppState().zoom.value)
               const url = found ? evidenceUrl(evidenceTemplate, found) : null
               if (url) {
                 const press = new AbortController()
@@ -2055,6 +2060,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             onCopyPrompt={() => void copyAgentPrompt()}
             onAskAi={askAi}
             rightClickComments={rightClickComments}
+            hasMouse={hasMouse}
           />
         )}
         {!readOnly && <AiDrawer
