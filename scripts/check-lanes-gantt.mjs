@@ -36,6 +36,25 @@ await check('a step is as far along as the longest way to it, a way back not cou
   assert.deepEqual([...rank], [['a', 0], ['b', 1], ['c', 2], ['d', 1]]);
 });
 
+await check('a dependency does not drop behind a bar in a row between', () => {
+  const { elements } = layoutGantt({ type: 'gantt', nodes: [{ id: 'd', start: '2026-01-05', days: 10 }, { id: 'b', days: 20 }, { id: 'f', days: 15 }], edges: [{ from: 'd', to: 'b' }, { from: 'd', to: 'f' }] });
+  const bar = elements.find(e => e.id === 'b');
+  for (const arrow of elements.filter(e => e.type === 'arrow' && e.endBinding.elementId === 'f')) {
+    const path = arrow.points.map(([x, y]) => [arrow.x + x, arrow.y + y]);
+    for (const [i, [x, y]] of path.slice(1).entries()) {
+      const [px, py] = path[i];
+      assert.ok(!(Math.max(x, px) > bar.x && Math.min(x, px) < bar.x + bar.width && Math.max(y, py) > bar.y && Math.min(y, py) < bar.y + bar.height), JSON.stringify(path));
+    }
+  }
+});
+
+await check('the way round a bar leaves a milestone from its point', () => {
+  const { elements } = layoutGantt({ type: 'gantt', nodes: [{ id: 'm', start: '2026-01-05', days: 0 }, { id: 'b', days: 20 }, { id: 'f', days: 15 }], edges: [{ from: 'm', to: 'b' }, { from: 'm', to: 'f' }] });
+  const point = elements.find(e => e.id === 'm');
+  const arrow = elements.find(e => e.type === 'arrow' && e.endBinding.elementId === 'f');
+  assert.deepEqual([arrow.x, arrow.y], [point.x + point.width / 2, point.y + point.height]);
+});
+
 await check('a task starts when what it depends on has ended; tasks that depend on each other are reported', () => {
   const laid = layoutGantt(gantt);
   const x = id => laid.elements.find(e => e.id === id).x;

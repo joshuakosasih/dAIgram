@@ -7,11 +7,20 @@ type Point = { x: number; y: number }
 const pathOf = (arrow: ExcalidrawElement): Point[] =>
   ('points' in arrow ? (arrow.points as readonly (readonly [number, number])[]) : []).map(([x, y]) => ({ x: arrow.x + x, y: arrow.y + y }))
 
+// Where the editor centres an arrow's label. The bound text's own x and y are left behind when the arrow moves.
+function middleOf(arrow: ExcalidrawElement): Point {
+  const path = pathOf(arrow)
+  const mid = Math.floor(path.length / 2)
+  if (path.length % 2 === 1) return path[mid]!
+  const [a, b] = [path[mid - 1]!, path[mid]!]
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
 /** A shape's bottom right corner (its link icon is at the top right); the right end of an arrow's label, or half way along a bare arrow. */
 export function badgePoint(element: ExcalidrawElement, label: ExcalidrawElement | undefined): Point {
   const box = element.type === 'arrow' ? label : element
   if (box) {
-    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2]
+    const { x: cx, y: cy } = element.type === 'arrow' ? middleOf(element) : { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     const [sin, cos] = [Math.sin(box.angle), Math.cos(box.angle)]
     const down = element.type === 'arrow' ? 0 : box.height
     return { x: cx + (box.width * cos - down * sin) / 2, y: cy + (box.width * sin + down * cos) / 2 }

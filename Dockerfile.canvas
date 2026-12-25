@@ -106,6 +106,14 @@ FROM alpine:3.23 AS production
 RUN apk add --no-cache nodejs && \
     node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major < 20 || (major === 20 && minor < 3)) { console.error('alpine nodejs is ' + process.versions.node + ' < 20.3'); process.exit(1); }"
 
+# Fallback fonts for what the editor's own do not have: CJK, Thai, Arabic, symbols and emoji (outline ones: resvg draws no
+# colour emoji). Only the regular weights, or a fallback line can come out bold.
+RUN apk add --no-cache font-wqy-zenhei font-noto-thai font-noto-arabic font-dejavu font-unifont && \
+    find /usr/share/fonts/noto -name '*.ttf' ! -name '*-Regular.ttf' -delete && \
+    find /usr/share/fonts/dejavu -name '*.ttf' ! -name DejaVuSans.ttf -delete && \
+    find /usr/share/fonts -iname 'unifont*' -type f ! -name unifont_upper.otf -delete && \
+    rm -rf /usr/share/consolefonts
+
 # Create non-root user for security, with a real home directory. The server
 # writes its pidfile/logs under homedir() at runtime.
 RUN addgroup -S -g 1001 nodejs && \
@@ -162,6 +170,13 @@ RUN PORT=3999 HOST=127.0.0.1 EXPRESS_SERVER_URL=http://127.0.0.1:3999 node dist/
 
 # TTFs for headless PNG/SVG rendering (resvg reads TTF only, not WOFF2)
 COPY --chown=nodejs:nodejs assets ./assets
+
+RUN node -e "\
+    const { Resvg } = require('@resvg/resvg-js');\
+    const png = (t) => new Resvg('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\"><text x=\"4\" y=\"30\" font-size=\"28\">' + t + '</text></svg>', { font: { loadSystemFonts: true } }).render().asPng();\
+    const blank = png(' ');\
+    for (const t of ['中', '한', 'ไ', 'ع', '✓', '🚀']) if (png(t).equals(blank)) throw new Error('no font draws ' + t);\
+    console.log('fallback fonts OK')"
 
 # The editor's web fonts come with the built frontend.
 RUN [ -f assets/fonts/Excalifont-Regular.ttf ] && [ -f assets/fonts/CascadiaCode-Regular.ttf ] && [ -f assets/fonts/Virgil-Regular.ttf ] && [ -f assets/fonts/LiberationSans-Regular.ttf ] && \

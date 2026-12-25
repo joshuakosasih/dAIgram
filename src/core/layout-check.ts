@@ -310,6 +310,10 @@ export function checkLayout(all: readonly ServerElement[]): LayoutReport {
       for (const other of arrows) {
         if (other.id === arrow.id) continue;
         const line = paths.get(other.id)!;
+        const theirs = labelBoxOf(other, line, boundText.get(other.id));
+        if (theirs && arrow.id < other.id && overlapOf(letters, lettersOf(theirs.box))) {
+          add('label-crossed', [arrow.id, other.id], `the labels "${drawn.text}" and "${theirs.text}" of arrows ${arrow.id} and ${other.id} lie on each other: move a shape, or shorten a label`);
+        }
         if (line.slice(1).some((p, i) => segmentCrosses(line[i]!, p, letters))) {
           add('label-crossed', [other.id, arrow.id], `arrow ${other.id} runs through the label "${drawn.text}" of arrow ${arrow.id}: re-route one of them with route_arrows, or move a shape`);
         }

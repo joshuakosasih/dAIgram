@@ -168,6 +168,8 @@
         }
 
         .scene-load-status a { flex-shrink: 0; padding: 8px 16px; border-radius: 4px; font-size: 14px; text-decoration: none; }
+        .scene-load-status.locked-out { position: fixed; inset: 0; z-index: 10000; flex-direction: column; justify-content: center; text-align: center; border: 0; }
+        .app:has(.locked-out) > :not(.locked-out) { visibility: hidden; }
 
         button:disabled {
             cursor: not-allowed;
