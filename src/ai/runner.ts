@@ -8,7 +8,7 @@ export interface RunOptions {
   model: string;
   system: string;
   tools: ToolSpec[];
-  callTool: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>;
+  callTool: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean; canvas?: string }>;
   resolver: SecretResolver;
   maxSteps: number;
   maxOutputTokens: number;
@@ -24,7 +24,7 @@ export interface RunOptions {
 const truncate = (text: string): string =>
   text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated: ${text.length - MAX_RESULT_CHARS} more characters]`;
 
-async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: boolean }, options: RunOptions): Promise<{ text: string; isError: boolean }> {
+async function runTool(call: Extract<Block, { type: 'tool_use' }> & { invalid?: boolean }, options: RunOptions): ReturnType<RunOptions['callTool']> {
   if (call.invalid) return { text: `The arguments for "${call.name}" were not valid JSON; call it again with valid arguments.`, isError: true };
   try { return await options.callTool(call.name, call.input); }
   catch (error) { return { text: (error as Error).message, isError: true }; }
@@ -76,7 +76,7 @@ export async function* runConversation(userMessage: string, options: RunOptions)
         const unchanged = seen.get(repeat) === result.text;
         seen.set(repeat, result.text);
         options.log?.(`tool ${call.name} ${result.isError ? `failed: ${result.text.slice(0, 200)}` : 'ok'}`);
-        yield { type: 'tool', name: call.name, isError: result.isError, ...(result.isError ? { detail: result.text.slice(0, 200) } : {}) };
+        yield { type: 'tool', name: call.name, isError: result.isError, ...(result.isError ? { detail: result.text.slice(0, 200) } : {}), ...(result.canvas ? { canvas: result.canvas } : {}) };
         results.push({ type: 'tool_result', toolUseId: call.id, content: unchanged ? `${truncate(result.text)}\n\n(This is the same call with the same result as before, so it changed nothing: stop, or try something different.)` : truncate(result.text), isError: result.isError });
       }
       if (signal?.aborted) break;

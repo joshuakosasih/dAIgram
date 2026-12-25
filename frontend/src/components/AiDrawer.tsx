@@ -150,7 +150,10 @@ export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose 
           ? [...all.slice(0, -1), { ...last, text: last.text + event.text }]
           : [...all, { id: nextId.current++, kind: 'assistant', text: event.text }]
       })
-    } else if (event.type === 'tool') add('tool', event.isError ? `failed ${event.name}${event.detail ? `: ${event.detail}` : ''}` : `ran ${event.name}`)
+    } else if (event.type === 'tool') {
+      const ran = event.canvas ? `${event.name} on “${event.canvas}”` : event.name
+      add('tool', event.isError ? `failed ${ran}${event.detail ? `: ${event.detail}` : ''}` : `ran ${ran}`)
+    }
     else if (event.type === 'error') add('error', event.message)
     else if (event.stopped) add('note', 'Stopped.')
   }

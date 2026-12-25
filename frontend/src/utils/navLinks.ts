@@ -6,17 +6,33 @@ export interface NavLink {
   group?: 'file' | 'export'
 }
 
-// A host in front of the canvas can answer /api/nav with links for the signed-in user; without one there are none.
-export async function fetchNavLinks(): Promise<NavLink[]> {
+export interface Host {
+  links: NavLink[]
+  /** Shown in place of the app's own name, in the header and the tab. */
+  name?: string
+  /** A page of the host that signs a person in again, once their session has ended. */
+  signIn?: string
+}
+
+const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
+
+// A host in front of the canvas can answer /api/nav with links for the signed-in user, its name and its sign-in page;
+// without one there are none.
+export async function fetchHost(): Promise<Host> {
   try {
     const response = await fetch('/api/nav', { signal: AbortSignal.timeout(5000) })
     const data = await response.json()
-    if (!response.ok || !Array.isArray(data?.links)) return []
-    return data.links.filter((l: unknown): l is NavLink => {
+    if (!response.ok || !Array.isArray(data?.links)) return { links: [] }
+    const links: NavLink[] = data.links.filter((l: unknown): l is NavLink => {
       const link = l as Partial<NavLink> | null
-      return typeof link?.label === 'string' && typeof link.href === 'string' && /^\/(?![/\\])/.test(link.href)
+      return typeof link?.label === 'string' && sitePath(link.href)
     }).map(({ label, href, group }: NavLink) => ({ label, href, ...(group === 'file' || group === 'export' ? { group } : {}) }))
+    return {
+      links,
+      ...(typeof data.name === 'string' && data.name.trim() ? { name: data.name.trim().slice(0, 40) } : {}),
+      ...(sitePath(data.signIn) ? { signIn: data.signIn } : {})
+    }
   } catch {
-    return []
+    return { links: [] }
   }
 }

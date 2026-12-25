@@ -6,7 +6,7 @@ import {
 import { deleteElements, fitToText } from './bulk-ops.js';
 import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
-import { buildNode, edgeHeads, wrapDecision, COLOR_NAMES, PALETTE, rowId } from './diagram-layout.js';
+import { buildNode, edgeHeads, wrapDecision, COLOR_NAMES, PALETTE, RELATIONS, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
 import { planRows, shiftTable, type TablePlan } from './diagram-table.js';
 import { isShapeKind } from './shapes.js';
@@ -31,7 +31,7 @@ const NewNode = DiagramArgs.shape.nodes.element.extend({ rows: ROWS.optional(), 
 const UpdateArgs = z.object({
   add: z.object({
     nodes: z.array(NewNode).max(30).optional(),
-    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.strict().optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() }).strict()).max(60).optional()
+    edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.strict().optional(), relation: z.enum(RELATIONS).optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() }).strict()).max(60).optional()
   }).strict().optional(),
   change: z.object({
     nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), rows: ROWS.optional(), link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() }).strict()).max(60).optional(),
@@ -475,7 +475,7 @@ export async function updateDiagram(args: unknown) {
         ...(colors.has(edge.to.id) ? { strokeColor: PALETTE[colors.get(edge.to.id)!].stroke } : {}),
         ...(edge.evidence ? { customData: { ...(heads.customData as object), evidence: edge.evidence } } : {}),
         ...(edge.label ? { text: edge.label, fontSize: 14 } : {}),
-        ...(edge.style && edge.style !== 'solid' ? { strokeStyle: edge.style } : {}),
+        ...(edge.style && (edge.style !== 'solid' || edge.relation) ? { strokeStyle: edge.style } : {}),
         ...(scope && !edge.across ? { frameId: scope.frame.id } : {})
       };
     })
