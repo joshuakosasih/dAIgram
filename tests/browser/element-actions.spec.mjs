@@ -292,6 +292,10 @@ test('Text background fills a box behind a text in the colour of the canvas, and
   expect(Math.abs(followed.x - (moved.x - 3)), 'and stays as close').toBeLessThan(1);
 
   await expect(actions.getByRole('checkbox', { name: 'Text background' })).toBeChecked();
+  const colours = actions.getByRole('group', { name: 'Background colour' });
+  await colours.getByRole('button', { name: 'Yellow' }).click();
+  await expect(colours.getByRole('button', { name: 'Yellow' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.type === 'rectangle' && e.customData?.textBackgroundOf)?.backgroundColor).toBe('#ffec99');
   await actions.getByRole('checkbox', { name: 'Text background' }).uncheck();
   await sync(page);
   els = await live(request);

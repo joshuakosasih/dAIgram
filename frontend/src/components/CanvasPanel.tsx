@@ -35,6 +35,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
   const [creatingNow, setCreatingNow] = useState(false)
   const [movingId, setMovingId] = useState<string | null>(null)
   const [newFolder, setNewFolder] = useState<string | null>(null)
+  const [addingFolder, setAddingFolder] = useState(false)
   const [closed, setClosed] = useState(() => new Set(readClosed()))
 
   const saveClosed = (next: Set<string>): void => {
@@ -72,6 +73,21 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
     setCreatingNow(true)
     try {
       open((await createCanvas(draft.trim())).id)
+    } catch (e) {
+      setCreatingNow(false)
+      throw e
+    }
+  })
+
+  // A folder is only a canvas's field, so a new one starts with a canvas in it.
+  const createFolder = (): Promise<void> => run(async () => {
+    if (!draft.trim() || creatingNow) return
+    setCreatingNow(true)
+    try {
+      const { id } = await createCanvas('Untitled')
+      await moveCanvas(id, draft.trim())
+      if (closed.has(draft.trim())) saveClosed(new Set([...closed].filter((name) => name !== draft.trim())))
+      open(id)
     } catch (e) {
       setCreatingNow(false)
       throw e
@@ -151,7 +167,10 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
           onBlur={() => setRenamingId(null)}
         />
       ) : (
-        <div className={`canvas-row${canvas.id === currentId ? ' current' : ''}`}>
+        <div
+          className={`canvas-row${canvas.id === currentId ? ' current' : ''}`}
+          onContextMenu={(e) => { e.preventDefault(); openMenu(canvas.id) }}
+        >
           {canvas.id !== currentId && (
             <button
               className="canvas-more"
@@ -193,25 +212,33 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
               className="canvas-folder"
               aria-expanded={!closed.has(folder)}
               onClick={() => { const next = new Set(closed); if (!next.delete(folder)) next.add(folder); saveClosed(next) }}
-            >{closed.has(folder) ? '▸' : '▾'} <span>{folder}</span></button>
+            >
+              {closed.has(folder) ? '▸' : '▾'}
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 4a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z" fill="#ffd43b" stroke="#e67700" /></svg>
+              <span>{folder}</span>
+            </button>
             {!closed.has(folder) && <ul className="canvas-list canvas-folder-list">{canvases.filter((canvas) => canvas.folder === folder).map(item)}</ul>}
           </li>
         ))}
       </ul>
       {error && <div className="canvas-error" role="alert">{error}</div>}
-      {creating ? (
+      {creating || addingFolder ? (
         <input
           className="canvas-input"
-          aria-label="New canvas name"
-          placeholder="Name, then Enter"
+          aria-label={addingFolder ? 'New folder name' : 'New canvas name'}
+          placeholder={addingFolder ? 'Folder name, then Enter' : 'Name, then Enter'}
+          maxLength={80}
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') void create(); if (e.key === 'Escape') setCreating(false) }}
-          onBlur={() => setCreating(false)}
+          onKeyDown={(e) => { if (e.key === 'Enter') void (addingFolder ? createFolder() : create()); if (e.key === 'Escape') { setCreating(false); setAddingFolder(false) } }}
+          onBlur={() => { setCreating(false); setAddingFolder(false) }}
         />
       ) : (
-        <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setCreating(true) }}>+ New canvas</button>
+        <div className="canvas-adds">
+          <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setCreating(true) }}>+ New canvas</button>
+          <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setAddingFolder(true) }} title="Start a folder, with a new canvas in it">+ New folder</button>
+        </div>
       )}
     </aside>
   )

@@ -371,6 +371,24 @@ test('canvases are grouped in folders, which close and stay closed, and the open
   } finally { await remove(request, first.id, second.id); }
 });
 
+test('New folder starts a folder with a canvas in it, and a right-click on a row opens its menu', async ({ page }) => {
+  const name = `Fresh ${Date.now()}`;
+  await page.goto('/');
+  await ready(page);
+  await toggle(page).click();
+  await panel(page).getByRole('button', { name: '+ New folder' }).click();
+  await panel(page).getByRole('textbox', { name: 'New folder name' }).fill(name);
+  await panel(page).getByRole('textbox', { name: 'New folder name' }).press('Enter');
+  const inside = panel(page).locator('.canvas-folder-list').getByRole('button', { name: 'Untitled', exact: true });
+  await expect(panel(page).getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
+  await expect(inside).toHaveAttribute('aria-current', 'page');
+  await inside.click({ button: 'right' });
+  await expect(panel(page).getByRole('button', { name: 'Rename' })).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(panel(page).getByRole('button', { name })).toHaveCount(0);
+});
+
 test('a host can name the app', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
   await page.goto('/');
