@@ -29,10 +29,11 @@ async function open(page, request, urlTemplate) {
 test('an element with evidence has a badge that links to the source, and the card offers it too', async ({ page, request }) => {
   await open(page, request, TEMPLATE);
   await expect(page.locator('.evidence-badge')).toHaveCount(2);
-  const badge = page.getByRole('link', { name: 'Evidence: cited · src/a b/pay.ts:5-7' });
-  await expect(badge).toHaveAttribute('href', URL_OF_RECT);
-  await page.mouse.click(180, 252);
-  await expect(page.getByRole('link', { name: 'Open source' })).toHaveAttribute('href', URL_OF_RECT);
+  await page.getByRole('button', { name: 'Evidence: cited · src/a b/pay.ts:5-7' }).click();
+  const card = page.getByRole('dialog', { name: 'Evidence' });
+  await expect(card.getByRole('link', { name: 'Open source' })).toHaveAttribute('href', URL_OF_RECT);
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
 });
 
 test('Alt and a click opens the source of a shape, and is an ordinary click on one with none', async ({ page, request }) => {
@@ -67,9 +68,11 @@ test('the badge of a labelled arrow leaves its label uncovered', async ({ page, 
 test('with no address a badge shows the card of its element, an arrow too, and no address is offered', async ({ page, request }) => {
   await open(page, request, null);
   await page.getByRole('button', { name: 'Evidence: parsed · db/001.sql' }).click();
-  const actions = page.getByRole('group', { name: 'Element actions' });
-  await expect(actions.getByLabel('Evidence')).toContainText('db/001.sql');
-  await expect(actions.getByRole('link', { name: 'Open source' })).toHaveCount(0);
+  const card = page.getByRole('dialog', { name: 'Evidence' });
+  await expect(card).toContainText('db/001.sql');
+  await expect(card.getByRole('link', { name: 'Open source' })).toHaveCount(0);
+  await page.mouse.click(1000, 700);
+  await expect(card).toHaveCount(0);
 });
 
 test('an address that asks for lines is not made up for evidence that has none', async ({ page, request }) => {
@@ -92,11 +95,20 @@ test('Alt and a drag duplicates a shape with evidence and opens nothing', async 
   expect(await opened(page)).toEqual([]);
 });
 
-test('a selected shape shows no badge, so its corner can be dragged to resize it', async ({ page, request }) => {
+test('a selected shape\'s badge moves clear of its corner, which can still be dragged to resize it', async ({ page, request }) => {
   await open(page, request, TEMPLATE);
-  await expect(page.locator('.evidence-badge')).toHaveCount(2);
+  const badge = page.locator('.evidence-badge').first();
+  const corner = await badge.boundingBox();
+  const [x, y] = [corner.x + corner.width / 2, corner.y + corner.height / 2];
   await page.mouse.click(180, 252);
-  await expect(page.locator('.evidence-badge')).toHaveCount(1);
+  await expect.poll(async () => (await badge.boundingBox()).x).toBeLessThan(corner.x - 20);
+  const widthOf = async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'a').width;
+  const before = await widthOf();
+  await page.mouse.move(x + 4, y + 4);
+  await page.mouse.down();
+  await page.mouse.move(x + 64, y + 4, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(widthOf).toBeGreaterThan(before + 30);
 });
 
 test('a plain shape on top hides the evidence under it, and Alt on the toolbar opens nothing', async ({ page, request }) => {
@@ -133,13 +145,15 @@ test('the toolbar is over a badge, a frame clips it, and a turned shape keeps it
 test('a badge follows evidence that changes, and odd file names neither blank the page nor lose a plain path', async ({ page, request }) => {
   await open(page, request, TEMPLATE);
   await request.put('/api/elements/a', { data: { customData: { evidence: { ...evidence, file: './src//other.ts' } } } });
-  await expect(page.locator('a.evidence-badge')).toHaveAttribute('href', 'https://example.test/blob/a1b2c3d4/src/other.ts#L5-L7');
+  await page.getByRole('button', { name: 'Evidence: cited · ./src//other.ts:5-7' }).click();
+  const source = page.getByRole('dialog', { name: 'Evidence' }).getByRole('link', { name: 'Open source' });
+  await expect(source).toHaveAttribute('href', 'https://example.test/blob/a1b2c3d4/src/other.ts#L5-L7');
   await request.put('/api/elements/a', { data: { customData: { evidence: { ...evidence, file: 'a\ud800b.ts' } } } });
-  await expect(page.locator('a.evidence-badge')).toHaveCount(0);
+  await expect(source).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeVisible();
 });
 
-test('a table and a sequence participant, which are groups, show their evidence in the card and open on Alt and a click', async ({ page, request }) => {
+test('a table and a sequence participant, which are groups, have a link card and open on Alt and a click', async ({ page, request }) => {
   await request.post('/api/elements/sync', { data: { elements: [] } });
   const lane = ['p:lane'];
   await add(request, [
@@ -155,7 +169,7 @@ test('a table and a sequence participant, which are groups, show their evidence 
   for (const x of [180, 530]) {
     await page.mouse.click(x, 270);
     const actions = page.getByRole('group', { name: 'Element actions' });
-    await expect(actions.getByLabel('Evidence')).toContainText('cited');
+    await expect(actions.getByRole('button', { name: 'Copy link to this' })).toBeVisible();
     await expect(actions.getByRole('textbox', { name: 'Subtext' }), 'nothing is added to part of a group').toHaveCount(0);
     await page.mouse.click(900, 650);
     await altClick(page, x, 270);

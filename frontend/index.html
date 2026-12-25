@@ -492,6 +492,10 @@
         .app[data-theme="dark"] .tutorial-hint { background: #2b2b33; }
         .element-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
         .element-evidence { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+        .evidence-card { position: absolute; z-index: 1; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; box-sizing: border-box; padding: 10px 12px; border: 1px solid #ced4da; border-radius: 10px; background: #fff; color: #343a40; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); }
+        .app[data-theme="dark"] .evidence-card { background: #25252b; border-color: #4a4a55; color: #e3e3e8; }
+        .evidence-close { margin-left: auto; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+        .evidence-badge[data-selected] { transform: translate(calc(-100% - 12px), 8px) scale(var(--scale)); }
         .element-evidence code { font-family: monospace; font-size: 12px; overflow-wrap: anywhere; }
         .element-evidence .evidence-lines { white-space: nowrap; }
         .element-evidence .evidence-head { display: flex; align-items: center; gap: 8px; }
