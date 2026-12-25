@@ -48,6 +48,7 @@ import { writePidFile, removePidFile } from './core/pidfile.js';
 import { isReadOnly, readOnlyAllows, shownFiles, liveElements, viewerMessages } from './core/read-only.js';
 import { applySceneChanges } from './core/scene-merge.js';
 import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render/index.js';
+import { cleanWatermark, WATERMARK_MAX_LENGTH } from './core/watermark.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
 import { findFrame, inFrame, listFrames } from './core/frames.js';
@@ -1476,7 +1477,8 @@ const exportImageSchema = z.object({
   elementIds: z.array(z.string()).min(1).optional(),
   frameId: z.string().optional(),
   embedScene: z.boolean().default(false),
-  embedFonts: z.boolean().optional()
+  embedFonts: z.boolean().optional(),
+  watermark: z.string().max(WATERMARK_MAX_LENGTH).optional()
 });
 type ExportImageBody = z.infer<typeof exportImageSchema>;
 
@@ -1544,7 +1546,9 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
     });
   }
   // A viewer's picture is drawn here, never by someone's tab, and at the default padding: any other can make it any size.
-  const options: ExportImageBody = isReadOnly(req.headers) ? { ...parsed.data, renderer: 'node', padding: undefined } : parsed.data;
+  // Nor may a viewer change or drop the watermark.
+  const options: ExportImageBody = isReadOnly(req.headers) ? { ...parsed.data, renderer: 'node', padding: undefined, watermark: undefined } : parsed.data;
+  const watermark = cleanWatermark(options.watermark ?? process.env.DAIGRAM_WATERMARK);
   if (options.embedScene && options.format !== 'png') {
     return res.status(400).json({ success: false, error: 'embedScene is only supported for PNG exports' });
   }
@@ -1554,8 +1558,12 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
     if (editorsOf(canvas).length === 0) {
       return res.status(503).json({ success: false, error: NO_BROWSER_TAB_ERROR });
     }
+    // The tab draws the watermark onto the finished PNG, which would drop the scene Excalidraw put in it.
+    if (watermark && options.embedScene) {
+      return res.status(400).json({ success: false, error: 'The browser renderer cannot embed the scene in a watermarked PNG: use renderer "node"' });
+    }
     try {
-      const result = await exportViaBrowserTab(canvas, options);
+      const result = await exportViaBrowserTab(canvas, { ...options, watermark });
       res.json({ success: true, format: result.format, data: result.data, renderer: 'browser' });
     } catch (error) {
       res.status(500).json({ success: false, error: (error as Error).message });
@@ -1590,6 +1598,11 @@ app.post('/api/export/image', async (req: Request, res: Response) => {
     }
     res.status(500).json({ success: false, error: (error as Error).message });
   }
+});
+
+// What a picture gets when the request does not say. A viewer cannot change it.
+app.get('/api/export/options', (req: Request, res: Response) => {
+  res.json({ success: true, watermark: cleanWatermark(process.env.DAIGRAM_WATERMARK), fixed: isReadOnly(req.headers) });
 });
 
 // Image export: result (Frontend -> Express -> MCP)
@@ -1789,7 +1802,7 @@ app.post('/api/viewport/result', (req: Request, res: Response) => {
 });
 
 app.use('/api/comments', createCommentRouter(broadcast));
-const aiRouter = createAiRouter();
+const aiRouter = createAiRouter({ canvases: () => registry.list() });
 app.use('/api/canvases', createCanvasRouter(registry, removed => {
   aiRouter.abortCanvas(removed.id);
   clientsOf(removed).forEach(client => client.close(4410, 'Canvas deleted'));

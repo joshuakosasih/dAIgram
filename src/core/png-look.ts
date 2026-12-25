@@ -2,7 +2,7 @@ import { constants, inflateSync } from 'node:zlib';
 import { DEFAULT_PADDING, MAX_SCALE, maxDimension, renderScene, type RenderableScene, type RenderOptions } from './render/index.js';
 
 /** How a picture was drawn: what has to be asked for again to draw the same one. */
-export type Look = Required<Pick<RenderOptions, 'scale' | 'padding' | 'background' | 'dark'>> & { frameId?: string };
+export type Look = Required<Pick<RenderOptions, 'scale' | 'padding' | 'background' | 'dark' | 'watermark'>> & { frameId?: string };
 
 interface Pixels { width: number; height: number; rows: () => Generator<Buffer> }
 
@@ -90,10 +90,10 @@ export async function findLook(original: Buffer, scene: RenderableScene, frameId
   const png = pixels(original);
   const candidates: Look[] = [];
   for (const frameId of frameIds) {
-    const size = await renderScene(scene, { format: 'svg', embedFonts: false, padding: 0, frameId });
+    const size = await renderScene(scene, { format: 'svg', embedFonts: false, padding: 0, frameId, watermark: '' });
     for (const geometry of geometries(png, size.width, size.height, frameId !== undefined)) {
       for (const background of [true, false]) {
-        for (const dark of [false, true]) candidates.push({ ...geometry, background, dark, frameId });
+        for (const dark of [false, true]) candidates.push({ ...geometry, background, dark, frameId, watermark: '' });
       }
     }
   }

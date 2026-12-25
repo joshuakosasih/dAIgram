@@ -54,6 +54,7 @@ import { describeComments, resolveComments } from './comment-ops.js';
 import { fromFrameSpace, toFrameSpace } from './frames.js';
 import { exportToExcalidrawUrl } from './share-url.js';
 import { prepareFeedback } from './feedback.js';
+import { WATERMARK_MAX_LENGTH } from './watermark.js';
 import { DIAGRAM_DESIGN_GUIDE } from './design-guide.js';
 import { sceneState, ensureCanvasReadyForMcpTool, toolNeedsCanvasBeforeDispatch } from './canvas-state.js';
 
@@ -68,7 +69,8 @@ const imageRenderParams = {
   padding: z.number().min(0).optional(),
   elementIds: z.array(z.string()).min(1).optional(),
   frameId: z.string().optional(),
-  embedScene: z.boolean().default(false)
+  embedScene: z.boolean().default(false),
+  watermark: z.string().max(WATERMARK_MAX_LENGTH).optional()
 };
 
 // Points schema: accept both {x, y} objects and [x, y] tuples
@@ -159,7 +161,8 @@ const ResourceSchema = z.object({
  */
 export async function callExcalidrawTool(
   name: string,
-  args: Record<string, unknown> | undefined
+  args: Record<string, unknown> | undefined,
+  { overHttp = false }: { overHttp?: boolean } = {}
 ): Promise<CallToolResult> {
   try {
     logger.info(`Handling tool call: ${name}`);
@@ -611,7 +614,7 @@ export async function callExcalidrawTool(
             type: 'text',
             text: params.format === 'svg'
               ? result.data
-              : `Base64 ${params.format} data (${result.data.length} chars, ${details}). Use filePath to save to disk.`
+              : `Base64 ${params.format} data (${result.data.length} chars, ${details}). get_canvas_screenshot returns the picture itself; filePath saves it to disk.`
           }]
         };
       }
@@ -748,7 +751,8 @@ export async function callExcalidrawTool(
       }
       case 'submit_feedback': {
         const params = z.object({ text: z.string().min(1).max(20000), title: z.string().max(120).optional(), diagnostics: z.boolean().optional() }).parse(args);
-        const result = await prepareFeedback(params.text, params.title, { diagnose: params.diagnostics ?? true });
+        // An HTTP caller is elsewhere: a copy would fill the server's disk, and its path means nothing to them.
+        const result = await prepareFeedback(params.text, params.title, { diagnose: params.diagnostics ?? true, save: !overHttp });
         return json({ ...result, next: 'Nothing has been sent. Give the user issueUrl to open, read and send as a GitHub issue.' });
       }
       case 'list_frames':

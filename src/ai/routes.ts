@@ -8,6 +8,9 @@ import { runConversation } from './runner.js';
 import { hostToolsFromHeaders, loadHostTools } from './host-tools.js';
 import type { HostTools, HostToolkit } from './host-tools.js';
 import { createToolkit } from './tools.js';
+import { canvasReach } from './canvas-reach.js';
+import type { CanvasReach } from './canvas-reach.js';
+import type { CanvasSummary } from '../core/canvas-registry.js';
 import { frameScope } from '../core/frame-ops.js';
 import { withCanvas } from '../core/canvas-client.js';
 import logger from '../utils/logger.js';
@@ -29,6 +32,8 @@ const PICTURE_STARTS: Record<Picture['mediaType'], (bytes: Buffer) => boolean> =
 
 export interface AiRouteOptions {
   resolver?: SecretResolver;
+  // Every canvas there is; without it a run stays on its own.
+  canvases?: () => CanvasSummary[];
 }
 
 interface Run {
@@ -83,9 +88,9 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     for (const listener of run.listeners) listener(event);
   };
 
-  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, own?: RequestAiSettings, host?: HostToolkit): Run => {
+  const start = (canvasId: string, message: string, frame: string | undefined, history: Message[], picture?: Picture, own?: RequestAiSettings, host?: HostToolkit, reach?: CanvasReach): Run => {
     const config = loadAiConfig(process.env, own);
-    const toolkit = createToolkit(frame);
+    const toolkit = createToolkit(frame, reach);
     const run: Run = { id: randomUUID(), canvasId, events: [], finished: false, abort: new AbortController(), listeners: new Set() };
     runs.set(run.id, run);
     // Kept per canvas and never while under way: a run left behind on another canvas must stay readable and stoppable.
@@ -93,13 +98,13 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     for (const old of done.slice(0, -KEPT_RUNS)) runs.delete(old.id);
     active.set(canvasId, run);
     const tag = `[ai ${run.id.slice(0, 8)}]`;
-    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} message=${message.length} chars picture=${picture ? `${picture.data.length} base64 chars` : 'none'} history=${history.length} turns`);
+    logger.info(`${tag} started: canvas=${canvasId} model=${config.model} source=${own ? 'request' : 'server'} frame=${frame ?? 'none'} hostTools=${host?.specs.length ?? 0} otherCanvases=${frame ? 0 : reach?.others.size ?? 0} message=${message.length} chars picture=${picture ? `${picture.data.length} base64 chars` : 'none'} history=${history.length} turns`);
     // The tools reach the canvas through its HTTP address; the run's calls are scoped to this canvas.
     void withCanvas(canvasId, async () => {
       try {
         for await (const event of runConversation(message, {
           ...config,
-          system: systemPrompt(frame, !!host, !!picture),
+          system: systemPrompt(frame, !!host, !!picture, !!reach),
           tools: [...toolkit.specs, ...(host?.specs ?? [])],
           callTool: (name, args) => (host?.owns(name) ? host.call(name, args, run.abort.signal) : toolkit.call(name, args)),
           resolver: own ? { resolve: async () => own.apiKey } : options.resolver ?? envSecretResolver(),
@@ -148,6 +153,8 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     if (typeof frame === 'string') {
       try { await withCanvas(req.canvas.id, () => frameScope(frame)); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     }
+    let reach: CanvasReach | undefined;
+    try { reach = options.canvases && canvasReach(req.headers, req.canvas.id, options.canvases); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     let requested: HostTools | undefined;
     try { requested = hostToolsFromHeaders(req.headers); } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
     let host: HostToolkit | undefined;
@@ -156,7 +163,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     const running = active.get(req.canvas.id);
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
-      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, attached, chosen.own, host).id });
+      res.status(202).json({ runId: start(req.canvas.id, message, frame, turns, attached, chosen.own, host, reach).id });
     } catch (error) {
       res.status(503).json({ error: (error as Error).message });
     }

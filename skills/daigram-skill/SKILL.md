@@ -261,7 +261,7 @@ Given a picture of a diagram (screenshot, whiteboard photo), read it yourself an
 - A person wants to change such a picture by hand: `edit diagram.excalidraw.png` opens it in the browser and saves back into the same file until Ctrl+C (run it in the background and give them the address it prints)
 - Share link: `share` — encrypts the scene and returns a shareable excalidraw.com URL (or a self-hosted instance when `DAIGRAM_SHARE_UPLOAD_URL` / `DAIGRAM_SHARE_BASE_URL` are set)
 
-MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. CLI file I/O is unrestricted by this setting.
+MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. Over HTTP MCP `filePath` is off unless the server has `DAIGRAM_MCP_HTTP_FILES=1`. CLI file I/O is unrestricted by this setting.
 
 This is how diagrams live in a repo: commit the `.excalidraw` file, and re-`import` + edit + `export` it when the architecture changes.
 
@@ -319,7 +319,13 @@ For a new flowchart, architecture, ER diagram, process flow or decision tree, wr
   {"id":"orders","kind":"table","label":"orders","rows":[{"name":"id","value":"uuid","marker":"PK"},{"name":"user_id","value":"uuid","marker":"FK"}]}],
  "edges":[{"from":"orders","to":"users","label":"many-to-one"}]}
 ```
-Kinds: `box` (default), `decision`, `terminator`, `database` (a cylinder), `queue` (a horizontal one: a queue or stream), `cloud` (an external service or the internet), `person` (a user or actor, the label under the figure), `note`, and cards `table` (rows: name, value = type, marker = PK/FK), `step` (title, `number`, rows like Reads / Produces) and `json` (a value shown as text). Edges can be `solid`, `dashed` or `dotted`; `groups` draw labelled zones. It sizes shapes to their labels, lays them out in layers (`direction` `right` or `down`) and routes right-angled arrows round the others. A second diagram on the same canvas needs an `idPrefix`. Read the reply: it names each node's shape and lists any layout problem.
+Kinds: `box` (default), `decision`, `terminator`, `database` (a cylinder), `queue` (a horizontal one: a queue or stream), `cloud` (an external service or the internet), `person` (a user or actor, the label under the figure), `note`, and cards `table` (rows: name, value = type, marker = PK/FK), `step` (title, `number`, rows like Reads / Produces) and `json` (a value shown as text). Edges can be `solid`, `dashed` or `dotted`; `groups` draw labelled zones.
+
+- **State machine:** kinds `state`, `start` and `end`; label each edge with its transition. A state may have one edge to itself. List the states in the order they happen.
+- **UML class diagram:** kind `class` with rows `{name, value: type, marker: + - #}` (a name with `(` is a method); an edge takes `relation`: `inheritance` or `implementation` from subtype to supertype, `composition` or `aggregation` from whole to part. A dependency is a dashed edge. `update_diagram` adds classes but does not edit the members of one: draw it again.
+- **C4-style:** a group's `nodes` may name other groups by id, which are drawn inside it; put the technology on its own line of a node's label.
+
+The layout sizes shapes to their labels, lays them out in layers (`direction` `right` or `down`) and routes right-angled arrows round the others. A second diagram on the same canvas needs an `idPrefix`. Read the reply: it names each node's shape and lists any layout problem.
 
 For a sequence diagram add `"type":"sequence"`: the nodes are the participants (each gets a lifeline, a thin tall shape) and the edges are the messages, drawn top to bottom in the order given, each attached to both lifelines and dashed for a reply, e.g. `{"type":"sequence","nodes":[{"id":"client"},{"id":"api"}],"edges":[{"from":"client","to":"api","label":"POST /orders"},{"from":"api","to":"client","label":"201","style":"dashed"}]}`. Do not draw lifelines and messages by hand: draw an arrow from one lifeline to another and it counts as a message, in order of its height, but it will not stay level when a participant moves (the generated ones do). `update_diagram` does not change sequence diagrams yet; draw it again.
 
@@ -370,7 +376,7 @@ An arrow between two shapes with `"elbowed": true` (and `start`/`end`, or `start
 
 ## Workflow: Send feedback
 
-When the user wants to tell the project what worked or did not (a problem, an idea, praise), write it up with `feedback` (MCP: `submit_feedback`), do not just say it in chat. Write from their experience: what worked; what did not, each with the steps to reproduce it and what you expected; what would help. Keep their diagrams and private details out unless they ask. Versions, platform and renderers are added for you. Nothing is sent: it saves a copy and returns a GitHub issue link with the text filled in, which you give the user to open, read and send. `status` shows the CLI and server versions; say if they differ, since an old server explains many surprises.
+When the user wants to tell the project what worked or did not (a problem, an idea, praise), write it up with `feedback` (MCP: `submit_feedback`), do not just say it in chat. Write from their experience: what worked; what did not, each with the steps to reproduce it and what you expected; what would help. Keep their diagrams and private details out unless they ask. Versions, platform and renderers are added for you. Nothing is sent: it saves a copy (not over HTTP MCP) and returns a GitHub issue link with the text filled in, which you give the user to open, read and send. `status` shows the CLI and server versions; say if they differ, since an old server explains many surprises.
 
 ## Error Recovery
 
