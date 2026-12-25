@@ -366,7 +366,9 @@ function ganttChart(elements: readonly Loose[], nodes: ExtractedNode[], groups: 
     const away = (axis: Loose): number => Math.max(axis.x - element.x, element.x - axis.x - (axis.width ?? 0), 0) + Math.abs(element.y - axis.y);
     // An axis heads its chart, so one above comes before a nearer one below, where a copy of the chart may be.
     const below = (axis: Loose): number => Number(axis.y > element.y);
-    return axes.filter(axis => intentOf(axis).chart === intentOf(element).chart && (axis.frameId ?? null) === (element.frameId ?? null)).sort((a, b) => below(a) - below(b) || away(a) - away(b))[0];
+    // Names and headings stand left of their axis, so one starting to their right comes before a copy's that ends to their left.
+    const before = (axis: Loose): number => Number(element.type === 'text' && axis.x < element.x);
+    return axes.filter(axis => intentOf(axis).chart === intentOf(element).chart && (axis.frameId ?? null) === (element.frameId ?? null)).sort((a, b) => below(a) - below(b) || before(a) - before(b) || away(a) - away(b))[0];
   };
   const taskAxis = new Map<ExtractedNode, Loose>();
   for (const task of tasks) {

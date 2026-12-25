@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareDiagrams } from '../dist/core/diagram-compare.js';
 import { layoutDiagram } from '../dist/core/diagram-layout.js';
 import { layoutGantt } from '../dist/core/gantt-layout.js';
 import { ranks } from '../dist/core/swimlane-layout.js';
@@ -198,6 +199,37 @@ try {
     const before = JSON.stringify(await scene());
     await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'z', group: 'Work' }] } }), /Gantt/);
     assert.equal(JSON.stringify(await scene()), before);
+  });
+  await check('a new label or more rows that would take a step out of its lane are refused before anything is written', async () => {
+    await clear();
+    await tool('layout_diagram', { ...lanes, nodes: [...lanes.nodes.slice(0, 3), { id: 'note', kind: 'table', label: 't', rows: [{ name: 'id' }] }] });
+    const before = JSON.stringify(await scene());
+    const long = 'A very long new label that has to wrap over many many lines in a small box '.repeat(2);
+    await assert.rejects(() => tool('update_diagram', { change: { nodes: [{ node: 'ship', label: long }] } }), /fit its lane/);
+    await assert.rejects(() => tool('update_diagram', { change: { nodes: [{ node: 'note', rows: ['id', 'a', 'b', 'c', 'd', 'e'].map(name => ({ name })) }] } }), /fit its lane/);
+    assert.equal(JSON.stringify(await scene()), before);
+    await tool('update_diagram', { change: { nodes: [{ node: 'ship', label: 'Send' }] } });
+    assert.equal((await tool('extract_diagram', {})).nodes.find(n => n.id === 'ship').label, 'Send');
+  });
+
+  await check('a Gantt chart copied beside the first keeps the names of both', async () => {
+    await clear();
+    await tool('layout_diagram', gantt);
+    const drawn = await scene();
+    for (const dx of [1100, -1100]) {
+      await clear();
+      const both = [...drawn, ...drawn.map(e => ({ ...e, id: `copy-${e.id}`, x: e.x + dx }))].map(({ boundElements, ...e }) => e);
+      await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: both }) });
+      const diagram = await tool('extract_diagram', {});
+      assert.deepEqual(diagram.nodes.map(n => n.label), ['Spec', 'Build', 'Done', 'Spec', 'Build', 'Done'], `${dx}`);
+      assert.deepEqual(diagram.groups.map(g => g.nodes.length), [2, 2], `${dx}`);
+    }
+  });
+
+  await check('compare reports a task that starts on another day or lasts longer', async () => {
+    const draw = start => layoutGantt({ nodes: [{ id: 'a', start: '2026-03-02', days: 3 }, { id: 'b', start, days: 2 }] }).elements;
+    const { comparison } = compareDiagrams(draw('2026-03-06'), draw('2026-03-09'));
+    assert.deepEqual(comparison.changed.map(c => [c.what, c.before, c.after]), [['start', '2026-03-06', '2026-03-09']]);
   });
 } finally {
   child.kill('SIGTERM');
