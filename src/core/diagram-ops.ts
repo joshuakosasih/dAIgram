@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { batchCreateElementsStrict, getElements, sendMermaid } from './canvas-client.js';
-import { CARDINALITIES, layoutDiagram } from './diagram-layout.js';
+import { CARDINALITIES, layoutDiagram, RELATIONS } from './diagram-layout.js';
 import type { EdgeCardinality } from './diagram-layout.js';
 import { layoutSequence } from './sequence-layout.js';
 import { diffDiagram, extractDiagram, toMermaid } from './diagram-extract.js';
@@ -34,7 +34,7 @@ export const DiagramArgs = z.object({
   nodes: z.array(z.object({
     id: NAME,
     label: z.string().max(MAX_NODE_LABEL).optional(),
-    kind: z.enum(['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json']).optional(),
+    kind: z.enum(['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json', 'class', 'state', 'start', 'end']).optional(),
     rows: z.array(RowSchema).max(MAX_ROWS).optional(),
     json: z.unknown().optional(),
     color: COLORS.optional(),
@@ -42,7 +42,7 @@ export const DiagramArgs = z.object({
     link: z.string().max(80).optional(),
     evidence: EvidenceSchema.optional()
   })).min(1).max(MAX_NODES),
-  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(MAX_EDGES).optional(),
+  edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional(), cardinality: CardinalitySchema.optional(), relation: z.enum(RELATIONS).optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(MAX_EDGES).optional(),
   groups: z.array(z.object({ id: NAME.optional(), label: z.string().max(80), nodes: z.array(z.string().max(60)).min(1).max(100), color: COLORS.optional() })).max(20).optional(),
   direction: z.enum(['right', 'down']).optional(),
   spacing: z.number().min(20).max(200).optional(),
@@ -93,7 +93,7 @@ export async function extractFromCanvas(args: unknown) {
 
 const DefinitionArgs = z.object({
   nodes: z.array(z.object({ id: z.string().max(80), label: z.string().max(200).optional(), kind: z.string().max(30).optional() })).max(300).optional(),
-  edges: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(100).optional(), style: z.string().max(10).optional(), cardinality: CardinalitySchema.optional(), ...COLUMN_REFS })).max(600).optional(),
+  edges: z.array(z.object({ from: z.string().max(80), to: z.string().max(80), label: z.string().max(100).optional(), style: z.string().max(10).optional(), cardinality: CardinalitySchema.optional(), relation: z.enum(RELATIONS).optional(), ...COLUMN_REFS })).max(600).optional(),
   groups: z.array(z.object({ id: z.string().max(80).optional(), label: z.string().max(100), nodes: z.array(z.string().max(80)).max(300) })).max(40).optional(),
   mermaid: z.string().max(100000).optional(),
   frame: z.string().optional()
