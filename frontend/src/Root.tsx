@@ -39,8 +39,7 @@ export default function Root(): JSX.Element | null {
     link.rel = 'stylesheet'
     link.href = host.stylesheet
     document.head.append(link)
-    document.documentElement.classList.add('host-styled')
-    return () => { link.remove(); document.documentElement.classList.remove('host-styled') }
+    return () => link.remove()
   }, [host])
 
   // Asked before the canvas is mounted, so a viewer never sees the editing controls or makes a request that is refused.

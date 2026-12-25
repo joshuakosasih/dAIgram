@@ -62,8 +62,8 @@
             box-shadow: var(--ui-button-shadow, none);
         }
 
-        /* Only with a host's stylesheet, so that without one no button's font is touched; "revert" keeps it for a host that sets no --ui-font. */
-        .host-styled :is(.header, .compact-bar, .canvas-panel, .ai-drawer) button, .host-styled .more-menu a { font-family: var(--ui-font, revert); }
+        /* "revert" is the browser's own button font, so nothing changes without --ui-font. */
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) button, .more-menu a { font-family: var(--ui-font, revert); }
 
         .btn-primary {
             background-color: #007bff;
@@ -155,7 +155,7 @@
         .canvas-adds { display: flex; flex-direction: column; gap: 4px; }
         .canvas-list.canvas-folder-list { margin-left: 6px; padding-left: 8px; border-left: 2px solid var(--ui-line, #ced4da); }
         .canvas-folder-choices { display: flex; flex-direction: column; padding-left: 12px; }
-        .canvas-input { width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; border: 1px solid var(--ui-line, #1971c2); border-radius: var(--ui-radius, 6px); }
+        .canvas-input { width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; border: 1px solid var(--ui-line, #1971c2); border-radius: var(--ui-radius, 6px); background: var(--ui-card, field); color: var(--ui-ink, fieldtext); }
         .canvas-error { font-size: 12px; color: #c92a2a; }
         .canvas-new { font-size: 13px; }
         .app[data-theme="dark"] .canvas-panel { background: var(--ui-surface, #25252b); border-color: var(--ui-line, #4a4a55); color: var(--ui-ink, #e3e3e8); }
@@ -439,7 +439,7 @@
         .ai-connect-form input, .ai-connect-form select { font: inherit; padding: 5px 6px; border-radius: 6px; border: 1px solid #ced4da; }
         .ai-command { display: block; padding: 6px 8px; background: #f1f3f5; border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
         .ai-composer { display: flex; flex-direction: column; gap: 6px; }
-        .ai-composer textarea { min-height: 60px; resize: vertical; font: inherit; font-size: 13px; padding: 6px; border-radius: var(--ui-radius, 6px); border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); }
+        .ai-composer textarea { min-height: 60px; resize: vertical; font: inherit; font-size: 13px; padding: 6px; border-radius: var(--ui-radius, 6px); border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); background: var(--ui-card, field); color: var(--ui-ink, fieldtext); }
         .ai-scope { font-size: 12px; }
         .ai-send { display: flex; gap: 6px; }
         .ai-send > :last-child { flex: 1; }
