@@ -5,7 +5,7 @@ const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('')
 const box = (id, x) => ({ ...base, id, type: 'rectangle', x, y: 0, width: 200, height: 100, index: `a${id.slice(-1)}` });
 
 // The model is a stand-in; what it "draws" is added through the real API while the run is open.
-async function run(page, request, { ratingUrl = '/ratings', draws = true, beforeDraw } = {}) {
+async function run(page, request, { ratingUrl = '/ratings', draws = true, beforeDraw, added = [] } = {}) {
   expect((await request.post('/api/elements/sync', { data: { elements: [box('r1', 0)] } })).ok()).toBeTruthy();
   const posted = [];
   await page.route('**/api/ai/status', route => route.fulfill({ json: { enabled: true, provider: 'openai-compatible', model: 'test-model', busy: false } }));
@@ -13,7 +13,7 @@ async function run(page, request, { ratingUrl = '/ratings', draws = true, before
   await page.route('**/api/ai/runs/*/events', async route => {
     await beforeDraw?.();
     if (draws) expect((await request.post('/api/elements', { data: { id: 'r2', type: 'rectangle', x: 400, y: 0, width: 200, height: 100 } })).ok()).toBeTruthy();
-    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse([{ type: 'text', text: 'Added a box.' }, { type: 'done', steps: 2, stopped: false }]) });
+    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse([...added, { type: 'text', text: 'Added a box.' }, { type: 'done', steps: 2, stopped: false }]) });
   });
   await page.route('**/ratings', async route => {
     posted.push(route.request().postDataJSON());
@@ -51,6 +51,14 @@ test('a rating sends nothing until Send, and pictures of the canvas only when ti
   expect(Object.keys(posted[1]).sort()).toEqual(['after', 'before', 'comment', 'model', 'rating']);
   const width = data => Buffer.from(data, 'base64').readUInt32BE(16);
   expect(width(posted[1].after)).toBeGreaterThan(width(posted[1].before));
+});
+
+test('a rating carries the messages added to the run that it read, not the ones it never did', async ({ page, request }) => {
+  const posted = await run(page, request, { added: [{ type: 'steer', text: 'make it blue', read: true }, { type: 'steer', text: 'and a circle', read: false }] });
+  await rating(page).getByRole('button', { name: 'Good' }).click();
+  await rating(page).getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].request).toBe('add a box\nmake it blue');
 });
 
 test('a run that changed nothing offers no pictures', async ({ page, request }) => {

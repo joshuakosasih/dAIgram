@@ -22,6 +22,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The script for the run under way: tool calls in order, then a reply.
 let calls = [];
 const mock = await mockModel('openai', (n, body) => {
+  if (body.messages.some(m => m.content === 'hold')) return { delay: 2000, text: 'ok' };
   const done = body.messages.filter(m => m.role === 'tool').length;
   return calls[done] ? { tool: { name: calls[done][0], input: calls[done][1] } } : { text: 'ok' };
 });
@@ -131,6 +132,23 @@ await check('a list that cannot be read is refused', async () => {
 });
 await check('a read-only request still cannot start a run', async () => {
   assert.equal((await named.ask([], { ...header(), 'x-daigram-read-only': '1' })).status, 403);
+});
+
+await check('only the starter adds to a run, and deleting a canvas it reaches does not stop them', async () => {
+  const { Here, Open } = named.ids;
+  const spare = (await (await named.post('/api/canvases', { name: 'Spare' })).json()).canvas.id;
+  const reaching = { 'x-ai-canvases': `${Open}, ${spare}` };
+  calls = [];
+  const { runId, key } = await (await named.post(`/c/${Here}/api/ai/runs`, { message: 'hold' }, reaching)).json();
+  const busy = await (await named.post(`/c/${Here}/api/ai/runs`, { message: 'mine' })).json();
+  assert.deepEqual([busy.runId, busy.key], [runId, undefined]);
+  const add = (body, headers = {}) => named.post(`/c/${Here}/api/ai/runs/${runId}/messages`, { message: 'also this', ...body }, headers).then(r => r.status);
+  assert.equal(await add({}, reaching), 403);
+  assert.equal(await add({ key: 'x'.repeat(key.length) }, reaching), 403);
+  assert.equal(await add({ key }, { 'x-daigram-read-only': '1' }), 403);
+  assert.equal((await fetch(`${named.base}/api/canvases/${spare}`, { method: 'DELETE' })).status, 200);
+  assert.equal(await add({ key }), 202);
+  await named.post(`/c/${Here}/api/ai/runs/${runId}/stop`, {});
 });
 
 const all = await startServer({ AI_CANVASES: 'all' });
