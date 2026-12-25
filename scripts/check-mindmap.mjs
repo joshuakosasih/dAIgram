@@ -72,7 +72,7 @@ await check('several heavy branches, or a crowded centre, still give a clean map
   }
 });
 
-await check('no line runs through a box, with blooms on the second level too', async () => {
+await check('no line runs through a box, with fans on the second level too', async () => {
   const names = ['Search', 'Export to PNG', 'Comments', 'Keep chat across canvases', 'Undo'];
   for (const [areas, topics, leaves] of [[1, 2, 6], [3, 2, 6], [2, 3, 9]]) {
     const nodes = [{ id: 'app' }], edges = [];
@@ -89,6 +89,49 @@ await check('no line runs through a box, with blooms on the second level too', a
       assert.ok(!inside, `${edge.from}->${edge.to} runs through ${other.id} (${areas}x${topics}x${leaves})`);
     }
   }
+});
+
+await check('branches spread all round, leaves fan outward with long arrows and room between, and no lines cross', async () => {
+  const sizes = [8, 7, 6, 5, 3, 3, 3];
+  const nodes = [{ id: 'app', label: 'Pockit' }], edges = [];
+  sizes.forEach((leaves, b) => {
+    nodes.push({ id: `b${b}`, label: `Branch ${b}` }); edges.push({ from: 'app', to: `b${b}` });
+    for (let l = 0; l < leaves; l++) { nodes.push({ id: `b${b}-${l}`, label: `Feature ${b}.${l}` }); edges.push({ from: `b${b}`, to: `b${b}-${l}` }); }
+  });
+  const out = await layoutDiagram({ type: 'mindmap', nodes, edges });
+  const at = id => out.elements.find(e => e.id === out.shapes[id]);
+  const mid = id => [at(id).x + at(id).width / 2, at(id).y + at(id).height / 2];
+  const from = (a, b) => { const [p, q] = [mid(a), mid(b)]; return Math.hypot(q[0] - p[0], q[1] - p[1]); };
+  // Distance as the map measures it: longer across than down.
+  const wide = (a, b) => { const [p, q] = [mid(a), mid(b)]; return Math.hypot((q[0] - p[0]) / 1.6, q[1] - p[1]); };
+  // How much of the line between two nodes is outside both boxes.
+  const showing = ({ from: a, to: b }) => {
+    const [p, q] = [mid(a), mid(b)];
+    const [x, y] = [(q[0] - p[0]) / from(a, b), (q[1] - p[1]) / from(a, b)];
+    const inside = id => Math.min(at(id).width / 2 / Math.abs(x), at(id).height / 2 / Math.abs(y));
+    return from(a, b) - inside(a) - inside(b);
+  };
+  for (const edge of edges) assert.ok(showing(edge) >= 80, `${edge.from}->${edge.to} shows only ${showing(edge)}`);
+  for (const edge of edges.filter(e => e.from !== 'app')) assert.ok(wide('app', edge.to) > wide('app', edge.from), `${edge.to} is not outward of ${edge.from}`);
+  for (const [i, a] of nodes.entries()) for (const b of nodes.slice(i + 1)) {
+    const [p, q] = [at(a.id), at(b.id)];
+    assert.ok(p.x >= q.x + q.width + 30 || q.x >= p.x + p.width + 30 || p.y >= q.y + q.height + 30 || q.y >= p.y + p.height + 30, `${a.id} and ${b.id} nearly touch`);
+  }
+  const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (const [i, one] of edges.entries()) for (const other of edges.slice(i + 1)) {
+    if ([other.from, other.to].some(id => id === one.from || id === one.to)) continue;
+    const [a, b, c, d] = [one.from, one.to, other.from, other.to].map(mid);
+    assert.ok(!(turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0), `${one.to} crosses ${other.to}`);
+  }
+  const quarters = new Set(sizes.map((_, b) => `${mid(`b${b}`)[0] > mid('app')[0]}${mid(`b${b}`)[1] > mid('app')[1]}`));
+  assert.equal(quarters.size, 4);
+  assert.ok(out.width > out.height * 1.3 && out.width < 2600, `${out.width}x${out.height}`);
+  assert.deepEqual(await layoutDiagram({ type: 'mindmap', nodes, edges }), out);
+});
+
+await check('two branches go right and left of the centre', async () => {
+  const out = await layoutDiagram({ type: 'mindmap', nodes: [{ id: 'app' }, { id: 'a' }, { id: 'b' }, { id: 'c' }], edges: [{ from: 'app', to: 'a' }, { from: 'app', to: 'b' }, { from: 'a', to: 'c' }] });
+  assert.ok(out.width > out.height * 3, `${out.width}x${out.height}`);
 });
 
 await check('a planned database is dashed in every piece of it', async () => {

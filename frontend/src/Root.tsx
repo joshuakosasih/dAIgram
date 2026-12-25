@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import App from './App'
 import { canvasBaseOf, canvasIdOf, fetchReadOnly } from './utils/canvasPath'
 import { takeElementLink } from './utils/elementLink'
-import { fetchNavLinks } from './utils/navLinks'
+import { fetchHost } from './utils/navLinks'
 import { TOUCH_QUERY } from './utils/useMediaQuery'
-import type { NavLink } from './utils/navLinks'
+import type { Host } from './utils/navLinks'
 
 // The link opened with the page belongs to that page's canvas, so any switch drops it.
 let elementLink = takeElementLink()
@@ -18,12 +18,13 @@ const takeLink = (): string | null => {
 // pending sync) is torn down with its instance, so nothing of it can be written to the new one.
 export default function Root(): JSX.Element | null {
   const [canvasId, setCanvasId] = useState(() => canvasIdOf(window.location.pathname))
-  const [navLinks, setNavLinks] = useState<NavLink[]>([])
+  const [host, setHost] = useState<Host | null>(null)
   // Held in Root so it survives a switch of canvas. On a touch device the canvas starts locked, in either orientation:
   // viewing, commenting and chatting are what a phone is for, and a stray touch must not move a shape.
   const [locked, setLocked] = useState(() => window.matchMedia(TOUCH_QUERY).matches)
 
-  useEffect(() => { void fetchNavLinks().then(setNavLinks) }, [])
+  useEffect(() => { void fetchHost().then(setHost) }, [])
+  useEffect(() => { if (host?.name) document.title = host.name }, [host])
 
   // Asked before the canvas is mounted, so a viewer never sees the editing controls or makes a request that is refused.
   const [mode, setMode] = useState<{ canvasId: string; readOnly: boolean } | null>(null)
@@ -51,5 +52,5 @@ export default function Root(): JSX.Element | null {
 
   if (mode?.canvasId !== canvasId) return null
 
-  return <App key={canvasId} canvasId={canvasId} readOnly={mode.readOnly} navLinks={navLinks} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
+  return <App key={canvasId} canvasId={canvasId} readOnly={mode.readOnly} host={host} locked={locked} onLockedChange={setLocked} takeElementLink={takeLink} onSwitch={onSwitch} />
 }

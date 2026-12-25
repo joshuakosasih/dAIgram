@@ -99,6 +99,7 @@ function said(edge: ExtractedEdge): Record<string, string> {
     label: edge.label ?? '',
     evidence: cites(edge.evidence),
     style: edge.style ?? 'solid',
+    relation: edge.relation ?? '',
     heads: [edge.both ? 'both ends' : '', edge.heads?.from ?? '', edge.heads?.to ?? ''].filter(Boolean).join(' '),
     cardinality: edge.cardinality ? `${edge.cardinality.from ?? ''} to ${edge.cardinality.to ?? ''}` : '',
     column: edge.fromColumn || edge.toColumn ? `${edge.fromColumn ?? 'the table'} to ${edge.toColumn ?? 'the table'}` : ''
@@ -115,12 +116,10 @@ const short = (name: string): string => (name.length > LONGEST_NAME ? `${name.sl
 const MOST_MEMBERS = 50;
 
 /** Marks the outline and the title of each group. */
-function markGroups(marks: Map<string, Mark>, elements: readonly ServerElement[], groups: readonly ExtractedDiagram['groups'][number][], as: Mark): void {
-  const ids = new Set(groups.map(g => g.id));
-  for (const group of groups) marks.set(group.element, as);
-  for (const e of elements) {
-    const intent = (e.customData as { intent?: { part?: string; group?: string } } | undefined)?.intent;
-    if (intent?.part === 'label' && ids.has(intent.group!)) marks.set(e.id, as);
+function markGroups(marks: Map<string, Mark>, groups: readonly ExtractedDiagram['groups'][number][], as: Mark): void {
+  for (const group of groups) {
+    marks.set(group.element, as);
+    if (group.title) marks.set(group.title, as);
   }
 }
 
@@ -240,8 +239,8 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     changed.push(...differs);
     regrouped.push([old, group]);
   }
-  markGroups(marksBefore, beforeElements, regrouped.map(([old]) => old), 'changed');
-  markGroups(marksAfter, afterElements, regrouped.map(([, group]) => group), 'changed');
+  markGroups(marksBefore, regrouped.map(([old]) => old), 'changed');
+  markGroups(marksAfter, regrouped.map(([, group]) => group), 'changed');
 
   const gone = {
     nodes: before.nodes.filter(n => !nodes.has(n)),
@@ -256,8 +255,8 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   };
   mark(marksBefore, [...gone.nodes.flatMap(drawnWith), ...gone.edges.map(e => e.element)], 'removed');
   mark(marksAfter, [...came.nodes.flatMap(drawnWith), ...came.edges.map(e => e.element)], 'added');
-  markGroups(marksBefore, beforeElements, gone.groups, 'removed');
-  markGroups(marksAfter, afterElements, came.groups, 'added');
+  markGroups(marksBefore, gone.groups, 'removed');
+  markGroups(marksAfter, came.groups, 'added');
 
   const listed = (nameOf: (id: string) => string, of: typeof gone) => ({
     nodes: of.nodes.map(n => n.label || n.id),
