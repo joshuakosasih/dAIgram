@@ -30,6 +30,7 @@ type Placed = Point & {
   height: number
   isDeleted?: boolean
   points?: readonly (readonly [number, number])[]
+  containerId?: string | null
 }
 
 // An arrow, line or stroke is hit near its path only: its bounding box is mostly empty space.
@@ -52,6 +53,8 @@ export function pinPoint(comment: CanvasComment, anchor?: Point): Point {
 }
 
 export function elementAt(elements: readonly Placed[], point: Point, reach: number): string | undefined {
+  // A frame is stacked above what was drawn before it, so it counts only where it holds nothing.
+  let frame: string | undefined
   for (let i = elements.length - 1; i >= 0; i--) {
     const e = elements[i]!
     if (e.isDeleted) continue
@@ -59,9 +62,12 @@ export function elementAt(elements: readonly Placed[], point: Point, reach: numb
       if (e.points && distanceToPath(e.points, e, point) <= reach) return e.id
       continue
     }
-    if (point.x >= e.x && point.x <= e.x + e.width && point.y >= e.y && point.y <= e.y + e.height) return e.id
+    if (point.x < e.x || point.x > e.x + e.width || point.y < e.y || point.y > e.y + e.height) continue
+    // A label the editor built from a shape's `label` is unknown to the server until the next sync.
+    if (e.type !== 'frame' && e.type !== 'magicframe') return e.containerId ?? e.id
+    frame ??= e.id
   }
-  return undefined
+  return frame
 }
 
 // A stale response must not overwrite a newer WebSocket update.

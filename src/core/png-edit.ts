@@ -53,9 +53,9 @@ const invisible = (e: Element): boolean =>
 
 // What daigram recorded in the picture, when it did.
 function recordedLook(value: unknown): Look | undefined {
-  const { scale, padding, background, dark, frameId } = (value ?? {}) as Partial<Look>;
+  const { scale, padding, background, dark, frameId, watermark } = (value ?? {}) as Partial<Look>;
   return typeof scale === 'number' && scale >= 1 && scale <= MAX_SCALE && typeof padding === 'number' && padding >= 0 && typeof background === 'boolean' && typeof dark === 'boolean'
-    ? { scale, padding, background, dark, ...(typeof frameId === 'string' ? { frameId } : {}) } : undefined;
+    ? { scale, padding, background, dark, watermark: typeof watermark === 'string' ? watermark : '', ...(typeof frameId === 'string' ? { frameId } : {}) } : undefined;
 }
 
 // Never a half-written file: the new one is complete beside the old before it takes its name.
@@ -111,7 +111,7 @@ export async function openPngEdit(input: string): Promise<PngEdit> {
   const guessed = [undefined, ...(frames.length <= 8 ? frames.map((e) => e.id as string) : [])];
   const look: Look = recorded ? recorded
     : elements.length ? await findLook(original, renderable(elements, files), named ? [named.id as string] : guessed)
-      : { scale: 1, padding: DEFAULT_PADDING, background: true, dark: false };
+      : { scale: 1, padding: DEFAULT_PADDING, background: true, dark: false, watermark: '' };
 
   // The random part comes first, to survive the id's length limit: a later session must never get this canvas's address.
   const canvas = await createCanvas(`edit ${randomBytes(3).toString('hex')} ${path.basename(file)}`.slice(0, 80));
