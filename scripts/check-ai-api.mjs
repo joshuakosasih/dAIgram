@@ -454,7 +454,7 @@ await check('the host\'s token is not logged, and the log says how many host too
 
 withTools.stop(); toolsModel.close(); toolHost.close();
 
-// What the model is told in the last user turns, tool results left out.
+// The content of every user turn sent to the model; here tool results have a role of their own.
 const said = body => body.messages.filter(m => m.role === 'user').map(m => m.content);
 const eventsOf = list => list.filter(e => e.type === 'steer').map(e => [e.text, e.read]);
 const add = (base, { runId, key }, message) => post(base, `/api/ai/runs/${runId}/messages`, { message, key });
@@ -463,7 +463,7 @@ const start = async message => (await post(on.base, '/api/ai/runs', { message })
 await check('a message added during a tool step is given to the model at the next one', async () => {
   const before = mock.seen.length;
   const started = await start('draw');
-  const { runId, key } = started;
+  const { runId } = started;
   assert.equal((await add(on.base, started, 'make it blue')).status, 202);
   const seen = await events(on.base, runId);
   assert.deepEqual(eventsOf(seen), [['make it blue', true]]);
@@ -476,7 +476,7 @@ await check('a message added during a tool step is given to the model at the nex
 await check('one added while the model writes its last reply gets another step', async () => {
   const before = mock.seen.length;
   const started = await start('slow');
-  const { runId, key } = started;
+  const { runId } = started;
   await sleep(300);
   assert.equal((await add(on.base, started, 'and label it')).status, 202);
   const seen = await events(on.base, runId);
@@ -485,12 +485,12 @@ await check('one added while the model writes its last reply gets another step',
   assert.equal(mock.seen.length, before + 2);
   const after = await add(on.base, started, 'too late');
   assert.equal(after.status, 409);
-  assert.match((await after.json()).error, /finished/);
+  assert.match((await after.json()).error, /ending/);
 });
 
 await check('a stopped run says what it never read, and takes nothing more', async () => {
   const started = await start('long');
-  const { runId, key } = started;
+  const { runId } = started;
   await sleep(300);
   for (let i = 0; i < 10; i++) assert.equal((await add(on.base, started, `more ${i}`)).status, 202);
   assert.equal((await add(on.base, started, 'eleventh')).status, 409);

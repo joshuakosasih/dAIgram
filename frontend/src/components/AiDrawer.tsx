@@ -139,6 +139,9 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   // Saved when a run starts and when it ends, not per streamed token; the server replays a run's events to whoever returns.
   useEffect(() => { if (!running) saveChat(canvasId, items) }, [items, running])
 
+  // Only one: the same words may be waiting twice.
+  const dropWaiting = (text: string): void => setWaiting((all) => { const at = all.indexOf(text); return at < 0 ? all : all.filter((_, i) => i !== at) })
+
   const onEvent = (event: AiEvent): void => {
     if (event.type === 'text') {
       setItems((all) => {
@@ -152,7 +155,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
       add('tool', event.isError ? `failed ${ran}${event.detail ? `: ${event.detail}` : ''}` : `ran ${ran}`)
     }
     else if (event.type === 'steer') {
-      setWaiting((all) => { const at = all.indexOf(event.text); return at < 0 ? all : all.filter((_, i) => i !== at) })
+      dropWaiting(event.text)
       if (event.read) setItems((all) => [...all, { id: nextId.current++, kind: 'user', text: event.text, steer: true }])
       else {
         add('note', `Not read before the run ended: ${event.text}`)
@@ -206,7 +209,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     try {
       await steerRun(run.base, await run.started, message)
     } catch (error) {
-      setWaiting((all) => all.filter((text) => text !== message))
+      dropWaiting(message)
       setInput((current) => current || message)
       add('error', (error as Error).message)
     }

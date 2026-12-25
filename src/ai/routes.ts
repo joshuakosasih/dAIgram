@@ -203,7 +203,7 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     if (!holdsKey(run, key)) { res.status(403).json({ error: 'Only whoever started this run can add to it' }); return; }
     if (typeof message !== 'string' || !message.trim()) { res.status(400).json({ error: 'message must be a non-empty string' }); return; }
     if (message.length > MAX_MESSAGE_CHARS) { res.status(400).json({ error: `message is longer than ${MAX_MESSAGE_CHARS} characters` }); return; }
-    const refused = run.finished || run.abort.signal.aborted ? 'The run has finished; send this as a new message' : run.inbox.add(message);
+    const refused = run.abort.signal.aborted ? 'The run has finished; send this as a new message' : run.inbox.add(message);
     if (refused) { res.status(409).json({ error: refused }); return; }
     res.status(202).json({ queued: true });
   });
