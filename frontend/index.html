@@ -155,7 +155,7 @@
         .canvas-adds { display: flex; flex-direction: column; gap: 4px; }
         .canvas-list.canvas-folder-list { margin-left: 6px; padding-left: 8px; border-left: 2px solid var(--ui-line, #ced4da); }
         .canvas-folder-choices { display: flex; flex-direction: column; padding-left: 12px; }
-        .canvas-input { width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; border: 1px solid var(--ui-line, #1971c2); border-radius: var(--ui-radius, 6px); background: var(--ui-card, field); color: var(--ui-ink, fieldtext); }
+        .canvas-input { width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; border: 1px solid var(--ui-line, #1971c2); border-radius: var(--ui-radius, 6px); background: var(--ui-card, revert); color: var(--ui-ink, revert); }
         .canvas-error { font-size: 12px; color: #c92a2a; }
         .canvas-new { font-size: 13px; }
         .app[data-theme="dark"] .canvas-panel { background: var(--ui-surface, #25252b); border-color: var(--ui-line, #4a4a55); color: var(--ui-ink, #e3e3e8); }
@@ -345,13 +345,13 @@
             max-width: 85%;
             padding: 6px 10px;
             border-radius: 10px;
-            background: #e7f5ff;
+            background: var(--ui-selected, #e7f5ff);
             align-self: flex-end;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
         }
 
-        .comment-message.agent { background: #f1f3f5; align-self: flex-start; }
+        .comment-message.agent { background: var(--ui-card, #f1f3f5); align-self: flex-start; }
         .comment-author { font-size: 11px; font-weight: 600; opacity: 0.65; }
 
         .comment-composer { display: flex; gap: 6px; align-items: flex-end; }
@@ -364,7 +364,7 @@
             border: 1px solid #ced4da;
             border-radius: 8px;
             font: inherit;
-            background: #fff;
+            background: var(--ui-card, #fff);
             color: inherit;
         }
 
@@ -437,9 +437,9 @@
         .ai-connect-form { display: flex; flex-direction: column; gap: 6px; }
         .ai-connect-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
         .ai-connect-form input, .ai-connect-form select { font: inherit; padding: 5px 6px; border-radius: 6px; border: 1px solid #ced4da; }
-        .ai-command { display: block; padding: 6px 8px; background: #f1f3f5; border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+        .ai-command { display: block; padding: 6px 8px; background: var(--ui-card, #f1f3f5); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
         .ai-composer { display: flex; flex-direction: column; gap: 6px; }
-        .ai-composer textarea { min-height: 60px; resize: vertical; font: inherit; font-size: 13px; padding: 6px; border-radius: var(--ui-radius, 6px); border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); background: var(--ui-card, field); color: var(--ui-ink, fieldtext); }
+        .ai-composer textarea { min-height: 60px; resize: vertical; font: inherit; font-size: 13px; padding: 6px; border-radius: var(--ui-radius, 6px); border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); background: var(--ui-card, revert); color: var(--ui-ink, revert); }
         .ai-scope { font-size: 12px; }
         .ai-send { display: flex; gap: 6px; }
         .ai-send > :last-child { flex: 1; }
@@ -470,12 +470,12 @@
             align-items: center;
             width: 100%;
             padding: 6px 8px;
-            background: #f1f3f5;
+            background: var(--ui-card, #f1f3f5);
             color: inherit;
             text-align: left;
         }
 
-        .comment-item:hover { background: #e9ecef; }
+        .comment-item:hover { background: var(--ui-selected, #e9ecef); }
         .comment-item.resolved { opacity: 0.6; }
         .comment-item-number { flex: none; font-weight: 700; }
         .comment-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -633,17 +633,17 @@
         .app[data-theme="dark"] .ai-user { background: var(--ui-selected, #364f6b); }
         .app[data-theme="dark"] .ai-assistant { background: var(--ui-card, #3a3a44); }
         .app[data-theme="dark"] .ai-connect { border-color: #4a4a55; }
-        .app[data-theme="dark"] .ai-command { background: #1f1f25; }
+        .app[data-theme="dark"] .ai-command { background: var(--ui-card, #1f1f25); }
         .app[data-theme="dark"] .ai-connect-form input, .app[data-theme="dark"] .ai-connect-form select { background: #1f1f25; border-color: #4a4a55; color: inherit; }
         .app[data-theme="dark"] .ai-error { background: #3b2326; color: #ffa8a8; }
         .app[data-theme="dark"] .ai-composer textarea { background: var(--ui-card, #1f1f25); border-color: var(--ui-line, #4a4a55); color: inherit; }
 
         .app[data-theme="dark"] .comment-bubble::after { border-color: var(--ui-line, #4a4a55); }
-        .app[data-theme="dark"] .comment-message { background: #364f6b; }
-        .app[data-theme="dark"] .comment-message.agent { background: #3a3a44; }
-        .app[data-theme="dark"] .comment-composer textarea { background: #1f1f25; border-color: #4a4a55; }
-        .app[data-theme="dark"] .comment-item { background: #3a3a44; }
-        .app[data-theme="dark"] .comment-item:hover { background: #45454f; }
+        .app[data-theme="dark"] .comment-message { background: var(--ui-selected, #364f6b); }
+        .app[data-theme="dark"] .comment-message.agent { background: var(--ui-card, #3a3a44); }
+        .app[data-theme="dark"] .comment-composer textarea { background: var(--ui-card, #1f1f25); border-color: #4a4a55; }
+        .app[data-theme="dark"] .comment-item { background: var(--ui-card, #3a3a44); }
+        .app[data-theme="dark"] .comment-item:hover { background: var(--ui-selected, #45454f); }
 
 
         /* Narrow screens (keep in step with COMPACT_QUERY in utils/useMediaQuery.ts). */
