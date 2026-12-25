@@ -5,7 +5,7 @@ const sse = events => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('')
 const box = (id, x) => ({ ...base, id, type: 'rectangle', x, y: 0, width: 200, height: 100, index: `a${id.slice(-1)}` });
 
 // The model is a stand-in; what it "draws" is added through the real API while the run is open.
-async function run(page, request, { ratingUrl = '/ratings', draws = true, beforeDraw, added = [], refuseFirst = false } = {}) {
+async function run(page, request, { ratingUrl = '/ratings', draws = true, beforeDraw, added = [], refuse = 0 } = {}) {
   expect((await request.post('/api/elements/sync', { data: { elements: [box('r1', 0)] } })).ok()).toBeTruthy();
   const posted = [];
   await page.route('**/api/ai/status', route => route.fulfill({ json: { enabled: true, provider: 'openai-compatible', model: 'test-model', busy: false } }));
@@ -17,7 +17,7 @@ async function run(page, request, { ratingUrl = '/ratings', draws = true, before
   });
   await page.route('**/ratings', async route => {
     posted.push(route.request().postDataJSON());
-    await route.fulfill(refuseFirst && posted.length === 1 ? { status: 429, json: { error: 'Too many ratings' } } : { status: 201, json: {} });
+    await route.fulfill(posted.length === refuse ? { status: 429, json: { error: 'Too many ratings' } } : { status: 201, json: {} });
   });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
@@ -30,7 +30,7 @@ async function run(page, request, { ratingUrl = '/ratings', draws = true, before
 const rating = page => page.getByRole('group', { name: 'Rate this run' });
 
 test('a thumb sends the rating at once, and words and pictures only with Send details', async ({ page, request }) => {
-  const posted = await run(page, request, { refuseFirst: true });
+  const posted = await run(page, request, { refuse: 1 });
   const panel = rating(page);
   await panel.getByRole('button', { name: 'Bad' }).click();
   // The stand-in refuses the first one.
@@ -51,6 +51,17 @@ test('a thumb sends the rating at once, and words and pictures only with Send de
   expect(Object.keys(posted[2]).sort()).toEqual(['after', 'before', 'comment', 'model', 'rating', 'runId']);
   const width = data => Buffer.from(data, 'base64').readUInt32BE(16);
   expect(width(posted[2].after)).toBeGreaterThan(width(posted[2].before));
+});
+
+test('a switch of thumb that is not taken leaves the earlier rating, and its details, in place', async ({ page, request }) => {
+  await run(page, request, { refuse: 2 });
+  const panel = rating(page);
+  await panel.getByRole('button', { name: 'Good' }).click();
+  await panel.getByLabel('Comment (optional)').fill('Nice');
+  await panel.getByRole('button', { name: 'Bad' }).click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByLabel('Comment (optional)')).toHaveValue('Nice');
 });
 
 test('a rating carries the messages added to the run that it read, not the ones it never did', async ({ page, request }) => {

@@ -41,6 +41,7 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
   }, [withPictures])
 
   const send = async (value: 'up' | 'down', details: boolean): Promise<void> => {
+    const previous = rating
     setRating(value)
     setState('sending')
     setError('')
@@ -65,9 +66,9 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
       }
       setState(details ? 'detailed' : 'sent')
     } catch (failure) {
-      // Details that failed leave the rating itself sent.
-      setState(details ? 'sent' : 'idle')
-      if (!details) setRating(null)
+      // The host still has whatever it took before.
+      setRating(previous)
+      setState(previous ? 'sent' : 'idle')
       setError(`Could not send: ${(failure as Error).message}`)
     }
   }
