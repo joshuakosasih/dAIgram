@@ -1,8 +1,6 @@
-import { RELATIONS } from './diagram-layout.js';
+import { CARDINALITIES, COLOR_NAMES, RELATIONS } from './diagram-layout.js';
 import type { Tool } from '@modelcontextprotocol/server';
-import { COLOR_NAMES } from './diagram-layout.js';
 import { EXCALIDRAW_ELEMENT_TYPES } from '../types.js';
-import { CARDINALITIES } from './diagram-layout.js';
 
 // The cardinality of an ER edge, shared by the tools that take one.
 // Naming the columns an edge between tables joins: the arrow then runs from that row to that row (a table is one group with a row for each column).

@@ -248,11 +248,6 @@ function setPath(arrow: ServerElement, path: readonly Point[]): void {
   Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
 }
 
-/**
- * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
- * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
- * (which sit inside their shapes). Returns false, leaving the arrow alone, when there is no route.
- */
 const LOOP = 28;
 
 // The corners an arrow from a shape to itself can loop over: the first with the fewest arrows passing it, and the fewest
@@ -292,6 +287,11 @@ function loopBoxes(arrow: ServerElement): Rect[] {
   return [strip(path.slice(0, 3)), strip(path.slice(2))];
 }
 
+/**
+ * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
+ * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
+ * (which sit inside their shapes). Returns false, leaving the arrow alone, when there is no route.
+ */
 export function routeArrowAround(arrow: ServerElement, start: ServerElement, end: ServerElement, elements: Iterable<ServerElement>): boolean {
   const all = [...elements];
   const arrows = all.filter(e => e.type === 'arrow' && !e.isDeleted && e.id !== arrow.id);
@@ -329,7 +329,7 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
     ?? (loops.length ? routeOrthogonal(startBox, endBox, [...obstacles, ...loops], options) : null)
     ?? routeOrthogonal(startBox, endBox, obstacles, options);
   // A zone's title behind the ends is stepped round when that costs no more than one jog.
-  const titles = all.filter(e => e.type === 'text' && e.customData?.intent?.part === 'label').map(rectOf);
+  const titles = all.filter(e => e.type === 'text' && !e.isDeleted && e.customData?.intent?.part === 'label').map(rectOf);
   const found = path;
   if (found && titles.some(t => found.slice(1).some((p, i) => segmentCrosses(found[i]!, p, { x: t.x, y: t.y, w: t.width, h: t.height })))) {
     const clearer = routeOrthogonal(startBox, endBox, [...obstacles, ...loops, ...titles], options);
