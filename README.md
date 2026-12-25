@@ -299,6 +299,7 @@ The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest
 | `DAIGRAM_NO_AUTOSTART` | Set `1` to disable canvas auto-start | (unset) |
 | `DAIGRAM_HEADERS` | JSON object of extra HTTP headers sent on every request to the canvas server, e.g. `{"Authorization":"Bearer <secret>"}`. For a canvas behind a reverse proxy that expects a header. See [Extra Request Headers](#extra-request-headers) | (unset) |
 | `DAIGRAM_EXPORT_DIR` | Directory MCP file tools may read and write (symlinks resolved; `.excalidraw`, `.json`, `.md`, `.png`, `.svg` files only) | current working dir |
+| `DAIGRAM_MCP_HTTP_FILES` | `1` lets MCP over HTTP use `filePath` (shared by all canvases) | off |
 | `DAIGRAM_RENDER_MAX_DIM` | Largest side of a PNG export, in pixels | `8192` |
 | `DAIGRAM_PNG_WORKER_TIMEOUT_MS` | Timeout for the isolated PNG rasterizer, in milliseconds | `120000` |
 | `DAIGRAM_DATA_DIR` | Optional local durable-state directory | (unset; in-memory) |
@@ -343,7 +344,7 @@ There are two separate connections:
 - **MCP client ↔ MCP process:** an MCP client that supports local commands launches the stdio MCP process and owns its stdin/stdout.
 - **MCP process ↔ canvas:** `EXPRESS_SERVER_URL` points to the canvas server's REST API. The browser UI uses a WebSocket on that same server and port.
 
-The canvas server also serves MCP over HTTP (stateless Streamable HTTP, no `/sse`), so a client that connects by URL needs no local process: `/mcp` works on the main canvas and `/c/<id>/mcp` on that canvas. For example `claude mcp add --transport http daigram http://127.0.0.1:3000/mcp`. The endpoint has the same cross-site protection as `/api`, and the tools call the canvas server at `EXPRESS_SERVER_URL`, so that must point at the server itself (the default does, on the default port).
+The canvas server also serves MCP over HTTP (stateless Streamable HTTP, no `/sse`), so a client that connects by URL needs no local process: `/mcp` works on the main canvas and `/c/<id>/mcp` on that canvas. For example `claude mcp add --transport http daigram http://127.0.0.1:3000/mcp`. The endpoint has the same cross-site protection as `/api`, and the tools call the canvas server at `EXPRESS_SERVER_URL`, so that must point at the server itself (the default does, on the default port). File paths (`filePath`) are off over HTTP: all canvases of a server share one directory, so set `DAIGRAM_MCP_HTTP_FILES=1` only where every caller may see every canvas. Inline data still works.
 
 To keep a remote canvas on its default loopback-only binding, run the MCP process on your workstation and tunnel the canvas port to that machine:
 
@@ -603,7 +604,7 @@ Config location: `~/.gemini/antigravity/mcp_config.json`
 
 `get_selection` / CLI `selection` return `selectedElementIds` and `count`. Select elements in an open canvas tab first; among connected tabs, the last selection change wins. With no selection, the list is empty. Selection is not persisted, even in durable mode.
 
-MCP file paths must stay inside `DAIGRAM_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O.
+MCP file paths must stay inside `DAIGRAM_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. Over HTTP MCP, `filePath` is refused unless the server has `DAIGRAM_MCP_HTTP_FILES=1`, because all canvases of a server share that directory. These restrictions do not apply to CLI file I/O.
 
 Full schemas are discoverable via `tools/list` or in `skills/daigram-skill/references/cheatsheet.md`.
 

@@ -261,7 +261,7 @@ Given a picture of a diagram (screenshot, whiteboard photo), read it yourself an
 - A person wants to change such a picture by hand: `edit diagram.excalidraw.png` opens it in the browser and saves back into the same file until Ctrl+C (run it in the background and give them the address it prints)
 - Share link: `share` — encrypts the scene and returns a shareable excalidraw.com URL (or a self-hosted instance when `DAIGRAM_SHARE_UPLOAD_URL` / `DAIGRAM_SHARE_BASE_URL` are set)
 
-MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. CLI file I/O is unrestricted by this setting.
+MCP file paths are restricted to `DAIGRAM_EXPORT_DIR`, with symlinks resolved and broken symlinks refused. Scene export accepts `.excalidraw`, `.json` and `.md`; import also accepts embedded-scene `.png`; image export accepts `.png` or `.svg` matching the format. Over HTTP MCP `filePath` is off unless the server has `DAIGRAM_MCP_HTTP_FILES=1`. CLI file I/O is unrestricted by this setting.
 
 This is how diagrams live in a repo: commit the `.excalidraw` file, and re-`import` + edit + `export` it when the architecture changes.
 
@@ -370,7 +370,7 @@ An arrow between two shapes with `"elbowed": true` (and `start`/`end`, or `start
 
 ## Workflow: Send feedback
 
-When the user wants to tell the project what worked or did not (a problem, an idea, praise), write it up with `feedback` (MCP: `submit_feedback`), do not just say it in chat. Write from their experience: what worked; what did not, each with the steps to reproduce it and what you expected; what would help. Keep their diagrams and private details out unless they ask. Versions, platform and renderers are added for you. Nothing is sent: it saves a copy and returns a GitHub issue link with the text filled in, which you give the user to open, read and send. `status` shows the CLI and server versions; say if they differ, since an old server explains many surprises.
+When the user wants to tell the project what worked or did not (a problem, an idea, praise), write it up with `feedback` (MCP: `submit_feedback`), do not just say it in chat. Write from their experience: what worked; what did not, each with the steps to reproduce it and what you expected; what would help. Keep their diagrams and private details out unless they ask. Versions, platform and renderers are added for you. Nothing is sent: it saves a copy (not over HTTP MCP) and returns a GitHub issue link with the text filled in, which you give the user to open, read and send. `status` shows the CLI and server versions; say if they differ, since an old server explains many surprises.
 
 ## Error Recovery
 

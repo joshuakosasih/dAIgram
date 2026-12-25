@@ -582,7 +582,7 @@ export const tools: Tool[] = [
       properties: {
         filePath: {
           type: 'string',
-          description: 'Optional file path to write the scene to (.excalidraw for raw JSON, .excalidraw.md for the Obsidian Excalidraw plugin format)'
+          description: 'Optional file path to write the scene to (.excalidraw for raw JSON, .excalidraw.md for the Obsidian Excalidraw plugin format). Over HTTP MCP only if the server allows it.'
         }
       }
     }
@@ -595,7 +595,7 @@ export const tools: Tool[] = [
       properties: {
         filePath: {
           type: 'string',
-          description: 'Path to a .excalidraw JSON, Obsidian .excalidraw.md, or embedded-scene PNG file (such as .excalidraw.png)'
+          description: 'Path to a .excalidraw JSON, Obsidian .excalidraw.md, or embedded-scene PNG file (such as .excalidraw.png). Over HTTP MCP only if the server allows it.'
         },
         data: {
           type: 'string',
@@ -623,7 +623,7 @@ export const tools: Tool[] = [
         },
         filePath: {
           type: 'string',
-          description: 'Optional file path to save the image (.png or .svg, matching format)'
+          description: 'Optional file path to save the image (.png or .svg, matching format). Over HTTP MCP only if the server allows it.'
         },
         ...IMAGE_RENDER_PROPERTIES
       },
@@ -714,7 +714,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'submit_feedback',
-    description: 'Write up the user\'s feedback on daigram for sending: use it when they want to report a problem, a suggestion or what worked. Write the text from their experience: what worked, what did not (with the steps to reproduce it), and what would help; keep their diagrams and private details out unless they say to put them in. Versions, platform and renderers are added for you. This sends nothing: it saves a copy and returns a GitHub issue link with the text filled in, which you give to the user to open, read and send.',
+    description: 'Write up the user\'s feedback on daigram for sending: use it when they want to report a problem, a suggestion or what worked. Write the text from their experience: what worked, what did not (with the steps to reproduce it), and what would help; keep their diagrams and private details out unless they say to put them in. Versions, platform and renderers are added for you. This sends nothing: it saves a copy (not over HTTP MCP) and returns a GitHub issue link with the text filled in, which you give to the user to open, read and send.',
     inputSchema: {
       type: 'object',
       properties: {
