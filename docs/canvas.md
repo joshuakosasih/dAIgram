@@ -22,6 +22,10 @@ Several tabs, and agents, can work on one canvas at once. A tab saves only what 
 
 Updates from the CLI or an agent are held while you drag, draw or edit text, and applied in order when you finish. An unfinished multi-point line or an open text box holds them until you finish it, with no time limit; only queued viewport and export requests are dropped after 10 seconds.
 
+## Snapping
+
+Shapes you move, draw or resize line up with the others (**Snap to objects** in Settings, or Alt/Option+S; hold Ctrl or Cmd to do the opposite for one drag). **Snap to grid** (Ctrl or Cmd+') is the alternative. The choice is remembered in the browser.
+
 ## Comments
 
 Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on that point, or on the element under it; the pin follows the element when it moves. A plain right-click is Excalidraw's own menu; **Right-click to comment** (Settings) swaps the two. Ctrl or Cmd with a left click follows the link of an element. Click a pin for its thread, where you reply, resolve, reopen or delete. The Comments button lists them all and copies a ready prompt for your agent.
