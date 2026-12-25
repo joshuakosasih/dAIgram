@@ -15,17 +15,18 @@ export interface RatedRun {
 const MAX_COMMENT_CHARS = 2000
 type Pictures = { before: string | null; after: string | null }
 
-// Nothing is sent until Send, and only what is ticked: the canvas and the chat are the user's own.
+// A thumb sends the rating and the model's name at once. Words and pictures of the user's own go only with Send details,
+// under the same runId, so a host keeps one rating for the run.
 export function RunRating({ run }: { run: RatedRun }): JSX.Element {
   const [rating, setRating] = useState<'up' | 'down' | null>(null)
   const [comment, setComment] = useState('')
   const [withText, setWithText] = useState(true)
   const [withPictures, setWithPictures] = useState(false)
   const [pictures, setPictures] = useState<Pictures | null>(null)
-  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'detailed'>('idle')
   const [error, setError] = useState('')
   const panel = useRef<HTMLDivElement>(null)
-  // The panel opens at the foot of a short, scrolling log: without this, Send is out of sight on a phone.
+  // The panel opens at the foot of a short, scrolling log: without this, Send details is out of sight on a phone.
   useEffect(() => { if (rating) panel.current?.scrollIntoView({ block: 'end' }) }, [rating, withPictures, pictures, error])
   const known = run.before !== null && run.after !== null
   const changed = known && !sameScene(run.before!, run.after!)
@@ -39,7 +40,8 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
     return () => { gone = true }
   }, [withPictures])
 
-  const send = async (): Promise<void> => {
+  const send = async (value: 'up' | 'down', details: boolean): Promise<void> => {
+    setRating(value)
     setState('sending')
     setError('')
     try {
@@ -49,33 +51,37 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          rating,
+          runId: run.id,
+          rating: value,
           model: run.model,
-          ...(comment.trim() ? { comment: comment.trim() } : {}),
-          ...(withText ? { request: run.request, reply: run.reply } : {}),
-          ...(withPictures && pictures ? pictures : {})
+          ...(details && comment.trim() ? { comment: comment.trim() } : {}),
+          ...(details && withText ? { request: run.request, reply: run.reply } : {}),
+          ...(details && withPictures && pictures ? pictures : {})
         })
       })
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { error?: string } | null
         throw new Error(data?.error ?? `HTTP ${response.status}`)
       }
-      setState('sent')
+      setState(details ? 'detailed' : 'sent')
     } catch (failure) {
-      setState('idle')
+      // Details that failed leave the rating itself sent.
+      setState(details ? 'sent' : 'idle')
+      if (!details) setRating(null)
       setError(`Could not send: ${(failure as Error).message}`)
     }
   }
 
-  if (state === 'sent') return <div className="ai-rating" role="status">Rating sent. Thank you.</div>
+  if (state === 'detailed') return <div className="ai-rating" role="status">Details sent. Thank you.</div>
 
   const thumb = (value: 'up' | 'down', icon: string, label: string): JSX.Element => (
-    <button className="btn-secondary" aria-label={label} title={label} aria-pressed={rating === value} onClick={() => setRating(rating === value ? null : value)}>{icon}</button>
+    <button className="btn-secondary" aria-label={label} title={`${label}: sends your rating and the model’s name`} aria-pressed={rating === value} disabled={state === 'sending'} onClick={() => { if (rating !== value) void send(value, false) }}>{icon}</button>
   )
 
   return (
     <div ref={panel} className="ai-rating" role="group" aria-label="Rate this run">
       <div className="ai-rating-thumbs"><span>Rate this run</span>{thumb('up', '👍', 'Good')}{thumb('down', '👎', 'Bad')}</div>
+      {rating && state === 'sent' && <p role="status">Rating sent. Add details if you like.</p>}
       {rating && (
         <>
           <textarea aria-label="Comment (optional)" placeholder="Comment (optional)" rows={2} maxLength={MAX_COMMENT_CHARS} value={comment} onChange={(event) => setComment(event.target.value)} />
@@ -93,8 +99,8 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
                 ))}
               </div>
             : <p>Drawing the pictures…</p>)}
-          <p>Send gives whoever runs this server your rating, the model’s name, your comment and what is ticked. Nothing else is sent.</p>
-          <button className="btn-primary" disabled={state === 'sending' || (withPictures && !pictures)} onClick={() => void send()}>Send</button>
+          <p>Send details also gives whoever runs this server your comment and what is ticked.</p>
+          <button className="btn-primary" disabled={state === 'sending' || (withPictures && !pictures)} onClick={() => void send(rating, true)}>Send details</button>
         </>
       )}
       {error && <p className="dialog-error" role="alert">{error}</p>}
