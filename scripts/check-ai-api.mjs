@@ -68,6 +68,18 @@ await check('status reports the provider and model, never the key', async () => 
   assert.ok(!text.includes(KEY));
 });
 
+await check('a run names the address for ratings only when one is set', async () => {
+  const rated = await startServer({ AI_PROVIDER: 'openai-compatible', AI_BASE_URL: mock.url, AI_MODEL: 'test-model', AI_API_KEY: KEY, DAIGRAM_AI_RATING_URL: '/ratings' });
+  try {
+    const started = await (await post(rated.base, '/api/ai/runs', { message: 'hello' })).json();
+    assert.equal(started.ratingUrl, '/ratings');
+    await events(rated.base, started.runId);
+    const plain = await (await post(on.base, '/api/ai/runs', { message: 'hello' })).json();
+    assert.deepEqual(Object.keys(plain), ['runId']);
+    await events(on.base, plain.runId);
+  } finally { rated.stop(); }
+});
+
 const OWN_KEY = 'sk-own-key-456';
 const own = await mockModel('openai', (n, body) => body.messages.at(-1).content === 'leak' ? { status: 401, body: JSON.stringify({ error: `bad key ${OWN_KEY}` }) } : { text: 'On your model.' });
 const ownHeaders = (extra = {}) => ({ 'x-ai-provider': 'openai-compatible', 'x-ai-base-url': own.url, 'x-ai-model': 'my-model', 'x-ai-key': OWN_KEY, ...extra });
