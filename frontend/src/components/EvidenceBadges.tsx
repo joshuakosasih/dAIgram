@@ -9,7 +9,7 @@ import { EvidenceCard } from './EvidenceCard'
 interface Props {
   elements: readonly ExcalidrawElement[]
   template: string | null
-  /** A selected element's corner is a resize handle: its badge moves clear of it. */
+  /** A selected element has a handle where its badge sits (a corner, an arrow's middle): the badge moves clear of it. */
   selected: Readonly<Record<string, boolean>>
   toScreen: (point: { x: number; y: number }) => { x: number; y: number }
   zoom: number
@@ -19,7 +19,10 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
   const [openId, setOpenId] = useState<string | null>(null)
   const close = useCallback(() => setOpenId(null), [])
   // Zoomed far out the badges would pile up on a diagram too small to read.
-  if (zoom < 0.4) return null
+  if (zoom < 0.4) {
+    if (openId) setOpenId(null)
+    return null
+  }
   const scale = Math.min(1, Math.max(0.6, zoom))
   const labels = new Map(elements.flatMap((e) => (e.type === 'text' && e.containerId && !e.isDeleted ? [[e.containerId, e] as const] : [])))
   const byId = new Map(elements.map((e) => [e.id, e]))
@@ -42,7 +45,7 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
             className="evidence-badge"
             data-grade={evidence.grade}
             data-beside={element.type === 'arrow' && label ? true : undefined}
-            data-selected={(element.type !== 'arrow' && selected[element.id]) || undefined}
+            data-selected={(selected[element.id] && !(element.type === 'arrow' && label)) || undefined}
             title={title}
             aria-label={`Evidence: ${title}`}
             aria-expanded={openId === element.id}
@@ -53,5 +56,13 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
       })}
     </>
   )
-  return <div className="comment-layer evidence-layer">{badges}{card}</div>
+  // A card whose element has gone must not come back with it, on an undo.
+  if (openId && !card) setOpenId(null)
+  // The card has a layer of its own, above the editor's controls; the badges stay under them.
+  return (
+    <>
+      <div className="comment-layer evidence-layer">{badges}</div>
+      <div className="comment-layer evidence-card-layer">{card}</div>
+    </>
+  )
 }

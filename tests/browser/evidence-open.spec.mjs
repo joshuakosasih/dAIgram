@@ -111,6 +111,42 @@ test('a selected shape\'s badge moves clear of its corner, which can still be dr
   await expect.poll(widthOf).toBeGreaterThan(before + 30);
 });
 
+test('a selected arrow with evidence can still be bent by its middle', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  await add(request, [{ id: 'bend', type: 'arrow', x: 300, y: 450, width: 300, height: 0, points: [[0, 0], [300, 0]], customData: { evidence: { grade: 'inferred' } } }]);
+  await page.waitForTimeout(800);
+  const badge = await page.getByRole('button', { name: 'Evidence: inferred' }).boundingBox();
+  const [x, y] = [badge.x + badge.width / 2, badge.y + badge.height / 2];
+  await page.mouse.click(x - 100, y);
+  await page.waitForTimeout(500);
+  await page.mouse.move(x - 5, y, { steps: 5 });
+  await page.mouse.move(x, y, { steps: 3 });
+  await page.mouse.down();
+  await page.mouse.move(x, y + 100, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'bend').points.length).toBe(3);
+});
+
+test('the card is over the editor\'s controls, and does not come back with an element brought back by undo', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const side = { ...rect, id: 'side', x: 130, y: 400 };
+  await add(request, [side]);
+  await expect(page.locator('.evidence-badge')).toHaveCount(3);
+  // Selecting opens the format panel at the left, where this card goes too.
+  await page.mouse.click(180, 252);
+  await page.locator('.evidence-badge').last().click();
+  const card = page.getByRole('dialog', { name: 'Evidence' });
+  const box = await card.boundingBox();
+  const panel = await page.locator('.App-menu__left').boundingBox();
+  expect(box.x, 'the card and the panel overlap').toBeLessThan(panel.x + panel.width);
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.evidence-card'), [box.x + 20, box.y + 20])).toBe(true);
+  await request.delete('/api/elements/side');
+  await expect(card).toHaveCount(0);
+  await add(request, [side]);
+  await expect(page.locator('.evidence-badge')).toHaveCount(3);
+  await expect(card).toHaveCount(0);
+});
+
 test('a plain shape on top hides the evidence under it, and Alt on the toolbar opens nothing', async ({ page, request }) => {
   await open(page, request, TEMPLATE);
   await add(request, [{ id: 'top', type: 'rectangle', x: 200, y: 240, width: 160, height: 80, backgroundColor: '#ffffff', fillStyle: 'solid' }, { ...rect, id: 'high', x: 450, y: 10 }]);
