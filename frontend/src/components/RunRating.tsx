@@ -41,8 +41,6 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
   }, [withPictures])
 
   const send = async (value: 'up' | 'down', details: boolean): Promise<void> => {
-    const previous = rating
-    setRating(value)
     setState('sending')
     setError('')
     try {
@@ -64,11 +62,11 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
         const data = await response.json().catch(() => null) as { error?: string } | null
         throw new Error(data?.error ?? `HTTP ${response.status}`)
       }
+      setRating(value)
       setState(details ? 'detailed' : 'sent')
     } catch (failure) {
-      // The host still has whatever it took before.
-      setRating(previous)
-      setState(previous ? 'sent' : 'idle')
+      // `rating` is only ever one the host took.
+      setState(rating ? 'sent' : 'idle')
       setError(`Could not send: ${(failure as Error).message}`)
     }
   }
@@ -82,7 +80,7 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
   return (
     <div ref={panel} className="ai-rating" role="group" aria-label="Rate this run">
       <div className="ai-rating-thumbs"><span>Rate this run</span>{thumb('up', '👍', 'Good')}{thumb('down', '👎', 'Bad')}</div>
-      {rating && state === 'sent' && <p role="status">Rating sent. Add details if you like.</p>}
+      {state === 'sent' && <p role="status">Rating sent. Add details if you like.</p>}
       {rating && (
         <>
           <textarea aria-label="Comment (optional)" placeholder="Comment (optional)" rows={2} maxLength={MAX_COMMENT_CHARS} value={comment} onChange={(event) => setComment(event.target.value)} />
