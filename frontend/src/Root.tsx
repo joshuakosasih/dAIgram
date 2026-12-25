@@ -32,6 +32,15 @@ export default function Root(): JSX.Element | null {
     document.head.append(link)
     return () => link.remove()
   }, [host])
+  // Appended to the head, so it comes after the app's own rules and wins at equal weight.
+  useEffect(() => {
+    if (!host?.stylesheet) return
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = host.stylesheet
+    document.head.append(link)
+    return () => link.remove()
+  }, [host])
 
   // Asked before the canvas is mounted, so a viewer never sees the editing controls or makes a request that is refused.
   const [mode, setMode] = useState<{ canvasId: string; readOnly: boolean } | null>(null)

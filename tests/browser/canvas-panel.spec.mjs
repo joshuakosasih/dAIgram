@@ -410,6 +410,17 @@ test('a host can name the app', async ({ page }) => {
   await expect(page).toHaveTitle('Main · Acme board');
 });
 
+test('a host can restyle the page with a stylesheet of its own, from its own site only', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], stylesheet: '/acme.css' } }));
+  await page.route('**/acme.css', route => route.fulfill({ contentType: 'text/css', body: '.app { --ui-surface: rgb(1, 2, 3); }' }));
+  await page.goto('/');
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(1, 2, 3)');
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], stylesheet: '//elsewhere.test/x.css' } }));
+  await page.reload();
+  await expect(page.locator('.header')).toBeVisible();
+  await expect(page.locator('link[href*="elsewhere"]')).toHaveCount(0);
+});
+
 test('a host can give the tab its icon', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], icon: '/acme.svg' } }));
   await page.goto('/');
