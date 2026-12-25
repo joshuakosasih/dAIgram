@@ -54,6 +54,8 @@ import type { ServerElement } from './utils/scene'
 import { SceneLedger, withDeleted } from './utils/sceneMerge'
 import type { Remote, Sent } from './utils/sceneMerge'
 import { canvasBaseOf } from './utils/canvasPath'
+import { listCanvases } from './utils/canvasesClient'
+import type { CanvasInfo } from './utils/canvasesClient'
 import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
@@ -257,6 +259,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   // Sync state management
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [signedOut, setSignedOut] = useState(false)
+  const everConnected = useRef(false)
+  const [canvasName, setCanvasName] = useState('')
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null)
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scheduleAutoSyncRef = useRef<() => void>(() => {})
@@ -552,6 +556,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       if (websocketRef.current !== socket) return
       setIsConnected(true)
       setSignedOut(false)
+      everConnected.current = true
       void loadExistingElements()
       if (!readOnly) void loadComments()
     }
@@ -1594,6 +1599,21 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     ...(readOnly || !hasMouse ? [] : [{ label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }]),
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
+  // With the socket refused too, the session is over: nothing of the canvas stays on show for whoever sits down next.
+  const lockedOut = signedOut && !isConnected && !readOnly
+  useEffect(() => {
+    // Loading the page again drops the canvas from memory too. Not with unsaved changes, and only once, not in a loop.
+    const api = excalidrawAPIRef.current
+    if (lockedOut && everConnected.current && api && !hasUnsaved(api as ExcalidrawImperativeAPI)) window.location.reload()
+  }, [lockedOut])
+
+  const listed = (list: CanvasInfo[]): void => setCanvasName(list.find((canvas) => canvas.id === canvasId)?.name ?? '')
+  useEffect(() => { if (!readOnly) listCanvases().then(listed).catch(() => {}) }, [])
+  useEffect(() => {
+    const app = host?.name ?? 'daigram'
+    document.title = canvasName && !lockedOut ? `${canvasName} · ${app}` : app
+  }, [canvasName, host, lockedOut])
+
   const navLinks = host?.links ?? []
   const fileLinks = navLinks.filter((link) => link.group === 'file')
   const headerLinks = navLinks.filter((link) => !link.group)
@@ -1612,6 +1632,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       {exportOpen && (
         <ExportDialog
           canvasId={canvasId}
+          canvasName={canvasName}
           base={canvasBase}
           frames={frames.map((f) => ({ id: f.id, name: f.name }))}
           // A line still being drawn is not on the server, which draws the pictures.
@@ -1747,7 +1768,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
       )}
 
       {signedOut && (
-        <div className="scene-load-status" role="alert">
+        <div className={`scene-load-status${lockedOut ? ' locked-out' : ''}`} role="alert">
           <span>You are signed out. Changes made here are not saved until you sign in again.</span>
           {host?.signIn
             ? <a className="btn-secondary" href={host.signIn} target="_blank" rel="noopener">Sign in</a>
@@ -1763,6 +1784,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             currentId={canvasId}
             readOnly={readOnly}
             onHide={toggleCanvasPanel}
+            onList={listed}
             onSwitch={(id, frameId) => void switchCanvas(id, frameId)}
             frames={{
               frames,

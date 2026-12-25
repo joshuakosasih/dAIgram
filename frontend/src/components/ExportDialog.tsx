@@ -8,6 +8,7 @@ export interface ExportFrame { id: string; name: string }
 
 interface Props {
   canvasId: string
+  canvasName: string
   base: string
   frames: ExportFrame[]
   selectedIds: string[]
@@ -88,7 +89,7 @@ function Preview({ base, shots }: { base: string; shots: Shot[] }): JSX.Element 
 }
 
 // The picture is drawn by the server, so one that carries its scene also names the canvas (and frame) it came from.
-export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
+export function ExportDialog({ canvasId, canvasName, base, frames, selectedIds, activeFrame, dark, panels, revision, save, onClose }: Props): JSX.Element {
   const [tab, setTab] = useState<string>('export')
   const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selection' : activeFrame ? 'frame' : 'canvas')
   const [frameId, setFrameId] = useState<string>(activeFrame ?? frames[0]?.id ?? '')
@@ -130,7 +131,8 @@ export function ExportDialog({ canvasId, base, frames, selectedIds, activeFrame,
     ...(watermark === null ? {} : { watermark }),
     ...(scope === 'frame' ? { frameId } : scope === 'selection' ? { elementIds: selectedIds } : {})
   })
-  const filename = zipped ? `${canvasId}-frames.zip` : `${canvasId}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
+  const stem = slug(canvasName) || canvasId
+  const filename = zipped ? `${stem}-frames.zip` : `${stem}${scope === 'frame' && frame ? `-${slug(frame.name)}` : ''}${embedded ? '.excalidraw' : ''}.${format}`
 
   // Drawn as the file will be, but at 1x and without the scene. Never by the browser tab, which would reload the canvas in every open page.
   const preview = (body: Record<string, unknown>): Record<string, unknown> => ({ ...body, scale: 1, embedScene: false, renderer: 'node', watermark: settledWatermark ?? undefined })

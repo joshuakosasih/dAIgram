@@ -10,6 +10,8 @@ export interface Host {
   links: NavLink[]
   /** Shown in place of the app's own name, in the header and the tab. */
   name?: string
+  /** A picture on the host for the tab's icon. */
+  icon?: string
   /** A page of the host that signs a person in again, once their session has ended. */
   signIn?: string
 }
@@ -30,7 +32,8 @@ export async function fetchHost(): Promise<Host> {
     return {
       links,
       ...(typeof data.name === 'string' && data.name.trim() ? { name: data.name.trim().slice(0, 40) } : {}),
-      ...(sitePath(data.signIn) ? { signIn: data.signIn } : {})
+      ...(sitePath(data.signIn) ? { signIn: data.signIn } : {}),
+      ...(sitePath(data.icon) ? { icon: data.icon } : {})
     }
   } catch {
     return { links: [] }

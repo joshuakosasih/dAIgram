@@ -24,7 +24,14 @@ export default function Root(): JSX.Element | null {
   const [locked, setLocked] = useState(() => window.matchMedia(TOUCH_QUERY).matches)
 
   useEffect(() => { void fetchHost().then(setHost) }, [])
-  useEffect(() => { if (host?.name) document.title = host.name }, [host])
+  useEffect(() => {
+    if (!host?.icon) return
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.href = host.icon
+    document.head.append(link)
+    return () => link.remove()
+  }, [host])
 
   // Asked before the canvas is mounted, so a viewer never sees the editing controls or makes a request that is refused.
   const [mode, setMode] = useState<{ canvasId: string; readOnly: boolean } | null>(null)
