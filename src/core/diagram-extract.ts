@@ -1,5 +1,5 @@
 import type { ServerElement } from '../types.js';
-import { CARDINALITIES, isCard, RELATIONS, wrapDecision } from './diagram-layout.js';
+import { CARDINALITIES, isCard, wrapDecision } from './diagram-layout.js';
 import type { Cardinality, EdgeCardinality, Relation } from './diagram-layout.js';
 import { LEFT_SYMBOL, RIGHT_SYMBOL } from './mermaid-er.js';
 import { arrowEnds } from './layout-check.js';
@@ -274,7 +274,6 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
   for (const [node, rows] of rowsOfNode) node.body = rows.sort((a, b) => a.y - b.y).map(row => textOf(row).replace(/\s+/g, ' '));
 
   const edges: ExtractedEdge[] = [];
-  // An arrow can end at a group's frame: that end is the group's id.
   // Two drawings, or a copy, repeat a group's id: each zone gets one of its own.
   const takenGroups = new Set<string>();
   const groupOfZone = new Map(zones.map(zone => {
@@ -284,6 +283,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     takenGroups.add(id);
     return [zone.id, id];
   }));
+  // An arrow can end at a group's frame: that end is the group's id.
   const endOf = (shape: string | null | undefined): string | undefined => (shape ? nodeOfElement.get(shape) ?? groupOfZone.get(shape) : undefined);
   for (const arrow of elements) {
     if (arrow.type !== 'arrow') continue;
@@ -310,7 +310,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       : [cardinalityOf(recorded.cardinalityFrom, fromHead), cardinalityOf(recorded.cardinalityTo, toHead)];
     const cardinality = { ...(fromCardinality ? { from: fromCardinality } : {}), ...(toCardinality ? { to: toCardinality } : {}) };
     // The heads say what relation is drawn now; the record only tells apart the two that share a head.
-    const meant = RELATIONS.find(r => r === recorded.relation && (r === 'inheritance' || r === 'implementation'));
+    const meant = recorded.relation === 'inheritance' || recorded.relation === 'implementation' ? recorded.relation : undefined;
     const relation: Relation | undefined = toHead === 'triangle_outline' ? meant ?? (arrow.strokeStyle === 'dashed' || arrow.strokeStyle === 'dotted' ? 'implementation' : 'inheritance')
       : fromHead === 'diamond' ? 'composition' : fromHead === 'diamond_outline' ? 'aggregation' : undefined;
     const special = { ...(fromHead && !PLAIN_HEADS.has(fromHead) ? { from: fromHead } : {}), ...(toHead && !PLAIN_HEADS.has(toHead) ? { to: toHead } : {}) };
