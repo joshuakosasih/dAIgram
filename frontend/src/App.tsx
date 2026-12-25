@@ -1602,11 +1602,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   // With the socket refused too, the session is over: nothing of the canvas stays on show for whoever sits down next.
   const lockedOut = signedOut && !isConnected && !readOnly
   useEffect(() => {
-    // Loading the page again drops the canvas from memory too. Not with unsaved changes, and only once, not in a loop.
+    // A reload drops the canvas from memory too. Not with unsaved changes or a draft, which it would lose, and only
+    // once, not in a loop.
     const api = excalidrawAPIRef.current
-    // A comment or a message being written is lost by a reload too: the cover is enough until it is sent.
     const drafting = [...document.querySelectorAll<HTMLTextAreaElement>('.app textarea, .app input:not([type])')].some((field) => field.value.trim())
-    if (lockedOut && everConnected.current && api && !drafting && !hasUnsaved(api as ExcalidrawImperativeAPI)) window.location.reload()
+    if (lockedOut && everConnected.current && api && !drafting && !hasUnsaved(api)) window.location.reload()
   }, [lockedOut])
 
   const listed = (list: CanvasInfo[]): void => setCanvasName(list.find((canvas) => canvas.id === canvasId)?.name ?? '')
