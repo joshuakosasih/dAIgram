@@ -1,4 +1,5 @@
 import type { ServerElement } from '../types.js';
+import { isShapeKind } from './shapes.js';
 import { arrowEnds, arrowLabel, cross, labelAnchor, lettersOf, pathOf, segmentCrosses, type Box } from './layout-check.js';
 
 export interface Rect { x: number; y: number; width: number; height: number }
@@ -247,14 +248,64 @@ function setPath(arrow: ServerElement, path: readonly Point[]): void {
   Object.assign(arrow, { x, y, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
 }
 
+const LOOP = 28;
+
+// The corners an arrow from a shape to itself can loop over: the first with the fewest arrows passing it, and the fewest
+// shapes joined to this one lying that way, since their arrows will.
+const CORNERS = [[1, -1], [-1, -1], [1, 1], [-1, 1]] as const;
+
+function loopPath(shape: Rect, others: readonly ServerElement[], neighbours: readonly Rect[]): Point[] {
+  const { x, y, width, height } = shape;
+  const paths = CORNERS.map(([right, down]): Point[] => {
+    const [side, edge] = [right > 0 ? x + width : x, down > 0 ? y + height : y];
+    const [from, out] = [side - right * Math.min(36, width / 3), side + right * LOOP];
+    const [over, back] = [edge + down * LOOP, edge - down * Math.min(24, height / 2)];
+    return [[from, edge], [from, over], [out, over], [out, back], [side, back]];
+  });
+  const busy = (path: Point[]): number => {
+    const [xs, ys] = [path.map(p => p[0]), path.map(p => p[1])];
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    return others.filter(arrow => {
+      const points = absolutePath(arrow);
+      return points.slice(1).some((b, i) => Math.max(points[i]![0], b[0]) >= x0 && Math.min(points[i]![0], b[0]) <= x1 && Math.max(points[i]![1], b[1]) >= y0 && Math.min(points[i]![1], b[1]) <= y1);
+    }).length;
+  };
+  const centre = (r: Rect): Point => [r.x + r.width / 2, r.y + r.height / 2];
+  const [mx, my] = centre(shape);
+  const used = paths.map((path, i) => busy(path) + neighbours.map(centre).filter(([nx, ny]) => (nx - mx) * CORNERS[i]![0] > 0 && (ny - my) * CORNERS[i]![1] > 0).length);
+  return paths[used.indexOf(Math.min(...used))]!;
+}
+
+// The room a loop already drawn takes outside its shape, as the two strips of it.
+function loopBoxes(arrow: ServerElement): Rect[] {
+  const path = absolutePath(arrow);
+  if (path.length !== 5) return [];
+  const strip = (points: Point[]): Rect => {
+    const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
+    return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  };
+  return [strip(path.slice(0, 3)), strip(path.slice(2))];
+}
+
 /**
  * Puts a right-angled, obstacle-avoiding path on an arrow between two shapes: its position, points and size. Everything
  * else on the canvas that is a shape, free text or an image is in the way, except the arrow's own ends and text labels
  * (which sit inside their shapes). Returns false, leaving the arrow alone, when there is no route.
  */
 export function routeArrowAround(arrow: ServerElement, start: ServerElement, end: ServerElement, elements: Iterable<ServerElement>): boolean {
-  if (start.id === end.id) return false;
   const all = [...elements];
+  const arrows = all.filter(e => e.type === 'arrow' && !e.isDeleted && e.id !== arrow.id);
+  if (start.id === end.id) {
+    const byId = new Map(all.map(e => [e.id, e]));
+    const neighbours = arrows.flatMap(a => {
+      const [from, to] = arrowEnds(a);
+      const other = from === start.id ? to : to === start.id ? from : undefined;
+      const shape = other && other !== start.id ? byId.get(other) : undefined;
+      return shape ? [rectOf(shape)] : [];
+    });
+    setPath(arrow, loopPath(rectOf(start), arrows, neighbours));
+    return true;
+  }
   const [startBox, endBox] = [rectOf(start), rectOf(end)];
   // A zone behind the ends (it contains one of them) is a backdrop; the text written inside it, such as its title, is
   // annotation, not something to route round.
@@ -270,7 +321,20 @@ export function routeArrowAround(arrow: ServerElement, start: ServerElement, end
   }
   const sidesOf = (e: ServerElement): readonly Side[] => (e.customData?.intent?.part === 'row' ? SIDES_OF_A_ROW : ALL_SIDES);
   const round = (e: ServerElement): boolean => e.type === 'diamond' || e.type === 'ellipse';
-  const path = routeOrthogonal(rectOf(start), rectOf(end), obstacles, { fromSides: sidesOf(start), toSides: sidesOf(end), fromRound: round(start), toRound: round(end) });
+  const options = { fromSides: sidesOf(start), toSides: sidesOf(end), fromRound: round(start), toRound: round(end) };
+  const loops = arrows.filter(a => { const [from, to] = arrowEnds(a); return !!from && from === to; }).flatMap(loopBoxes);
+  // A UML subtype below its supertype points up into its underside, when there is a way.
+  const upward = (arrow as { endArrowhead?: string }).endArrowhead === 'triangle_outline' && endBox.y + endBox.height < startBox.y;
+  let path = (upward ? routeOrthogonal(startBox, endBox, [...obstacles, ...loops], { ...options, fromSides: [0], toSides: [2] }) : null)
+    ?? (loops.length ? routeOrthogonal(startBox, endBox, [...obstacles, ...loops], options) : null)
+    ?? routeOrthogonal(startBox, endBox, obstacles, options);
+  // A zone's title behind the ends is stepped round when that costs no more than one jog.
+  const titles = all.filter(e => e.type === 'text' && !e.isDeleted && e.customData?.intent?.part === 'label').map(rectOf);
+  const found = path;
+  if (found && titles.some(t => found.slice(1).some((p, i) => segmentCrosses(found[i]!, p, { x: t.x, y: t.y, w: t.width, h: t.height })))) {
+    const clearer = routeOrthogonal(startBox, endBox, [...obstacles, ...loops, ...titles], options);
+    if (clearer && clearer.length <= found.length + 2) path = clearer;
+  }
   if (!path) return false;
   setPath(arrow, path);
   return true;
@@ -520,6 +584,8 @@ function tangles(path: readonly Point[], others: readonly Drawn[]): number {
   return count;
 }
 
+const boxy = (e: ServerElement): boolean => e.type === 'rectangle' && !isShapeKind(String((e.customData?.intent as { kind?: string } | undefined)?.kind));
+
 function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<string, ServerElement>): void {
   const all = [...elements.values()].filter(e => !e.isDeleted);
   const bound = new Map(all.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, e]));
@@ -545,7 +611,10 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
     const [clashed, tangled] = [clashes(one, others, solid), tangles(one.path, others)];
     if (!clashed) return false;
     for (const step of LABEL_STEPS) {
-      for (let k = 1; k < one.path.length - 2; k++) {
+      // A straight arrow is one run, so it is moved whole, its ends staying on the two sides they leave from. Only between
+      // boxes: the outline of a diamond, an ellipse or a drawn shape falls away from its box's side.
+      const straight = one.path.length === 2 && ends.length === 2 && ends.every(boxy);
+      for (let k = straight ? 0 : 1; k < (straight ? 1 : one.path.length - 2); k++) {
         // The stretch a trunk shares stays together.
         if (mine.get(id)!.customData?.trunk && tangles(one.path.slice(k, k + 2), others)) continue;
         const axis = one.path[k]![0] === one.path[k + 1]![0] ? 0 : 1;
@@ -553,7 +622,11 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
         path[k]![axis] += step;
         path[k + 1]![axis] += step;
         const shortened = [[0, 1], [path.length - 2, path.length - 1]].some(([i, j]) => length([path[i!]!, path[j!]!]) < Math.min(LABEL_END_RUN, length([one.path[i!]!, one.path[j!]!])));
-        if (shortened || !keepsShape(one.path, path) || barred.some(box => through(path, box)) || tangles(path, others) > tangled) continue;
+        const off = straight && ends.some((shape, i) => {
+          const [from, size] = axis === 0 ? [shape.x, shape.width ?? 0] : [shape.y, shape.height ?? 0];
+          return path[i]![axis]! < from + LABEL_CLEARANCE || path[i]![axis]! > from + size - LABEL_CLEARANCE;
+        });
+        if (off || shortened || !keepsShape(one.path, path) || barred.some(box => through(path, box)) || tangles(path, others) > tangled) continue;
         if (clashes({ ...one, path }, others, solid) >= clashed) continue;
         one.path = path;
         setPath(mine.get(id)!, path);

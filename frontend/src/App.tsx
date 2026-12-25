@@ -36,6 +36,8 @@ import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
+import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
+import { watermarkPng } from './utils/watermarkPng'
 import { actionTarget, groupEvidenceTarget, hasTextBackground, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
@@ -58,7 +60,7 @@ import { ExportDialog } from './components/ExportDialog'
 import { FeedbackDialog } from './components/FeedbackDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
-import type { NavLink } from './utils/navLinks'
+import type { Host } from './utils/navLinks'
 import { CompactBar } from './components/CompactBar'
 import { COMPACT_QUERY, TOUCH_QUERY, useMediaQuery } from './utils/useMediaQuery'
 
@@ -109,6 +111,7 @@ interface ExportImageOptions {
   maxDimension?: number;
   frameId?: string;
   embedScene?: boolean;
+  watermark?: string;
 }
 
 interface WebSocketMessage {
@@ -170,14 +173,15 @@ interface AppProps {
   /** The server refuses this page's writes: it views, follows along and exports. */
   readOnly: boolean
   takeElementLink: () => string | null
-  navLinks: NavLink[]
+  /** Null until the host has answered. */
+  host: Host | null
   locked: boolean
   onLockedChange: (locked: boolean) => void
   onSwitch: (id: string, frameId?: string) => void
 }
 
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
-function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
+function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const locked = userLocked || readOnly
   const canvasBase = canvasBaseOf(canvasId)
   const [evidenceTemplate, setEvidenceTemplate] = useState<string | null>(null)
@@ -246,6 +250,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
 
   // Sync state management
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
+  const [signedOut, setSignedOut] = useState(false)
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null)
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scheduleAutoSyncRef = useRef<() => void>(() => {})
@@ -523,6 +528,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
     socket.onopen = () => {
       if (websocketRef.current !== socket) return
       setIsConnected(true)
+      setSignedOut(false)
       void loadExistingElements()
       if (!readOnly) void loadComments()
     }
@@ -548,6 +554,12 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
         setCanvasGone(true)
         return
       }
+
+      // A socket cannot say why it was refused, and a host's ended session stops every save: ask over HTTP.
+      // Not for a viewer, who has nothing to save: their 401 is a revoked link, not an ended session.
+      if (!readOnly) void fetch(`${canvasBase}/api/mode`, { signal: AbortSignal.timeout(5000) })
+        .then((response) => { if (websocketRef.current === socket) setSignedOut(response.status === 401) })
+        .catch(() => {})
 
       // Reconnect after 3 seconds if not a clean close
       if (event.code !== 1000) {
@@ -1138,7 +1150,8 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   exportPadding: opts.padding,
                   exportingFrame
                 })
-                const svgString = new XMLSerializer().serializeToString(svg)
+                const serialized = new XMLSerializer().serializeToString(svg)
+                const svgString = opts.watermark ? watermarkSvg(serialized, opts.watermark) : serialized
                 await fetch(`${canvasBase}/api/export/image/result`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -1149,19 +1162,29 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   })
                 })
               } else {
-                const blob = await exportToBlob({
+                let drawnScale = exportScale
+                const drawn = await exportToBlob({
                   elements: exportElements,
                   appState: exportAppState,
                   files,
                   mimeType: 'image/png',
                   // exportToCanvas takes the scale from here, not from appState.exportScale.
                   getDimensions: (width: number, height: number) => {
-                    const scale = Math.min(exportScale, (opts.maxDimension ?? Infinity) / Math.max(width, height))
+                    const whole = opts.watermark ? watermarkBox(width, height, opts.watermark) : { width, height }
+                    const scale = Math.min(exportScale, (opts.maxDimension ?? Infinity) / Math.max(whole.width, whole.height))
+                    drawnScale = scale
                     return { width: width * scale, height: height * scale, scale }
                   },
                   exportPadding: opts.padding,
                   exportingFrame
                 })
+                const blob = opts.watermark
+                  ? await watermarkPng(drawn, opts.watermark, {
+                    scale: drawnScale,
+                    background: data.background !== false ? appState.viewBackgroundColor : null,
+                    dark: exportAppState.exportWithDarkMode
+                  })
+                  : drawn
                 const reader = new FileReader()
                 reader.onload = async () => {
                   try {
@@ -1388,6 +1411,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
             id: file.id, dataURL: file.dataURL, mimeType: file.mimeType, created: file.created
           }] })
         })
+        if (fileResponse.status === 401) setSignedOut(true)
         if (!fileResponse.ok) throw new Error(`Image upload failed: HTTP ${fileResponse.status}`)
         serverFileIdsRef.current.add(file.id)
       }
@@ -1408,6 +1432,8 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
           timestamp: new Date().toISOString()
         })
       })
+
+      setSignedOut(response.status === 401)
 
       if (response.ok) {
         const result: ApiResponse = await response.json()
@@ -1537,6 +1563,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
     ...(readOnly ? [] : [{ label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }]),
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
+  const navLinks = host?.links ?? []
   const fileLinks = navLinks.filter((link) => link.group === 'file')
   const headerLinks = navLinks.filter((link) => !link.group)
   const exportPanels = navLinks.filter((link) => link.group === 'export')
@@ -1600,7 +1627,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
             <HeaderMenu label="File" items={fileItems} links={fileLinks} />
             <HeaderMenu label="Settings" items={settingsItems} links={[]} />
             {!readOnly && <button className="btn-secondary" onClick={() => setFeedbackOpen(true)}>Feedback</button>}
-            <h1>daigram</h1>
+            <h1>{host && (host.name ?? 'daigram')}</h1>
             {headerLinks.length > 0 && (
               <nav className="nav-links" aria-label="Site">
                 {headerLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
@@ -1685,6 +1712,15 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
         <div className="scene-load-status" role="alert">
           <span>Canvas could not be loaded. Sync is paused to protect your saved scene.</span>
           <button className="btn-secondary" onClick={() => void loadExistingElements()}>Retry loading</button>
+        </div>
+      )}
+
+      {signedOut && (
+        <div className="scene-load-status" role="alert">
+          <span>You are signed out. Changes made here are not saved until you sign in again.</span>
+          {host?.signIn
+            ? <a className="btn-secondary" href={host.signIn} target="_blank" rel="noopener">Sign in</a>
+            : <button className="btn-secondary" onClick={() => window.location.reload()}>Reload</button>}
         </div>
       )}
 
