@@ -166,6 +166,27 @@ await check('a canvas from before ids gets one and keeps its name, and a canvas.
   server = await start({ DAIGRAM_DATA_DIR: dataDir });
 });
 
+await check('a canvas moves into a folder and out, keeps it across a restart, and a copy stays beside it', async () => {
+  const listed = async id => (await server.call('/api/canvases')).body.canvases.find(c => c.id === id);
+  const moved = await server.call('/api/canvases/flink-notes', 'PUT', { folder: '  Work ' });
+  assert.equal(moved.body.canvas.folder, 'Work');
+  assert.equal(moved.body.canvas.name, (await listed('flink-notes')).name, 'moving does not rename');
+  assert.equal((await server.call('/api/canvases/flink-notes', 'PUT', { name: 'In work' })).body.canvas.folder, 'Work', 'renaming does not move');
+  await server.stop();
+  server = await start({ DAIGRAM_DATA_DIR: dataDir });
+  assert.equal((await listed('flink-notes')).folder, 'Work');
+  const copy = (await server.call('/api/canvases/flink-notes/duplicate', 'POST', { name: 'Folder copy' })).body.canvas;
+  assert.equal(copy.folder, 'Work');
+  assert.equal((await listed(copy.id)).folder, 'Work');
+  for (const body of [{ folder: 7 }, { folder: 'x'.repeat(81) }, { name: 'Half done', folder: null }, {}]) {
+    assert.equal((await server.call('/api/canvases/flink-notes', 'PUT', body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await listed('flink-notes')).name, 'In work', 'a refused change changes nothing');
+  assert.equal((await server.call('/api/canvases/flink-notes', 'PUT', { folder: '' })).status, 200);
+  assert.ok(!('folder' in (await listed('flink-notes'))));
+  await server.call(`/api/canvases/${copy.id}`, 'DELETE');
+});
+
 await check('duplicating copies the scene and the comments, and the copy is independent', async () => {
   const copy = (await server.call('/api/canvases/flink-notes/duplicate', 'POST', { name: 'Flink copy' })).body.canvas;
   assert.equal(copy.id, 'flink-copy');

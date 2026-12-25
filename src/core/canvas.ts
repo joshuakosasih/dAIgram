@@ -8,6 +8,8 @@ export interface Canvas {
   uid: string;
   name: string;
   createdAt: string;
+  /** The group it is listed under, one level deep; a folder exists while some canvas names it. */
+  folder?: string;
   // Where its state is saved, or null when nothing is persisted.
   dir: string | null;
   elements: Map<string, ServerElement>;

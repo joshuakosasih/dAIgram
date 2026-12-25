@@ -25,12 +25,14 @@ export interface CanvasSummary {
   name: string;
   createdAt: string;
   updatedAt: string;
+  folder?: string;
 }
 
 interface CanvasMeta {
   name: string;
   createdAt: string;
   uid?: string;
+  folder?: string;
 }
 
 const slugify = (name: string): string =>
@@ -82,9 +84,14 @@ export class CanvasRegistry {
     return this.make(id, clean);
   }
 
-  rename(id: string, name: unknown): Canvas {
+  // Renames, moves between folders (an empty folder takes it out), or both.
+  update(id: string, changes: { name?: unknown; folder?: unknown }): Canvas {
     const canvas = this.require(id);
-    canvas.name = this.cleanName(name);
+    const { name, folder } = changes;
+    const newName = name === undefined && folder !== undefined ? canvas.name : this.cleanName(name);
+    const newFolder = folder === undefined ? canvas.folder : this.cleanFolder(folder);
+    canvas.name = newName;
+    canvas.folder = newFolder;
     this.writeMeta(canvas);
     return canvas;
   }
@@ -93,6 +100,10 @@ export class CanvasRegistry {
     const source = this.require(id);
     const copy = this.create(name ?? `${source.name} copy`);
     try {
+      if (source.folder) {
+        copy.folder = source.folder;
+        this.writeMeta(copy);
+      }
       commitCanvasMutation(copy, () => {
         source.elements.forEach((element, key) => copy.elements.set(key, structuredClone(element)));
         source.files.forEach((file, key) => copy.files.set(key, { ...file }));
@@ -142,6 +153,12 @@ export class CanvasRegistry {
     return name.trim();
   }
 
+  private cleanFolder(folder: unknown): string | undefined {
+    if (typeof folder !== 'string') throw new CanvasError(400, 'folder is a name, or empty for no folder');
+    if (folder.trim().length > MAX_NAME_CHARS) throw new CanvasError(400, `folder is limited to ${MAX_NAME_CHARS} characters`);
+    return folder.trim() || undefined;
+  }
+
   private make(id: string, name: string): Canvas {
     const dir = this.root ? this.directoryOf(id) : null;
     if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -153,6 +170,7 @@ export class CanvasRegistry {
   private load(id: string, dir: string | null, name?: string): { canvas: Canvas; status: DurableStateStatus } {
     const meta = this.readMeta(dir);
     const canvas = createCanvas(id, name ?? meta?.name ?? (id === MAIN_CANVAS_ID ? 'Main' : id), dir, meta?.createdAt, meta?.uid);
+    if (typeof meta?.folder === 'string') canvas.folder = meta.folder;
     // A canvas from before ids existed gets one now. A canvas.json that cannot be read is left alone: it is not ours to overwrite.
     if (dir && !meta?.uid && (meta || !existsSync(join(dir, META_FILE)))) this.keepMeta(canvas);
     const status = loadDurableState(canvas);
@@ -169,7 +187,8 @@ export class CanvasRegistry {
     const statePath = dir ? join(dir, STATE_FILE_NAME) : null;
     const modified = statePath && existsSync(statePath) ? statSync(statePath).mtime.toISOString() : null;
     const createdAt = loaded?.createdAt ?? meta?.createdAt ?? modified ?? new Date(0).toISOString();
-    return { id, uid: (loaded?.uid ?? meta?.uid) as string, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt };
+    const folder = loaded ? loaded.folder : meta?.folder;
+    return { id, uid: (loaded?.uid ?? meta?.uid) as string, name: loaded?.name ?? meta?.name ?? id, createdAt, updatedAt: modified ?? createdAt, ...(folder ? { folder } : {}) };
   }
 
   private readMeta(dir: string | null): CanvasMeta | null {
@@ -193,7 +212,7 @@ export class CanvasRegistry {
 
   private writeMeta(canvas: Canvas): void {
     if (!canvas.dir) return;
-    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt, uid: canvas.uid };
+    const meta: CanvasMeta = { name: canvas.name, createdAt: canvas.createdAt, uid: canvas.uid, folder: canvas.folder };
     const temporary = join(canvas.dir, `.tmp-${randomUUID()}.json`);
     writeFileSync(temporary, JSON.stringify(meta), { mode: 0o600 });
     renameSync(temporary, join(canvas.dir, META_FILE));
