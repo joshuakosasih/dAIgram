@@ -39,6 +39,7 @@ export function schedule(spec: DiagramSpec, warnings: string[]): Task[] {
     const after = (spec.edges ?? []).filter(e => e.to === node.id).flatMap(e => {
       const from = nodes.find(n => n.id === e.from);
       if (!from) return [];
+      if (from === node) { warnings.push(`"${node.id}" cannot depend on itself`); return []; }
       if (open.has(from.id)) { warnings.push(`"${node.id}" and "${from.id}" depend on each other`); return []; }
       const task = taskOf(from);
       return [task.start + task.days * DAY];
@@ -58,7 +59,12 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
   const sectionOf = new Map<string, number>();
   const sectionIds = new Set<string>();
   const sections = (spec.groups ?? []).map((group, i) => {
-    for (const id of group.nodes) if (!sectionOf.has(id)) sectionOf.set(id, i);
+    for (const member of group.nodes) {
+      if (!tasks.some(t => t.node.id === member)) warnings.push(`Section "${group.label}" left out "${member}": it is not a task`);
+      else if (sectionOf.has(member) && sectionOf.get(member) !== i) warnings.push(`"${member}" is in two sections; it stays in the first`);
+      else sectionOf.set(member, i);
+    }
+    if (!group.nodes.some(member => sectionOf.get(member) === i)) warnings.push(`Section "${group.label}" has no tasks and was left out`);
     let id = group.id ?? `section-${i + 1}`;
     for (let n = 2; sectionIds.has(id); n++) id = `${group.id ?? `section-${i + 1}`}-${n}`;
     sectionIds.add(id);

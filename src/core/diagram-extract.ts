@@ -393,7 +393,7 @@ function ganttChart(elements: readonly Loose[], nodes: ExtractedNode[], groups: 
     const axis = axisOf(heading);
     groups.push({ id, label: String(heading.text ?? '').trim(), nodes: tasks.filter(t => taskAxis.get(t) === axis && intentOf(byId.get(t.element)!).section === own).map(t => t.id), element: heading.id });
   }
-  return tasks.length;
+  return taskAxis.size;
 }
 
 function toMermaidGantt(diagram: ExtractedDiagram): string {

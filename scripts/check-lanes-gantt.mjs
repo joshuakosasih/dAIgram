@@ -231,6 +231,24 @@ try {
     const { comparison } = compareDiagrams(draw('2026-03-06'), draw('2026-03-09'));
     assert.deepEqual(comparison.changed.map(c => [c.what, c.before, c.after]), [['start', '2026-03-06', '2026-03-09']]);
   });
+  await check('a lane or section member that cannot be drawn is named in the warnings', async () => {
+    for (const spec of [lanes, gantt]) {
+      await clear();
+      const [first, ...rest] = spec.groups;
+      const reply = await tool('layout_diagram', { ...spec, groups: [{ ...first, nodes: [...first.nodes, 'typo'] }, ...rest] });
+      assert.match(reply.warnings.join('\n'), /left out "typo"/, spec.type);
+    }
+  });
+
+  await check('bars with no axis for their chart are read as a flow', async () => {
+    await clear();
+    await tool('layout_diagram', gantt);
+    const kept = (await scene()).filter(e => e.customData?.intent?.part !== 'axis').map(({ boundElements, ...e }) => e);
+    kept.push({ id: 'stray', type: 'line', x: 0, y: 0, points: [[0, 0], [100, 0]], customData: { intent: { part: 'axis', chart: 'another', from: '2026-01-01', ppd: '10' } } });
+    await clear();
+    await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: kept }) });
+    assert.notEqual((await tool('extract_diagram', {})).type, 'gantt');
+  });
 } finally {
   child.kill('SIGTERM');
 }

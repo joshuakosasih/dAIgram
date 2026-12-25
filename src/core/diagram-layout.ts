@@ -49,7 +49,7 @@ export interface DiagramEdge {
 export interface DiagramGroup { id?: string; label: string; nodes: string[]; color?: ColorName }
 export interface DiagramSpec {
   /** A mind map: a tree drawn round its centre instead of in layers. Swimlane: each group is a lane across a flow that runs right. */
-  type?: 'mindmap' | 'swimlane' | 'gantt';
+  type?: 'mindmap' | 'swimlane';
   nodes: DiagramNode[];
   edges?: DiagramEdge[];
   groups?: DiagramGroup[];
@@ -403,7 +403,9 @@ function plan(spec: DiagramSpec): Plan {
 // Every node is in a lane: those in no group go into one of their own, and a lane holds no lanes.
 function laned(spec: DiagramSpec): DiagramSpec {
   const ids = new Set(spec.nodes.map(n => n.id));
-  const groups = (spec.groups ?? []).map(g => ({ ...g, nodes: g.nodes.filter(n => ids.has(n)) }));
+  // A lane holds no lanes (reported by the caller); any other member that is no node is left for plan() to report.
+  const lanes = new Set(spec.groups?.map(g => g.id));
+  const groups = (spec.groups ?? []).map(g => ({ ...g, nodes: g.nodes.filter(n => ids.has(n) || !lanes.has(n)) }));
   const loose = [...ids].filter(id => !groups.some(g => g.nodes.includes(id)));
   return { ...spec, groups: loose.length ? [...groups, { label: 'Other', nodes: loose }] : groups };
 }

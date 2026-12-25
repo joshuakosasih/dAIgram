@@ -328,9 +328,6 @@ export async function updateDiagram(args: unknown) {
     }
     return grown;
   };
-  const fitsInLane = (height: number, lane: Box, name: string): void => {
-    if (height + 2 * LANE_MARGIN > lane.height) throw new Error(`"${name}" is taller than its lane: use a shorter label or another kind, or draw the swimlane again with layout_diagram`);
-  };
   // A shape grows for a longer label where it stands, so in a lane that is checked before anything is written.
   for (const { node, label } of labelChanges) {
     const group = canvas.groups.find(g => g.nodes.includes(node.id) && isLane(g.element));
@@ -367,13 +364,11 @@ export async function updateDiagram(args: unknown) {
     if (wider > 0 && crowds(plan.box) && !crowds(leftward) && (!frame || leftward.x >= frame.x)) shiftTable(plan, -wider);
     if (crowds(plan.box)) warnings.push(`${named(node)} is bigger now and is up against another shape`);
     obstacles.push(plan.box);
-    for (const group of canvas.groups.filter(g => g.nodes.includes(node.id) && isLane(g.element))) {
-      const lane = zones.get(group.element)!;
-      if (plan.box.height > before.height && plan.box.y + plan.box.height > lane.y + lane.height - LANE_MARGIN) {
+    for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
+      const lane = isLane(group.element) ? zones.get(group.element)! : undefined;
+      if (lane && plan.box.height > before.height && plan.box.y + plan.box.height > lane.y + lane.height - LANE_MARGIN) {
         throw new Error(`With these rows ${named(node)} would not fit its lane: give it fewer, or draw the swimlane again with layout_diagram`);
       }
-    }
-    for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
       for (const [id, next] of stretched(group.element, plan.box)) { zones.set(id, next); grownZones.add(id); }
     }
   }
@@ -414,10 +409,15 @@ export async function updateDiagram(args: unknown) {
     const middle = (b: Box): [number, number] => [b.x + b.width / 2, b.y + b.height / 2];
     const far = (a: Box, b: Box): number => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
     const lane = zoneId && isLane(zoneId) ? zones.get(zoneId)! : undefined;
-    if (lane) fitsInLane(sized.height, lane, node.label ?? node.id);
+    if (lane && sized.height + 2 * LANE_MARGIN > lane.height) throw new Error(`"${node.label ?? node.id}" is taller than its lane: use a shorter label or another kind, or draw the swimlane again with layout_diagram`);
+    // The right edge of the lane's name, which runs down its left side; a node goes past it.
+    const pastName = (): number => {
+      const group = byElement.get(zoneId!)!.customData!.intent!.group;
+      const names = remaining.filter(e => e.type === 'text' && e.customData?.intent?.part === 'label' && e.customData.intent.group === group && centreIn(boxOf(e), lane!));
+      return Math.max(lane!.x, ...names.map(e => e.x + (e.width ?? 0))) + GROUP_PAD;
+    };
     let box = lane
-      // Past the lane's name, which runs down its left side.
-      ? { ...placeInLane(sized, lane, anchors.map(a => a.anchor), taken, Math.max(lane.x, ...remaining.filter(e => e.type === 'text' && e.customData?.intent?.part === 'label' && e.customData.intent.group === byElement.get(zoneId!)!.customData!.intent!.group && centreIn(boxOf(e), lane)).map(e => e.x + (e.width ?? 0))) + GROUP_PAD), width: sized.width, height: sized.height }
+      ? { ...placeInLane(sized, lane, anchors.map(a => a.anchor), taken, pastName()), width: sized.width, height: sized.height }
       : parent
       ? (() => {
         const shapes = [...solid.map(boxOf), ...[...placed.values()].map(p => p.box)];
