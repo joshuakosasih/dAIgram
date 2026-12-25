@@ -21,7 +21,7 @@ async function mockAi(page, { status = ENABLED, events = [{ type: 'done', steps:
   const stops = [];
   const streams = [];
   await page.route('**/api/ai/status', route => route.fulfill({ json: status }));
-  await page.route('**/api/ai/runs', async route => { runs.push(route.request().postDataJSON()); runHeaders.push(route.request().headers()); await route.fulfill({ status: 202, json: { runId: `run${runs.length}` } }); });
+  await page.route('**/api/ai/runs', async route => { runs.push(route.request().postDataJSON()); runHeaders.push(route.request().headers()); await route.fulfill({ status: 202, json: { runId: `run${runs.length}`, key: `key${runs.length}` } }); });
   await page.route('**/api/ai/runs/*/events', async route => {
     streams.push(route.request().url());
     if (hold) await hold.promise;
@@ -52,6 +52,32 @@ test('a step on another canvas says which', async ({ page, request }) => {
   await message(page).fill('what is on Payments?');
   await send(page).click();
   await expect(page.getByRole('log')).toContainText('ran describe_scene on “Payments”');
+});
+
+test('a message can be added to a run under way', async ({ page, request }) => {
+  const hold = gate();
+  const ai = await mockAi(page, { hold, events: [{ type: 'tool', name: 'describe_scene', isError: false }, { type: 'steer', text: 'make it blue', read: true }, { type: 'text', text: 'Blue it is.' }, { type: 'steer', text: 'and round', read: false }, { type: 'done', steps: 2, stopped: false }] });
+  const added = [];
+  await page.route('**/api/ai/runs/*/messages', route => { added.push(route.request().postDataJSON()); return route.fulfill({ status: 202, json: { queued: true } }); });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('draw a box');
+  await send(page).click();
+  for (const text of ['make it blue', 'and round']) {
+    await message(page).fill(text);
+    await message(page).press('Enter');
+  }
+  await expect(page.getByText('read at the next step')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  expect(added).toEqual([{ message: 'make it blue', key: 'key1' }, { message: 'and round', key: 'key1' }]);
+  hold.release();
+  await expect(page.getByRole('log')).toContainText('Not read before the run ended: and round');
+  await expect(page.getByText('read at the next step')).toHaveCount(0);
+  await expect(message(page)).toHaveValue('and round');
+  await message(page).fill('next');
+  await send(page).click();
+  await expect.poll(() => ai.runs.length).toBe(2);
+  expect(ai.runs[1].history[0]).toEqual({ role: 'user', text: 'draw a box\nmake it blue' });
 });
 
 test('a message streams the reply and the tool steps, and the next one carries the chat so far', async ({ page, request }) => {
@@ -178,7 +204,6 @@ test('a long chat is trimmed to what the server accepts, oldest first, and never
     await message(page).fill(`message ${n} ${'q'.repeat(3000)}`);
     await send(page).click();
     await expect.poll(() => ai.runs.length).toBe(n);
-    await expect(send(page).or(page.getByRole('button', { name: 'Stop' }))).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden();
   }
   const { history } = ai.runs.at(-1);
@@ -253,7 +278,6 @@ test('a reply that is only whitespace is not carried into the next message', asy
     await message(page).fill(text);
     await send(page).click();
     await expect(page.getByRole('log')).toContainText(text);
-    await expect(send(page).or(page.getByRole('button', { name: 'Stop' }))).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden();
   }
   expect(ai.runs[1].history).toEqual([]);

@@ -52,5 +52,7 @@ export type RunEvent =
   | { type: 'text'; text: string }
   // canvas: the name of the other canvas the call was on.
   | { type: 'tool'; name: string; isError: boolean; detail?: string; canvas?: string }
+  // A message added to the run: read when the model is given it, not read when the run ended first.
+  | { type: 'steer'; text: string; read: boolean }
   | { type: 'done'; steps: number; stopped: boolean }
   | { type: 'error'; message: string };
