@@ -151,9 +151,21 @@ export function layoutGantt(spec: DiagramSpec, taken: ReadonlySet<string> = new 
     const drop = Math.max(q.x + Math.min(DROP, q.w / 2), start[0] + DROP);
     const into = [drop, below ? q.y : q.y + q.h] as const;
     // A task that starts before the one it waits for has ended cannot be entered from above: it is entered from the left.
-    const path: Array<readonly [number, number]> = drop <= q.x + q.w
+    let path: Array<readonly [number, number]> = drop <= q.x + q.w
       ? [start, [drop, start[1]], into]
       : [start, [start[0] + DROP, start[1]], [start[0] + DROP, q.y + (below ? -8 : q.h + 8)], [q.x - DROP, q.y + (below ? -8 : q.h + 8)], [q.x - DROP, q.y + q.h / 2], [q.x, q.y + q.h / 2]];
+    // A bar in a row between, starting on the same day, would hide the drop and seem to be where the arrow comes from:
+    // it then leaves from under the end of its own bar and enters the other from the left.
+    const between = [...bars.values()].map(box).filter(r => (below ? r.y > p.y && r.y < q.y : r.y < p.y && r.y > q.y));
+    const down = Math.min(p.x + p.w, q.x) - DROP;
+    const tip = below ? p.y + p.h : p.y;
+    const hides = (x: number) => between.some(r => x > r.x && x < r.x + r.w);
+    if (hides(drop) && down >= p.x && !hides(down)) {
+      const enter = [[down, q.y + q.h / 2], [q.x, q.y + q.h / 2]] as const;
+      const jog = tip + (below ? 6 : -6);
+      // A milestone is a diamond: it is left from its point, with a step aside where the other bar starts right under it.
+      path = a.type === 'diamond' ? [[p.x + p.w / 2, tip], [p.x + p.w / 2, jog], [down, jog], ...enter] : [[down, tip], ...enter];
+    }
     for (const bar of [a, b]) bar.boundElements = [...((bar.boundElements as unknown[]) ?? []), { type: 'arrow', id }];
     const [x0, y0] = path[0]!;
     const points = path.map(([x, y]) => [x - x0, y - y0]);

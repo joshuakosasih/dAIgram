@@ -182,6 +182,16 @@ try {
     const { mermaid } = await tool('extract_diagram', { format: 'mermaid' });
     assert.equal(mermaid.match(/subgraph/g).length, 4);
   });
+  await check('the labels of a state machine that goes back and forth do not lie on each other', async () => {
+    await clear();
+    await tool('layout_diagram', {
+      nodes: [{ id: 's', kind: 'start' }, ...['idle', 'run', 'pause', 'fail'].map(id => ({ id, kind: 'state' })), { id: 'x', kind: 'end' }],
+      edges: [['s', 'idle'], ['idle', 'run', 'start()'], ['run', 'run', 'tick'], ['run', 'pause', 'pause()'], ['pause', 'run', 'resume()'], ['run', 'fail', 'error'], ['fail', 'idle', 'reset()'], ['run', 'x', 'finish'], ['pause', 'idle', 'stop()']]
+        .map(([from, to, label]) => ({ from, to, label }))
+    });
+    const { issues } = await tool('check_layout', {});
+    assert.deepEqual(issues.filter(i => i.kind === 'label-crossed'), []);
+  });
 } finally {
   child.kill('SIGTERM');
 }

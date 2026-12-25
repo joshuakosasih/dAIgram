@@ -10,6 +10,7 @@ interface Props {
   readOnly: boolean
   frames: FrameListProps
   onHide: () => void
+  onList: (canvases: CanvasInfo[]) => void
   onSwitch: (id: string, frameId?: string) => void
 }
 
@@ -24,7 +25,7 @@ const readClosed = (): string[] => {
   }
 }
 
-export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: open }: Props): JSX.Element {
+export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwitch: open }: Props): JSX.Element {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [canvases, setCanvases] = useState<CanvasInfo[]>([])
   const [error, setError] = useState('')
@@ -54,7 +55,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onSwitch: ope
   }, [canvases])
 
   const refresh = (): void => {
-    listCanvases().then((list) => { setCanvases(list); setError('') }).catch((e: Error) => setError(e.message))
+    listCanvases().then((list) => { setCanvases(list); setError(''); onList(list) }).catch((e: Error) => setError(e.message))
   }
   useEffect(() => { if (!readOnly) refresh() }, [])
 

@@ -31,6 +31,8 @@ const overlap = (a0: number, a1: number, b0: number, b1: number): [number, numbe
   return lo <= hi ? [lo, hi] : null;
 };
 
+const SHARED_MIN = 24;
+
 // Where an arrow meets a side. When the two shapes face each other with their ranges overlapping, both ends use the
 // middle of the shared range, so the arrow can run straight.
 function port(rect: Rect, side: Side, other: Rect, round: boolean, otherRound: boolean): Point {
@@ -40,7 +42,11 @@ function port(rect: Rect, side: Side, other: Rect, round: boolean, otherRound: b
     ? overlap(rect.y, rect.y + rect.height, other.y, other.y + other.height)
     : overlap(rect.x, rect.x + rect.width, other.x, other.x + other.width);
   let along: number | undefined;
-  if (shared && !round) {
+  // A sliver of a shared range would put the end on the corner, with no room to move it off another arrow's. The
+  // tolerance is for shapes at fractional positions, where the range rounds to just under the shape's own side.
+  const own = side % 2 === 1 ? rect.height : rect.width;
+  const theirs = side % 2 === 1 ? other.height : other.width;
+  if (shared && shared[1] - shared[0] >= Math.min(SHARED_MIN, own, theirs) - 0.01 && !round) {
     // A round neighbour is met at its middle, if that is within the shared range, so a straight arrow can reach it.
     const aim = side % 2 === 1 ? other.y + other.height / 2 : other.x + other.width / 2;
     along = otherRound && aim >= shared[0] && aim <= shared[1] ? aim : (shared[0] + shared[1]) / 2;
@@ -536,7 +542,7 @@ export function spreadParallel(routed: readonly ServerElement[], shapes: Readonl
 }
 
 // The editor puts a label on the middle of its arrow, where another arrow, a label or a shape may already be. A run of one of
-// the arrows involved is then slid sideways, by the least that leaves fewer such clashes; the ends stay where they are.
+// the arrows involved is then slid sideways, by the least that leaves fewer such clashes; an end stays on its side of the shape.
 const LABEL_STEPS = [8, 16, 24, 32, 40, 48, 64].flatMap(step => [step, -step]);
 const LABEL_PASSES = 3;
 // What a slid run does not newly come within of a shape, and what the run at an end keeps for its arrowhead.
@@ -612,10 +618,11 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
     const [clashed, tangled] = [clashes(one, others, solid), tangles(one.path, others)];
     if (!clashed) return false;
     for (const step of LABEL_STEPS) {
-      // A straight arrow is one run, so it is moved whole, its ends staying on the two sides they leave from. Only between
-      // boxes: the outline of a diamond, an ellipse or a drawn shape falls away from its box's side.
-      const straight = one.path.length === 2 && ends.length === 2 && ends.every(boxy);
-      for (let k = straight ? 0 : 1; k < (straight ? 1 : one.path.length - 2); k++) {
+      for (let k = 0; k < one.path.length - 1; k++) {
+        // A run at an end takes the end with it, which stays on the side it leaves from. Only on a box: the outline of a
+        // diamond, an ellipse or a drawn shape falls away from its box's side.
+        const movedEnds = [0, 1].filter(i => k === (i ? one.path.length - 2 : 0));
+        if (movedEnds.length && (ends.length !== 2 || movedEnds.some(i => !boxy(ends[i]!)))) continue;
         // The stretch a trunk shares stays together.
         if (mine.get(id)!.customData?.trunk && tangles(one.path.slice(k, k + 2), others)) continue;
         const axis = one.path[k]![0] === one.path[k + 1]![0] ? 0 : 1;
@@ -623,9 +630,11 @@ function clearLabels(movable: readonly ServerElement[], elements: ReadonlyMap<st
         path[k]![axis] += step;
         path[k + 1]![axis] += step;
         const shortened = [[0, 1], [path.length - 2, path.length - 1]].some(([i, j]) => length([path[i!]!, path[j!]!]) < Math.min(LABEL_END_RUN, length([one.path[i!]!, one.path[j!]!])));
-        const off = straight && ends.some((shape, i) => {
+        const off = movedEnds.some(i => {
+          const shape = ends[i]!;
           const [from, size] = axis === 0 ? [shape.x, shape.width ?? 0] : [shape.y, shape.height ?? 0];
-          return path[i]![axis]! < from + LABEL_CLEARANCE || path[i]![axis]! > from + size - LABEL_CLEARANCE;
+          const at = path[k + i]![axis]!;
+          return at < from + LABEL_CLEARANCE || at > from + size - LABEL_CLEARANCE;
         });
         if (off || shortened || !keepsShape(one.path, path) || barred.some(box => through(path, box)) || tangles(path, others) > tangled) continue;
         if (clashes({ ...one, path }, others, solid) >= clashed) continue;

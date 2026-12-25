@@ -393,7 +393,13 @@ test('a host can name the app', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Acme board' })).toBeVisible();
-  await expect(page).toHaveTitle('Acme board');
+  await expect(page).toHaveTitle('Main · Acme board');
+});
+
+test('a host can give the tab its icon', async ({ page }) => {
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], icon: '/acme.svg' } }));
+  await page.goto('/');
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/acme.svg');
 });
 
 const signedOutAlert = page => page.getByRole('alert').filter({ hasText: 'signed out' });
@@ -422,6 +428,9 @@ test('a page whose session ended says so and links to the host\'s sign-in', asyn
   await socket.open.close({ code: 4000 });
   const alert = signedOutAlert(page);
   await expect(alert.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  // The page loads again, so the canvas is gone from it, and what it still draws is covered.
+  await expect(page.locator('.canvas-container')).toBeHidden();
+  await expect(page).not.toHaveTitle(/Main/);
   ended = false;
   socket.refused = false;
   await expect(alert).toBeHidden();
