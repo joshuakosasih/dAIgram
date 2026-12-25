@@ -168,6 +168,10 @@ const NO_ANCHORS = new Map<string, Point & { width: number; height: number }>();
 // Excalidraw hides its theme toggle once the theme prop is set.
 const UI_OPTIONS = { canvasActions: { toggleTheme: true } };
 
+// Excalidraw has one or the other: turning either on turns the other off.
+type Snap = 'objects' | 'grid' | 'off'
+const snapState = (snap: Snap) => ({ objectsSnapModeEnabled: snap === 'objects', gridModeEnabled: snap === 'grid' })
+
 interface AppProps {
   canvasId: string
   /** The server refuses this page's writes: it views, follows along and exports. */
@@ -302,6 +306,19 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const [dimFrames, setDimFrames] = useState<boolean>(() => {
     try { return window.localStorage.getItem('daigram-dim-frames') !== 'off' } catch { return true }
   })
+  const [snap, setSnap] = useState<Snap>(() => {
+    try {
+      const saved = window.localStorage.getItem('daigram-snap')
+      return saved === 'grid' || saved === 'off' ? saved : 'objects'
+    } catch { return 'objects' }
+  })
+  // Set while a key or a click that asks for another snapping is being handled. Excalidraw also changes it on its own, when it
+  // clears the canvas or takes in a dropped file, and that is not the user's choice.
+  const snapAskedRef = useRef(false)
+  const snapAsked = (): void => {
+    snapAskedRef.current = true
+    setTimeout(() => { snapAskedRef.current = false })
+  }
   const viewFrameRef = useRef<number>(0)
   const trackViewRef = useRef<boolean>(false)
   const viewSignatureRef = useRef<string>('')
@@ -1550,6 +1567,10 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const toggleTheme = (): void => {
     excalidrawAPI?.updateScene({ appState: { theme: theme === 'dark' ? 'light' : 'dark' } })
   }
+  const toggleSnap = (mode: Exclude<Snap, 'off'>): void => {
+    snapAsked()
+    excalidrawAPI?.updateScene({ appState: snapState(snap === mode ? 'off' : mode) })
+  }
   const fileItems: MenuItem[] = [
     ...(readOnly ? [] : [{ label: 'Open file…', run: () => openFileRef.current?.click(), disabled: !sceneReady || locked }]),
     { label: 'Save to file', run: () => excalidrawAPI && saveSceneFile(excalidrawAPI, canvasId), disabled: !sceneReady },
@@ -1560,7 +1581,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   ]
   const settingsItems: MenuItem[] = [
     { label: 'Focus on the current frame', run: toggleDim, checked: dimFrames, disabled: frames.length === 0 },
-    ...(readOnly ? [] : [{ label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }]),
+    ...(readOnly ? [] : [
+      { label: 'Snap to objects', run: () => toggleSnap('objects'), checked: snap === 'objects', disabled: !excalidrawAPI },
+      { label: 'Snap to grid', run: () => toggleSnap('grid'), checked: snap === 'grid', disabled: !excalidrawAPI },
+      { label: 'Right-click to comment', run: toggleRightClick, checked: rightClickComments }
+    ]),
     { label: theme === 'dark' ? 'Light mode' : 'Dark mode', run: toggleTheme }
   ]
   const navLinks = host?.links ?? []
@@ -1776,6 +1801,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             }, 0)
           }}
           onClickCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('.context-menu [data-testid="objectsSnapMode"], .context-menu [data-testid="gridMode"]')) snapAsked()
             if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"]') && deleteSelectedFramesRef.current()) {
               event.preventDefault()
               event.stopPropagation()
@@ -1831,8 +1857,10 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               if (api && restored) api.updateScene({ elements: restored, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
             }, 30)
           }}
-          onKeyDownCapture={() => {
+          onKeyDownCapture={(event) => {
             userInteractedRef.current = true
+            const mod = event.ctrlKey || event.metaKey
+            if ((event.altKey && !mod && event.code === 'KeyS') || (mod && event.code === 'Quote')) snapAsked()
           }}
           // A file can be dropped, or pasted, on a page that has had no click or key.
           onDropCapture={() => {
@@ -1868,6 +1896,13 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
                 } catch (error) {
                   console.warn('Failed to save theme to localStorage:', error)
                 }
+              }
+              const snapped: Snap = appState.gridModeEnabled ? 'grid' : appState.objectsSnapModeEnabled ? 'objects' : 'off'
+              if (snapped !== snap) {
+                if (snapAskedRef.current) {
+                  setSnap(snapped)
+                  try { window.localStorage.setItem('daigram-snap', snapped) } catch { /* per-viewer convenience only */ }
+                } else excalidrawAPIRef.current?.updateScene({ appState: snapState(snap), captureUpdate: CaptureUpdateAction.NEVER })
               }
               if (appState?.selectedElementIds && websocketRef.current?.readyState === WebSocket.OPEN) {
                 const selectedIds = Object.keys(appState.selectedElementIds)
@@ -1923,6 +1958,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               elements: [],
               appState: {
                 theme,
+                ...snapState(snap),
                 // A picture that carries its scene can be opened again; the export dialog still lets the user turn it off.
                 exportEmbedScene: true
               }
