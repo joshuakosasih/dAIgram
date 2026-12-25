@@ -18,7 +18,7 @@ const RO = { 'x-daigram-read-only': '1' };
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const child = spawn(process.execPath, ['dist/server.js'], {
-  env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(port), LOG_LEVEL: 'error', EXPRESS_SERVER_URL: base, DAIGRAM_TUTORIAL: 'off' }, stdio: 'ignore',
+  env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(port), LOG_LEVEL: 'error', EXPRESS_SERVER_URL: base, DAIGRAM_TUTORIAL: 'off', DAIGRAM_WATERMARK: 'Set by the host' }, stdio: 'ignore',
 });
 const exited = new Promise(resolve => child.on('exit', resolve));
 for (let i = 0; i < 60; i++) {
@@ -69,7 +69,7 @@ await check('every route of the server but the listed reads refuses a read-only 
   };
   walk(app._router.stack, '');
   assert.ok(routes.length > 40 && routes.some(([, p]) => p === '/api/ai/runs') && routes.some(([, p]) => p === '/mcp'), `routes found: ${routes.length}`);
-  const open = new Set(['GET /', 'GET /api/mode', 'GET /api/elements', 'GET /api/files', 'GET /api/evidence', 'GET /api/nav', 'POST /api/export/image']);
+  const open = new Set(['GET /', 'GET /api/mode', 'GET /api/elements', 'GET /api/files', 'GET /api/evidence', 'GET /api/nav', 'GET /api/export/options', 'POST /api/export/image']);
   // Ones no route answers, and other spellings Express would still route.
   routes.push(['POST', '/api/anything-new'], ['GET', '/api/elements/'], ['GET', '/API/COMMENTS'], ['DELETE', '/api/elements/clear/'], ['POST', '/MCP/']);
   for (const [method, path] of routes) {
@@ -101,6 +101,16 @@ await check('a read-only export is drawn by the server, never by a tab, at the d
   assert.ok(image.width < 1000, `width ${image.width}`);
   assert.ok(!editor.types().includes('export_image_request'));
   editor.ws.close();
+});
+
+await check('a viewer cannot change or drop the configured watermark, an editor can', async () => {
+  const picture = async (body, headers) => (await json('/api/export/image', 'POST', { format: 'svg', renderer: 'node', ...body }, headers)).data;
+  for (const watermark of ['', 'Mine']) assert.ok((await picture({ watermark }, RO)).includes('>Set by the host</text>'));
+  assert.ok((await picture({ watermark: 'Mine' })).includes('>Mine</text>'));
+  assert.ok(!(await picture({ watermark: '' })).includes('text-anchor="end"'));
+  assert.deepEqual(await json('/api/export/options', 'GET', undefined, RO), { success: true, watermark: 'Set by the host', fixed: true });
+  assert.equal((await request('/api/export/image', 'POST', { format: 'png', watermark: 'x'.repeat(201) })).status, 400);
+  assert.equal((await request('/api/export/image', 'POST', { format: 'png', renderer: 'browser', embedScene: true })).status, 503);
 });
 
 await check('a read-only tab follows the scene, edits synced by another tab included, and is told nothing else', async () => {

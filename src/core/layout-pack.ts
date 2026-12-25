@@ -1,7 +1,7 @@
 // With elk.hierarchyHandling INCLUDE_CHILDREN, groups or none, ELK does not pack what is not joined: thirty tables with no arrows
 // make one long row. So each connected piece is laid out on its own, and the pieces are wrapped into rows of a screen-like shape.
 
-export interface LayoutNode { id: string; x?: number; y?: number; width?: number; height?: number; children?: LayoutNode[]; layoutOptions?: Record<string, string> }
+export interface LayoutNode { minWidth?: number; id: string; x?: number; y?: number; width?: number; height?: number; children?: LayoutNode[]; layoutOptions?: Record<string, string> }
 export interface LayoutEdge { id: string; sources: string[]; targets: string[] }
 type Run = (children: LayoutNode[], edges: LayoutEdge[]) => Promise<LayoutNode>;
 export interface Padding { top: number; side: number; bottom: number }
@@ -12,7 +12,8 @@ const ASPECT = 1.6;
 
 // The nodes joined by edges, directly or not; a group counts as one node, whichever of its members an edge reaches.
 function piecesOf(children: LayoutNode[], edges: LayoutEdge[]): Array<{ children: LayoutNode[]; edges: LayoutEdge[] }> {
-  const owner = new Map(children.flatMap(child => [child, ...(child.children ?? [])].map(node => [node.id, child.id] as const)));
+  const under = (node: LayoutNode): LayoutNode[] => [node, ...(node.children ?? []).flatMap(under)];
+  const owner = new Map(children.flatMap(child => under(child).map(node => [node.id, child.id] as const)));
   const parent = new Map(children.map(child => [child.id, child.id]));
   const find = (id: string): string => (parent.get(id) === id ? id : find(parent.get(id)!));
   for (const edge of edges) parent.set(find(owner.get(edge.sources[0]!)!), find(owner.get(edge.targets[0]!)!));
@@ -77,10 +78,11 @@ export async function layoutPacked(children: LayoutNode[], edges: LayoutEdge[], 
     const members = new Set((child.children ?? []).map(m => m.id));
     const touches = (edge: LayoutEdge): number => Number(members.has(edge.sources[0]!)) + Number(members.has(edge.targets[0]!));
     const inside = rest.filter(e => touches(e) === 2);
-    if (!child.children || rest.some(e => touches(e) === 1) || piecesOf(child.children, inside).length < 2) { outer.push(child); continue; }
+    // A group holding groups keeps what the engine makes of it.
+    if (!child.children || child.children.some(m => m.children) || rest.some(e => touches(e) === 1) || piecesOf(child.children, inside).length < 2) { outer.push(child); continue; }
     const content = await pack(child.children, inside, run, gap);
     packed.set(child.id, content.children!.map(c => ({ ...c, x: c.x! - MARGIN + padding.side, y: c.y! - MARGIN + padding.top })));
-    outer.push({ id: child.id, width: content.width! - 2 * MARGIN + 2 * padding.side, height: content.height! - 2 * MARGIN + padding.top + padding.bottom });
+    outer.push({ id: child.id, width: Math.max(child.minWidth ?? 0, content.width! - 2 * MARGIN + 2 * padding.side), height: content.height! - 2 * MARGIN + padding.top + padding.bottom });
     rest = rest.filter(e => !inside.includes(e));
   }
   const graph = await pack(outer, rest, run, gap);

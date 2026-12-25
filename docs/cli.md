@@ -48,7 +48,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 | `query` | `--type`, `--bbox x0,y0,x1,y1`, `--filter k=v` (typed, nested keys), `--filter-json '{...}'` |
 | `selection` | Current canvas selection: `selectedElementIds` and `count` |
 | `describe` | AI-readable scene summary (plain text) |
-| `screenshot` | Render the canvas headless (no browser tab): `--out f.png\|f.svg`, `--format png\|svg`, `--scale 1-4`, `--dark`, `--padding N`, `--no-background`, `--ids a,b`, `--frame <id>`, `--no-embed-fonts`, `--embed-scene` (editable PNG); `--renderer browser` uses an open tab instead |
+| `screenshot` | Render the canvas headless (no browser tab): `--out f.png\|f.svg`, `--format png\|svg`, `--scale 1-4`, `--dark`, `--padding N`, `--no-background`, `--ids a,b`, `--frame <id>`, `--no-embed-fonts`, `--embed-scene` (editable PNG), `--watermark TEXT`; `--renderer browser` uses an open tab instead |
 | `render [file\|-]` | Render a `.excalidraw` / `.excalidraw.md` / embedded-scene PNG file to PNG/SVG offline — no canvas server, same flags as `screenshot` |
 | `edit <file.excalidraw.png> [--no-open]` | Edit a picture that carries its scene (`--embed-scene`, or Excalidraw's own export): it opens on a new canvas and each change is saved back into the same PNG until Ctrl+C. A PNG without a scene is refused, the file is replaced whole or not at all, and the file as it was is kept in `~/.daigram/backups`. The picture is drawn anew by daigram with the background, theme and scale it had (a picture whose look cannot be told is refused). A canvas a tab is still open on is kept |
 | `export [--out f.excalidraw] [--format json\|obsidian]` / `import [file\|-] [--replace]` | Scene file I/O — a `.md` out path writes Obsidian's `.excalidraw.md` format; `import` also reads PNGs with embedded scenes; over HTTP, `POST /api/import` takes the file as the body (`image/png` for a picture, JSON for a scene; `?mode=replace` swaps the canvas's elements, the default adds) and answers with `origin` (`{canvas, frame?}`) when the picture says which canvas it was exported from; `GET /api/canvases` lists each canvas's `uid` |
@@ -88,7 +88,7 @@ Labels and arrow bindings use the agent-friendly format everywhere in the CLI: `
 
 `get_selection` / CLI `selection` return `selectedElementIds` and `count`. Select elements in an open canvas tab first; among connected tabs, the last selection change wins. With no selection, the list is empty. Selection is not persisted, even in durable mode.
 
-MCP file paths must stay inside `DAIGRAM_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O.
+MCP file paths must stay inside `DAIGRAM_EXPORT_DIR` after symlink resolution; broken symlinks are refused. `export_scene` accepts `.excalidraw`, `.json` and `.md`; `import_scene` also accepts embedded-scene `.png`; `export_to_image` accepts `.png` or `.svg` matching its format. These restrictions do not apply to CLI file I/O. Over HTTP MCP, `filePath` is refused unless the server has `DAIGRAM_MCP_HTTP_FILES=1`, because all canvases of a server share that directory.
 
 Full schemas are discoverable via `tools/list` or in [the cheatsheet](../skills/daigram-skill/references/cheatsheet.md).
 

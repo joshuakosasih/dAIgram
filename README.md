@@ -33,7 +33,7 @@ Claude Desktop, Cursor, OpenCode and other MCP clients: see [setup](docs/setup.m
 
 ## What you can do
 
-**Describe a diagram instead of positioning it.** Give nodes and edges and daigram places and joins them: flowcharts and architecture with groups, sequence diagrams, ER diagrams with crow's feet, tables and mind maps. Mermaid imports too. ([Diagrams](docs/diagrams.md))
+**Describe a diagram instead of positioning it.** Give nodes and edges and daigram places and joins them: flowcharts and architecture with groups, sequence diagrams, ER diagrams with crow's feet, tables, mind maps, state machines and UML classes. Mermaid imports too. ([Diagrams](docs/diagrams.md))
 
 ```bash
 echo '{"nodes":[{"id":"api","label":"API"},{"id":"db","label":"Postgres","kind":"database"}],

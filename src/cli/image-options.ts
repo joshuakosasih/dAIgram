@@ -14,11 +14,12 @@ export const IMAGE_FLAG_SPEC = {
   ids: { takesValue: true },
   frame: { takesValue: true },
   'embed-scene': { takesValue: false },
-  'no-embed-fonts': { takesValue: false }
+  'no-embed-fonts': { takesValue: false },
+  watermark: { takesValue: true }
 } as const;
 
 export const IMAGE_FLAG_USAGE =
-  '[--format png|svg] [--no-background] [--dark] [--scale N] [--padding N] [--ids a,b,c] [--embed-scene] [--no-embed-fonts]';
+  '[--format png|svg] [--no-background] [--dark] [--scale N] [--padding N] [--ids a,b,c] [--embed-scene] [--no-embed-fonts] [--watermark TEXT]';
 
 type Flags = Record<string, string | boolean | string[] | undefined>;
 
@@ -72,6 +73,7 @@ export function imageOptionsFromFlags(flags: Flags, format: 'png' | 'svg'): Expo
     ...(numberFlag(flags, 'padding') !== undefined ? { padding: numberFlag(flags, 'padding') } : {}),
     ...(ids ? { elementIds: ids } : {}),
     ...(frame ? { frameId: frame } : {}),
-    ...(flags['no-embed-fonts'] ? { embedFonts: false } : {})
+    ...(flags['no-embed-fonts'] ? { embedFonts: false } : {}),
+    ...(typeof scalar(flags.watermark) === 'string' ? { watermark: scalar(flags.watermark) as string } : {})
   };
 }

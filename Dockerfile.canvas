@@ -41,6 +41,8 @@ RUN npm ci && npm cache clean --force
 # Copy frontend source
 COPY frontend ./frontend
 COPY vite.config.js ./
+# The page shares its merge rules with the server
+COPY src/core ./src/core
 
 # Build frontend
 RUN npm run build:frontend

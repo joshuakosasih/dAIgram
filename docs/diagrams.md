@@ -2,7 +2,7 @@
 
 ## Layout
 
-`layout_diagram` takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes). Set `type: "mindmap"` for a mind map: a tree drawn round its centre, a colour for each branch, dashed for what is planned. Set `type: "sequence"` for a sequence diagram: participants with lifelines and messages that stay attached when a participant moves.
+`layout_diagram` takes nodes, edges and groups and places, sizes and joins them with right-angled arrows (layered layout, up to 100 nodes). Kinds `state`, `start` and `end` draw a state machine, `class` draws a UML class (with a `relation` on the edge: inheritance, implementation, composition, aggregation), and groups may hold groups (C4-style boundaries). Set `type: "mindmap"` for a mind map: a tree drawn round its centre, a colour for each branch, dashed for what is planned. Set `type: "sequence"` for a sequence diagram: participants with lifelines and messages that stay attached when a participant moves.
 
 ## ER diagrams and tables
 
