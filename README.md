@@ -182,6 +182,10 @@ Agents work one frame at a time: `frame list`, `describe`, `add`, `apply`, `upda
 
 Several tabs, and agents, can work on one canvas at once. A tab saves only what it changed and takes in everyone else's changes around its unsaved ones. Two changes to one element are settled by the element's version (the other properties are not merged), and an edit beats a deletion. Clearing the canvas, restoring a snapshot and replacing it by import (or `batch` with `replace`) discard what tabs had not saved yet; replacing it through `/api/elements/sync` with `{elements}` keeps their unsaved edits.
 
+## Snapping
+
+Shapes you move, draw or resize line up with the others (**Snap to objects** in Settings, or Alt/Option+S; hold Ctrl or Cmd to do the opposite for one drag). **Snap to grid** (Ctrl or Cmd+') is the alternative. The choice is remembered in the browser.
+
 ## Comments
 
 Ctrl+right-click (Cmd+right-click on a Mac) the canvas to leave a comment on that point, or on the element under it; the pin follows the element when it moves. A plain right-click is Excalidraw's own menu; **Right-click to comment** (Settings) swaps the two. A long-press on a touch screen is always the menu, and a device without a mouse or pen has no such setting. Ctrl or Cmd with a left click follows the link of an element. Click a pin for its thread, where you reply, resolve, reopen or delete. The Comments button lists them all and copies a ready prompt for your agent.
