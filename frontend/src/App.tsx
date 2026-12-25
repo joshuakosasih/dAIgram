@@ -744,10 +744,10 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   const frames = listFrames(sceneElements)
   const viewState = excalidrawAPI?.getAppState()
   const actionTargetElement = sceneLoadStatus === 'ready' && viewState ? actionTarget(sceneElements, viewState.selectedElementIds) : undefined
-  // An arrow, a line, a drawing or a frame has nothing the actions are for, unless it is an arrow with evidence to show.
-  const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type) || (e.type === 'arrow' && !!evidenceOf(e))
+  // An arrow, a line, a drawing or a frame has nothing the actions are for.
+  const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type)
   const single = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
-  // A table or a participant is a group: its card shows the link and the evidence, and nothing that would add to it.
+  // A table or a participant with evidence is a group: its card shows the link, and nothing that would add to it.
   const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupEvidenceTarget(sceneElements, viewState.selectedElementIds) : undefined
   const actionable = single ?? groupTarget
   const panelSlot = usePanelSlot(!!actionable)
@@ -2020,11 +2020,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText || actionable.type === 'arrow' || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              subtext={isText || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? textBackgroundFill(sceneElements, actionable) ?? null : undefined}
               canvasFill={viewState.viewBackgroundColor}
-              evidence={evidenceOf(actionable)}
-              sourceTemplate={evidenceTemplate}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
@@ -2055,7 +2053,6 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             selected={viewState?.selectedElementIds ?? {}}
             toScreen={sceneToLayer}
             zoom={viewState?.zoom.value ?? 1}
-            onSelect={(id) => excalidrawAPI?.updateScene({ appState: { selectedElementIds: { [id]: true } }, captureUpdate: CaptureUpdateAction.NEVER })}
           />
         )}
         {!readOnly && <CommentLayer
