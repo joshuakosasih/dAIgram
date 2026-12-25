@@ -1789,7 +1789,7 @@ app.post('/api/viewport/result', (req: Request, res: Response) => {
 });
 
 app.use('/api/comments', createCommentRouter(broadcast));
-const aiRouter = createAiRouter();
+const aiRouter = createAiRouter({ canvases: () => registry.list() });
 app.use('/api/canvases', createCanvasRouter(registry, removed => {
   aiRouter.abortCanvas(removed.id);
   clientsOf(removed).forEach(client => client.close(4410, 'Canvas deleted'));
