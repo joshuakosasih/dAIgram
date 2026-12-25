@@ -26,6 +26,11 @@ const crosses = (path, r) => path.slice(1).some((p, i) => {
   return x1 > r.x && x0 < r.x + r.width && y1 > r.y && y0 < r.y + r.height;
 });
 
+await check('a shape smaller than an arrow needs beside it still joins a larger one with a straight line', () => {
+  const at = (x, y, width, height) => ({ x, y, width, height });
+  assert.equal(routeOrthogonal(at(0, 0, 50, 20), at(200, -20, 160, 200), []).length, 2);
+});
+
 await check('an arrow meets a diamond or an ellipse at the middle of a side, where it touches its box, and a straight line is kept when the middles line up', () => {
   const above = rect(0, 0, 160, 80);
   const diamond = rect(60, 300, 209, 100); // its middle is x 164.5, off the rectangle's middle (80)

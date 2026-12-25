@@ -1604,7 +1604,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   useEffect(() => {
     // Loading the page again drops the canvas from memory too. Not with unsaved changes, and only once, not in a loop.
     const api = excalidrawAPIRef.current
-    if (lockedOut && everConnected.current && api && !hasUnsaved(api as ExcalidrawImperativeAPI)) window.location.reload()
+    // A comment or a message being written is lost by a reload too: the cover is enough until it is sent.
+    const drafting = [...document.querySelectorAll<HTMLTextAreaElement>('.app textarea, .app input:not([type])')].some((field) => field.value.trim())
+    if (lockedOut && everConnected.current && api && !drafting && !hasUnsaved(api as ExcalidrawImperativeAPI)) window.location.reload()
   }, [lockedOut])
 
   const listed = (list: CanvasInfo[]): void => setCanvasName(list.find((canvas) => canvas.id === canvasId)?.name ?? '')
