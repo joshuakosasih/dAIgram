@@ -13,7 +13,7 @@ export interface AiStatus {
 
 export type AiEvent =
   | { type: 'text'; text: string }
-  | { type: 'tool'; name: string; isError: boolean; detail?: string }
+  | { type: 'tool'; name: string; isError: boolean; detail?: string; canvas?: string }
   | { type: 'done'; steps: number; stopped: boolean }
   | { type: 'error'; message: string }
 

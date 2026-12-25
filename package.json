@@ -51,7 +51,7 @@
     "test:feedback": "npm run build:server && node scripts/check-feedback.mjs",
     "test:skill": "npm run build:server && node scripts/check-install-skill.mjs",
     "test:edit": "npm run build:server && node scripts/check-png-edit.mjs",
-    "test:ai": "npm run build:server && node scripts/check-ai.mjs && node scripts/check-ai-api.mjs",
+    "test:ai": "npm run build:server && node scripts/check-ai.mjs && node scripts/check-ai-api.mjs && node scripts/check-ai-canvases.mjs",
     "type-check": "npx tsc --noEmit"
   },
   "dependencies": {

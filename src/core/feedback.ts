@@ -12,7 +12,7 @@ export interface Feedback {
   title: string;
   /** What the person will read and send: their text and the diagnostics. */
   body: string;
-  /** A copy kept on this machine: absent for the page's reports, and when none could be written. */
+  /** A copy kept on this machine: absent for reports from the page or HTTP MCP, and when none could be written. */
   savedTo?: string;
   issueUrl?: string;
   /** Whether the link carries only the start of the body. */
@@ -79,13 +79,13 @@ function saveCopy(dir: string, content: string): string {
  * in. Nothing is sent: the person opens the link, reads it and decides. With a `source` no copy is written: the page shows
  * the whole report, and the server may be another machine than the person's, asked any number of times.
  */
-export async function prepareFeedback(text: string, title?: string, { diagnose = true, source }: { diagnose?: boolean; source?: FeedbackSource } = {}): Promise<Feedback> {
+export async function prepareFeedback(text: string, title?: string, { diagnose = true, source, save = !source }: { diagnose?: boolean; source?: FeedbackSource; save?: boolean } = {}): Promise<Feedback> {
   const clean = wellFormed(text);
   const heading = wellFormed(clip(title?.trim() || firstLine(clean), MAX_TITLE));
   const body = `${clean.trim()}${diagnose ? `\n\n${await diagnostics(source)}` : ''}\n`;
 
   let savedTo: string | undefined;
-  if (!source) {
+  if (save) {
     try {
       const dir = path.join(os.homedir(), '.daigram', 'feedback');
       fs.mkdirSync(dir, { recursive: true });
@@ -98,12 +98,12 @@ export async function prepareFeedback(text: string, title?: string, { diagnose =
   const base = issuesUrl();
   if (!base) return { title: heading, body, savedTo, truncated: false };
   // The link goes into a public issue: the saved copy is named from the home directory, not by its path.
-  const where = savedTo ? `~/.daigram/feedback/${path.basename(savedTo)}` : 'the saved copy';
+  const where = savedTo ? `~/.daigram/feedback/${path.basename(savedTo)}` : undefined;
   const prefix = `${base}/new?title=${encodeURIComponent(heading)}&body=`;
   const whole = prefix.length + encodeURIComponent(body).length <= MAX_URL;
   const note = source
     ? '\n\n[…cut: copy the whole report from the Feedback dialog and paste it here]\n'
-    : `\n\n[…cut: the whole report is in ${where}; paste it here]\n`;
+    : `\n\n[…cut: ${where ? `the whole report is in ${where}; paste it here` : 'paste the whole report here'}]\n`;
   const shown = whole ? body : `${fitInLink(prefix + encodeURIComponent(note), body)}${note}`;
   return { title: heading, body, savedTo, truncated: !whole, issueUrl: `${prefix}${encodeURIComponent(shown)}` };
 }

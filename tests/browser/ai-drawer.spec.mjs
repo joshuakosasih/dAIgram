@@ -45,6 +45,15 @@ test('without configuration the drawer says so and cannot send', async ({ page, 
   await expect(message(page)).toBeDisabled();
 });
 
+test('a step on another canvas says which', async ({ page, request }) => {
+  await mockAi(page, { events: [{ type: 'tool', name: 'describe_scene', isError: false, canvas: 'Payments' }, { type: 'done', steps: 1, stopped: false }] });
+  await open(page, request);
+  await chat(page).click();
+  await message(page).fill('what is on Payments?');
+  await send(page).click();
+  await expect(page.getByRole('log')).toContainText('ran describe_scene on “Payments”');
+});
+
 test('a message streams the reply and the tool steps, and the next one carries the chat so far', async ({ page, request }) => {
   const ai = await mockAi(page, { events: [
     { type: 'tool', name: 'batch_create_elements', isError: false },
