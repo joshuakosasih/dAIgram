@@ -24,6 +24,7 @@
            (see /api/nav) can restyle them by setting those, without naming a class. Each falls back to the app's own look. */
         .header {
             background: var(--ui-surface, #fff);
+            color: var(--ui-ink, inherit);
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             padding: 10px 20px;
             display: flex;
@@ -61,27 +62,32 @@
             box-shadow: var(--ui-button-shadow, none);
         }
 
-        /* Only with a host's stylesheet: a button's own default font cannot be named as a fallback. */
-        .host-styled :is(.header, .compact-bar, .canvas-panel, .ai-drawer) button, .host-styled .more-menu a { font-family: var(--ui-font, system-ui); }
+        /* Only with a host's stylesheet, so that without one no button's font is touched; "revert" keeps it for a host that sets no --ui-font. */
+        .host-styled :is(.header, .compact-bar, .canvas-panel, .ai-drawer) button, .host-styled .more-menu a { font-family: var(--ui-font, revert); }
 
         .btn-primary {
-            background-color: var(--ui-accent, #007bff);
-            color: var(--ui-accent-ink, white);
+            background-color: #007bff;
+            color: white;
         }
         
         .btn-primary:hover {
-            background-color: var(--ui-accent, #0056b3);
+            background-color: #0056b3;
         }
         
         .btn-secondary {
-            background-color: var(--ui-button, #6c757d);
-            color: var(--ui-button-ink, white);
+            background-color: #6c757d;
+            color: white;
         }
         
         .btn-secondary:hover {
-            background-color: var(--ui-button, #545b62);
+            background-color: #545b62;
         }
         
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-primary { background-color: var(--ui-accent, #007bff); color: var(--ui-accent-ink, white); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-primary:hover { background-color: var(--ui-accent, #0056b3); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
+
         .status {
             display: flex;
             align-items: center;
@@ -641,7 +647,7 @@
 
 
         /* Narrow screens (keep in step with COMPACT_QUERY in utils/useMediaQuery.ts). */
-        .compact-bar { position: relative; display: flex; align-items: center; gap: 6px; flex: none; padding: max(6px, env(safe-area-inset-top)) 8px 6px; background: var(--ui-surface, #fff); box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .compact-bar { position: relative; display: flex; align-items: center; gap: 6px; flex: none; padding: max(6px, env(safe-area-inset-top)) 8px 6px; background: var(--ui-surface, #fff); color: var(--ui-ink, inherit); box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
         .compact-bar button { padding: 8px 10px; }
         .compact-bar .unsaved-mark { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: #e03131; }
         .compact-bar .status-dot { flex: none; margin: 0 2px; }
