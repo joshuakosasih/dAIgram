@@ -307,6 +307,13 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
       return saved === 'grid' || saved === 'off' ? saved : 'objects'
     } catch { return 'objects' }
   })
+  // Set while a key or a click that asks for another snapping is being handled. Excalidraw also changes it on its own, when it
+  // clears the canvas or takes in a dropped file, and that is not the user's choice.
+  const snapAskedRef = useRef(false)
+  const snapAsked = (): void => {
+    snapAskedRef.current = true
+    setTimeout(() => { snapAskedRef.current = false })
+  }
   const viewFrameRef = useRef<number>(0)
   const trackViewRef = useRef<boolean>(false)
   const viewSignatureRef = useRef<string>('')
@@ -1535,6 +1542,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
     excalidrawAPI?.updateScene({ appState: { theme: theme === 'dark' ? 'light' : 'dark' } })
   }
   const toggleSnap = (mode: Exclude<Snap, 'off'>): void => {
+    snapAsked()
     excalidrawAPI?.updateScene({ appState: snapState(snap === mode ? 'off' : mode) })
   }
   const fileItems: MenuItem[] = [
@@ -1757,6 +1765,7 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
             }, 0)
           }}
           onClickCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('.context-menu [data-testid="objectsSnapMode"], .context-menu [data-testid="gridMode"]')) snapAsked()
             if (event.target instanceof Element && event.target.closest('.selected-shape-actions button[aria-label="Delete"]') && deleteSelectedFramesRef.current()) {
               event.preventDefault()
               event.stopPropagation()
@@ -1812,8 +1821,10 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
               if (api && restored) api.updateScene({ elements: restored, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
             }, 30)
           }}
-          onKeyDownCapture={() => {
+          onKeyDownCapture={(event) => {
             userInteractedRef.current = true
+            const mod = event.ctrlKey || event.metaKey
+            if ((event.altKey && !mod && event.code === 'KeyS') || (mod && event.code === 'Quote')) snapAsked()
           }}
           // A file can be dropped, or pasted, on a page that has had no click or key.
           onDropCapture={() => {
@@ -1850,11 +1861,12 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
                   console.warn('Failed to save theme to localStorage:', error)
                 }
               }
-              // Alt+S, Ctrl+' and the canvas menu change it too, so what Excalidraw says is what is remembered.
               const snapped: Snap = appState.gridModeEnabled ? 'grid' : appState.objectsSnapModeEnabled ? 'objects' : 'off'
               if (snapped !== snap) {
-                setSnap(snapped)
-                try { window.localStorage.setItem('daigram-snap', snapped) } catch { /* per-viewer convenience only */ }
+                if (snapAskedRef.current) {
+                  setSnap(snapped)
+                  try { window.localStorage.setItem('daigram-snap', snapped) } catch { /* per-viewer convenience only */ }
+                } else excalidrawAPIRef.current?.updateScene({ appState: snapState(snap), captureUpdate: CaptureUpdateAction.NEVER })
               }
               if (appState?.selectedElementIds && websocketRef.current?.readyState === WebSocket.OPEN) {
                 const selectedIds = Object.keys(appState.selectedElementIds)

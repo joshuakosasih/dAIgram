@@ -64,3 +64,43 @@ test('the grid replaces object snapping, is remembered, and the keys of the edit
   await page.keyboard.press('Alt+s');
   await expect.poll(() => checked(page)).toEqual(['true', 'false']);
 });
+
+test('the canvas menu of the editor changes the remembered choice', async ({ page, request }) => {
+  await open(page, request);
+  await page.mouse.click(900, 600, { button: 'right' });
+  await page.locator('.context-menu [data-testid="gridMode"]').click();
+  await expect.poll(() => checked(page)).toEqual(['false', 'true']);
+  expect(await page.evaluate(() => localStorage.getItem('daigram-snap'))).toBe('grid');
+  await page.locator('canvas.interactive').click({ position: { x: 900, y: 600 } });
+  await page.keyboard.press("Control+'");
+  await expect.poll(() => checked(page)).toEqual(['false', 'false']);
+});
+
+const stored = page => page.evaluate(() => localStorage.getItem('daigram-snap'));
+
+test('clearing the canvas with the keys of the editor leaves the choice alone', async ({ page, request }) => {
+  await open(page, request);
+  await page.mouse.click(900, 600);
+  await page.keyboard.press('Control+Delete');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.waitForTimeout(500);
+  expect(await checked(page)).toEqual(['true', 'false']);
+  expect(await stored(page)).toBeNull();
+});
+
+test('a dropped drawing does not bring its own snapping', async ({ page, request }) => {
+  await open(page, request);
+  await settings(page);
+  await item(page, 'Snap to grid').click();
+  for (const gridModeEnabled of [false, undefined]) {
+    const file = JSON.stringify({ type: 'excalidraw', version: 2, elements: [], appState: { gridModeEnabled }, files: {} });
+    await page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], 'x.excalidraw', { type: 'application/json' }));
+      document.querySelector('canvas.interactive').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data, clientX: 600, clientY: 500 }));
+    }, file);
+    await page.waitForTimeout(800);
+    expect(await checked(page)).toEqual(['false', 'true']);
+    expect(await stored(page)).toBe('grid');
+  }
+});
