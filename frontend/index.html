@@ -20,7 +20,7 @@
             height: 100dvh;
         }
 
-        /* The top bar, the canvases panel and the chat take their look from --ui-* variables, so that a host's stylesheet
+        /* The top bar, the canvases panel and the chat, and the frame and buttons of the comments and the evidence card, take their look from --ui-* variables, so that a host's stylesheet
            (see /api/nav) can restyle them by setting those, without naming a class. Each falls back to the app's own look. */
         .header {
             background: var(--ui-surface, #fff);
@@ -56,14 +56,14 @@
             transition: background-color 0.2s;
         }
         
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) :is(.btn-primary, .btn-secondary) {
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble) :is(.btn-primary, .btn-secondary) {
             border: var(--ui-line-width, 0px) solid var(--ui-line, transparent);
             border-radius: var(--ui-radius, 4px);
             box-shadow: var(--ui-button-shadow, none);
         }
 
         /* "revert" is the browser's own button font, so nothing changes without --ui-font. */
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) button, .more-menu a { font-family: var(--ui-font, revert); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) button, :where(.evidence-card, .comment-panel, .comment-bubble) :is(.btn-primary, .btn-secondary), .more-menu a { font-family: var(--ui-font, revert); }
 
         .btn-primary {
             background-color: #007bff;
@@ -83,10 +83,10 @@
             background-color: #545b62;
         }
         
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-primary { background-color: var(--ui-accent, #007bff); color: var(--ui-accent-ink, white); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-primary:hover { background-color: var(--ui-accent, #0056b3); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
-        :where(.header, .compact-bar, .canvas-panel, .ai-drawer) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble) .btn-primary { background-color: var(--ui-accent, #007bff); color: var(--ui-accent-ink, white); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble) .btn-primary:hover { background-color: var(--ui-accent, #0056b3); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble) .btn-secondary { background-color: var(--ui-button, #6c757d); color: var(--ui-button-ink, white); }
+        :where(.header, .compact-bar, .canvas-panel, .ai-drawer, .evidence-card, .comment-panel, .comment-bubble) .btn-secondary:hover { background-color: var(--ui-button, #545b62); }
 
         .status {
             display: flex;
@@ -308,12 +308,12 @@
             width: 300px;
             box-sizing: border-box;
             padding: 10px;
-            border: 1px solid #ced4da;
-            border-radius: 12px;
-            background: #fff;
-            color: #1b1b1f;
+            border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da);
+            border-radius: var(--ui-radius-panel, 12px);
+            background: var(--ui-surface, #fff);
+            color: var(--ui-ink, #1b1b1f);
             font-size: 14px;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+            box-shadow: var(--ui-shadow, 0 6px 20px rgba(0, 0, 0, 0.22));
         }
 
         .comment-bubble::after {
@@ -322,7 +322,7 @@
             width: 12px;
             height: 12px;
             background: inherit;
-            border: 1px solid #ced4da;
+            border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da);
             transform: translate(-50%, -50%) rotate(45deg);
         }
 
@@ -380,11 +380,11 @@
             width: 260px;
             box-sizing: border-box;
             padding: 10px;
-            border: 1px solid #ced4da;
-            border-radius: 10px;
-            background: #fff;
-            color: #1b1b1f;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+            border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da);
+            border-radius: var(--ui-radius-panel, 10px);
+            background: var(--ui-surface, #fff);
+            color: var(--ui-ink, #1b1b1f);
+            box-shadow: var(--ui-shadow, 0 6px 20px rgba(0, 0, 0, 0.22));
             overflow-y: auto;
         }
 
@@ -522,8 +522,8 @@
         /* The editor turns the canvas's colours in the dark theme: the swatches have to show what is drawn. */
         .app[data-theme="dark"] .element-fills button { filter: invert(93%) hue-rotate(180deg); }
         .element-fills button[aria-pressed="true"] { border: 2px solid #1971c2; box-shadow: 0 0 0 2px #a5d8ff; }
-        .evidence-card { position: absolute; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; font-size: 13px; padding: 10px 12px; border: 1px solid #ced4da; border-radius: 10px; background: #fff; color: #343a40; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); }
-        .app[data-theme="dark"] .evidence-card { background: #25252b; border-color: #4a4a55; color: #e3e3e8; }
+        .evidence-card { position: absolute; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; font-size: 13px; padding: 10px 12px; border: var(--ui-line-width, 1px) solid var(--ui-line, #ced4da); border-radius: var(--ui-radius-panel, 10px); background: var(--ui-surface, #fff); color: var(--ui-ink, #343a40); box-shadow: var(--ui-shadow, 0 4px 16px rgba(0, 0, 0, 0.2)); }
+        .app[data-theme="dark"] .evidence-card { background: var(--ui-surface, #25252b); border-color: var(--ui-line, #4a4a55); color: var(--ui-ink, #e3e3e8); }
         .evidence-close { margin-left: auto; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
         .evidence-card code { font-family: monospace; font-size: 12px; overflow-wrap: anywhere; }
         .evidence-card .evidence-lines { white-space: nowrap; }
@@ -531,7 +531,7 @@
         .evidence-card .evidence-grade { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #e9ecef; color: #343a40; }
         .evidence-card .evidence-commit, .evidence-card .evidence-symbol { font-size: 12px; color: #868e96; }
         .evidence-card .evidence-quote { margin: 0; padding: 4px 6px; border-left: 3px solid #adb5bd; border-radius: 4px; background: rgba(127, 127, 127, 0.12); font: 11px/1.4 monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-        .evidence-card .evidence-open { display: block; padding: 6px 8px; border-radius: 6px; text-align: center; text-decoration: none; }
+        .evidence-card .evidence-open { display: block; padding: 6px 8px; border-radius: var(--ui-radius, 6px); text-align: center; text-decoration: none; }
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
         .element-link-buttons { display: flex; gap: 6px; }
         .app[data-theme="dark"] .element-actions { background: #2b2b33; }
@@ -624,9 +624,9 @@
 
         .app[data-theme="dark"] .comment-bubble,
         .app[data-theme="dark"] .comment-panel {
-            background: #2b2b33;
-            border-color: #4a4a55;
-            color: #e3e3e8;
+            background: var(--ui-surface, #2b2b33);
+            border-color: var(--ui-line, #4a4a55);
+            color: var(--ui-ink, #e3e3e8);
         }
 
         .app[data-theme="dark"] .ai-drawer { background: var(--ui-surface, #2b2b33); border-color: var(--ui-line, #4a4a55); color: var(--ui-ink, #e3e3e8); }
@@ -638,7 +638,7 @@
         .app[data-theme="dark"] .ai-error { background: #3b2326; color: #ffa8a8; }
         .app[data-theme="dark"] .ai-composer textarea { background: var(--ui-card, #1f1f25); border-color: var(--ui-line, #4a4a55); color: inherit; }
 
-        .app[data-theme="dark"] .comment-bubble::after { border-color: #4a4a55; }
+        .app[data-theme="dark"] .comment-bubble::after { border-color: var(--ui-line, #4a4a55); }
         .app[data-theme="dark"] .comment-message { background: #364f6b; }
         .app[data-theme="dark"] .comment-message.agent { background: #3a3a44; }
         .app[data-theme="dark"] .comment-composer textarea { background: #1f1f25; border-color: #4a4a55; }
