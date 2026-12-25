@@ -166,6 +166,39 @@ try {
     assert.equal(new Set(['cust', 'shop'].map(id => after[id])).size, 1);
     assert.ok(after.cust > before.cust);
   });
+  await check('a step too tall for its lane is refused before anything is written, and a two-line one stays in it', async () => {
+    await clear();
+    await tool('layout_diagram', lanes);
+    const before = JSON.stringify(await scene());
+    await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'n', kind: 'decision', label: 'Is the order complete and paid for?', group: 'Shop' }], edges: [{ from: 'ship', to: 'n' }] } }), /taller than its lane/);
+    assert.equal(JSON.stringify(await scene()), before);
+    await tool('update_diagram', { add: { nodes: [{ id: 'two', label: 'Check the order\nand the address', group: 'Shop' }], edges: [{ from: 'ship', to: 'two' }] } });
+    const all = await scene();
+    const two = all.find(e => e.id === 'two');
+    const zones = all.filter(e => e.customData?.intent?.lane);
+    const shop = zones.find(z => z.id === 'shop');
+    assert.ok(two.y >= shop.y && two.y + two.height <= shop.y + shop.height);
+    assert.deepEqual(zones.map(z => [z.id, z.y, z.height]), JSON.parse(before).filter(e => e.customData?.intent?.lane).map(z => [z.id, z.y, z.height]));
+  });
+
+  await check('a Gantt chart copied below the first is read against its own axis', async () => {
+    await clear();
+    const long = { type: 'gantt', nodes: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, start: `2026-03-${String(i + 2).padStart(2, '0')}`, days: 3 })) };
+    await tool('layout_diagram', long);
+    const copy = (await scene()).map(({ boundElements, ...e }) => ({ ...e, id: `copy-${e.id}`, x: e.x + 96, y: e.y + 540 }));
+    await fetch(`${base}/api/elements/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: copy }) });
+    const starts = (await tool('extract_diagram', {})).nodes.map(n => n.start);
+    assert.deepEqual(starts, [...long.nodes, ...long.nodes].map(n => n.start));
+  });
+
+  await check('a Gantt section does not take a node on a canvas shared with another diagram', async () => {
+    await clear();
+    await tool('layout_diagram', gantt);
+    await tool('layout_diagram', { nodes: [{ id: 'x' }] });
+    const before = JSON.stringify(await scene());
+    await assert.rejects(() => tool('update_diagram', { add: { nodes: [{ id: 'z', group: 'Work' }] } }), /Gantt/);
+    assert.equal(JSON.stringify(await scene()), before);
+  });
 } finally {
   child.kill('SIGTERM');
 }

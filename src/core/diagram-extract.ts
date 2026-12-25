@@ -364,7 +364,9 @@ function ganttChart(elements: readonly Loose[], nodes: ExtractedNode[], groups: 
   // A copy of a chart carries the same chart name, so of those the nearest axis is the one.
   const axisOf = (element: ServerElement): Loose | undefined => {
     const away = (axis: Loose): number => Math.max(axis.x - element.x, element.x - axis.x - (axis.width ?? 0), 0) + Math.abs(element.y - axis.y);
-    return axes.filter(axis => intentOf(axis).chart === intentOf(element).chart && (axis.frameId ?? null) === (element.frameId ?? null)).sort((a, b) => away(a) - away(b))[0];
+    // An axis heads its chart, so one above comes before a nearer one below, where a copy of the chart may be.
+    const below = (axis: Loose): number => Number(axis.y > element.y);
+    return axes.filter(axis => intentOf(axis).chart === intentOf(element).chart && (axis.frameId ?? null) === (element.frameId ?? null)).sort((a, b) => below(a) - below(b) || away(a) - away(b))[0];
   };
   const taskAxis = new Map<ExtractedNode, Loose>();
   for (const task of tasks) {
