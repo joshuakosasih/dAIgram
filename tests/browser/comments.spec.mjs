@@ -316,3 +316,21 @@ test('with "Right-click to comment" on, a right-click on a frame\'s name comment
   await name.locator('input').click({ button: 'right' });
   await expect(draft).toHaveCount(0);
 });
+
+test('inside a frame stacked above its shapes, a comment anchors to the shape, and to the frame only on empty space', async ({ page, request }) => {
+  const frame = { ...base, id: 'area', type: 'frame', name: 'Area', x: 200, y: 200, width: 500, height: 300, index: 'a1' };
+  await openCanvas(page, request, [{ ...target, frameId: 'area' }, frame]);
+  const shape = await paintedBox(page, BLUE);
+  await comment(page, { x: shape.left + 40, y: shape.top + 30 }, 'This box');
+  await comment(page, { x: shape.right + 80, y: shape.top + 30 }, 'This area');
+  expect((await comments(request)).map(c => c.anchorElementId)).toEqual(['target', 'area']);
+});
+
+test('a comment on the label of a shape added from outside anchors to the shape', async ({ page, request }) => {
+  await openCanvas(page, request);
+  expect((await request.post('/api/elements', { data: { ...target, label: { text: 'API' } } })).ok()).toBeTruthy();
+  await expect.poll(() => paintedBox(page, BLUE)).not.toBeNull();
+  const shape = await paintedBox(page, BLUE);
+  await comment(page, { x: (shape.left + shape.right) / 2, y: (shape.top + shape.bottom) / 2 }, 'On the words');
+  expect((await comments(request))[0].anchorElementId).toBe('target');
+});
