@@ -38,7 +38,7 @@ import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
 import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
 import { watermarkPng } from './utils/watermarkPng'
-import { actionTarget, groupEvidenceTarget, hasTextBackground, subtextOf, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
+import { actionTarget, groupEvidenceTarget, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -2021,11 +2021,12 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               locked={locked}
               inPanel={!!panelSlot}
               subtext={isText || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
-              background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
+              background={isText ? textBackgroundFill(sceneElements, actionable) ?? null : undefined}
+              canvasFill={viewState.viewBackgroundColor}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
-              onBackground={(on) => change(withTextBackground(sceneElements, actionable as ExcalidrawTextElement, on, viewState.viewBackgroundColor))}
+              onBackground={(on, fill = viewState.viewBackgroundColor) => change(withTextBackground(sceneElements, actionable as ExcalidrawTextElement, on, fill))}
             />
           )
           return panelSlot ? createPortal(card, panelSlot) : card

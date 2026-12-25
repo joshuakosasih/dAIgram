@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 export interface FrameChoice { id: string; name: string }
 
+const BACKGROUNDS = [['White', '#ffffff'], ['Gray', '#e9ecef'], ['Yellow', '#ffec99'], ['Green', '#b2f2bb'], ['Blue', '#a5d8ff'], ['Red', '#ffc9c9']] as const
+
 interface Props {
   /** The element the actions are for (the box, not its label). */
   id: string
@@ -12,11 +14,14 @@ interface Props {
   inPanel: boolean
   /** A shape can carry a subtext (its text, empty for none); a text can have a background. The other is undefined. */
   subtext?: string
-  background?: boolean
+  /** A text background's colour, null for a text with none. */
+  background?: string | null
+  /** The canvas's own colour, the first choice of background. */
+  canvasFill: string
   onCopyLink: () => void
   onSetLink: (link: string | null) => void
   onSubtext: (text: string) => void
-  onBackground: (on: boolean) => void
+  onBackground: (on: boolean, fill?: string) => void
 }
 
 /** A smaller line of text under a shape's label: typed here, and set when Enter is pressed or the field is left; empty takes it away. */
@@ -37,7 +42,7 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [copied, setCopied] = useState(false)
@@ -83,9 +88,16 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
     <>
       {subtext !== undefined && <SubtextField key={id} value={subtext} onCommit={onSubtext} />}
       {background !== undefined && (
-        <label className="element-toggle" title="Fill a box behind the text in the colour of the canvas, so it can be read over anything">
-          <input type="checkbox" checked={background} onChange={(event) => onBackground(event.target.checked)} /> Text background
+        <label className="element-toggle" title="Fill a box behind the text, so it can be read over anything">
+          <input type="checkbox" checked={background !== null} onChange={(event) => onBackground(event.target.checked)} /> Text background
         </label>
+      )}
+      {typeof background === 'string' && (
+        <div className="element-fills" role="group" aria-label="Background colour">
+          {([['Canvas colour', canvasFill], ...BACKGROUNDS.filter(([, fill]) => fill !== canvasFill)] as const).map(([name, fill]) => (
+            <button key={name} style={{ background: fill }} aria-label={name} title={name} aria-pressed={background === fill} onClick={() => onBackground(true, fill)} />
+          ))}
+        </div>
       )}
     </>
   )

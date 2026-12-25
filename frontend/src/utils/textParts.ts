@@ -3,7 +3,7 @@ import { shapeShift, SUBTEXT_GAP } from './shapeLabels'
 import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
-// A subtext is a text that follows its shape; a text background is a canvas-coloured box the text is the label of.
+// A subtext is a text that follows its shape; a text background is a box the text is the label of.
 
 const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
@@ -197,7 +197,6 @@ export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): E
 
 const namesBackground = (text: ExcalidrawElement): boolean => typeof data(text).textBackground === 'string'
 
-export const hasTextBackground = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): boolean => namesBackground(text) || !!backgroundOf(elements, text)
 
 const boxRect = (text: ExcalidrawElement) => ({ x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y })
 
@@ -210,8 +209,12 @@ const boxFor = (text: ExcalidrawTextElement, fill: string): ExcalidrawElement =>
   return made!
 }
 
+/** The colour a text's background is filled with, if it has one. */
+export const textBackgroundFill = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): string | undefined =>
+  backgroundOf(elements, text)?.backgroundColor ?? (data(text).textBackground as string | undefined)
+
 /**
- * The scene with a filled box behind the text (in `fill`, the colour of the canvas), or with that box taken away. The text
+ * The scene with a box behind the text filled with `fill`, or with that box taken away. The text
  * names its box in `customData.textBackground`, so a copy of the text gets a box of its own.
  */
 export function withTextBackground(elements: readonly ExcalidrawElement[], text: ExcalidrawTextElement, on: boolean, fill: string): ExcalidrawElement[] {
@@ -220,7 +223,7 @@ export function withTextBackground(elements: readonly ExcalidrawElement[], text:
     const { textBackground: _off, ...rest } = data(text)
     return elements.map((e) => (e.id === box?.id ? touch(e, { isDeleted: true }) : e.id === text.id ? touch(e, { customData: rest, containerId: text.containerId === box?.id ? null : text.containerId }) : e))
   }
-  if (box) return [...elements]
+  if (box) return elements.map((e) => (e.id === box.id ? touch(e, { backgroundColor: fill }) : e.id === text.id ? touch(e, { customData: { ...data(text), textBackground: fill } }) : e))
   const at = elements.findIndex((e) => e.id === text.id)
   const named = touch(text, { customData: { ...data(text), textBackground: fill } })
   return [...elements.slice(0, at), boxFor(named, fill), named, ...elements.slice(at + 1)]
