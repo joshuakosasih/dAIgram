@@ -12,6 +12,8 @@ export interface Host {
   name?: string
   /** A picture on the host for the tab's icon. */
   icon?: string
+  /** A stylesheet on the host, loaded after the app's own so that it can restyle the page. */
+  stylesheet?: string
   /** A page of the host that signs a person in again, once their session has ended. */
   signIn?: string
 }
@@ -33,7 +35,8 @@ export async function fetchHost(): Promise<Host> {
       links,
       ...(typeof data.name === 'string' && data.name.trim() ? { name: data.name.trim().slice(0, 40) } : {}),
       ...(sitePath(data.signIn) ? { signIn: data.signIn } : {}),
-      ...(sitePath(data.icon) ? { icon: data.icon } : {})
+      ...(sitePath(data.icon) ? { icon: data.icon } : {}),
+      ...(sitePath(data.stylesheet) ? { stylesheet: data.stylesheet } : {})
     }
   } catch {
     return { links: [] }
