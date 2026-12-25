@@ -356,6 +356,7 @@ test('with a server model and your own key, you pick which answers; the server\'
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await connect(page).getByRole('radio', { name: /The server's model/ }).click();
   await expect(page.locator('.ai-model')).toHaveText('test-model');
+  expect(await page.locator('.ai-model').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await message(page).fill('hello');
   await send(page).click();
   await expect.poll(() => ai.runs.length).toBe(1);
