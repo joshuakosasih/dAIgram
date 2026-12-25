@@ -175,7 +175,8 @@ export function createAiRouter(options: AiRouteOptions = {}): Router & { abortCa
     if (running) { res.status(409).json({ error: 'A run is already in progress', runId: running.id }); return; }
     try {
       const run = start(req.canvas.id, message, frame, turns, attached, chosen.own, host, reach);
-      res.status(202).json({ runId: run.id, key: run.key });
+      // With an address for ratings, the page offers thumbs on the run and posts them there itself.
+      res.status(202).json({ runId: run.id, key: run.key, ratingUrl: process.env.DAIGRAM_AI_RATING_URL || undefined });
     } catch (error) {
       res.status(503).json({ error: (error as Error).message });
     }

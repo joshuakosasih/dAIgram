@@ -28,11 +28,17 @@ const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** Whether the evidence holds against the file: for cited evidence, the quote is within the cited lines; for parsed, the place exists. */
 export function verifyEvidence(evidence: Evidence, read: (file: string) => string | undefined): EvidenceStatus {
+  return verifyLines(evidence, file => linesOf(read(file)));
+}
+
+const linesOf = (text: string | undefined): string[] | undefined =>
+  text === undefined ? undefined : text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
+
+function verifyLines(evidence: Evidence, read: (file: string) => string[] | undefined): EvidenceStatus {
   if (evidence.grade === 'inferred' || !evidence.file) return 'unchecked';
-  const text = read(evidence.file);
-  if (text === undefined) return 'file-missing';
+  const lines = read(evidence.file);
+  if (lines === undefined) return 'file-missing';
   if (!evidence.lines) return 'ok';
-  const lines = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   const [first, last] = evidence.lines;
   if (last > lines.length) return 'lines-out-of-range';
   if (evidence.grade === 'parsed' || !evidence.quote) return 'ok';
@@ -49,12 +55,33 @@ export function checkEvidence(elements: readonly ServerElement[], read: (file: s
   const labels = new Map(elements.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, String(e.text ?? '')]));
   const reports: EvidenceReport[] = [];
   const invalid: string[] = [];
+  // Many elements cite one file: it is read and split once.
+  const files = new Map<string, string[] | undefined>();
+  const fileLines = (file: string): string[] | undefined => {
+    if (!files.has(file)) files.set(file, linesOf(read(file)));
+    return files.get(file);
+  };
   for (const element of elements) {
     if (element.isDeleted || element.customData?.evidence === undefined) continue;
     const parsed = EvidenceSchema.safeParse(element.customData.evidence);
     if (!parsed.success) { invalid.push(element.id); continue; }
     const label = (element as { label?: { text?: string } }).label?.text ?? (element.text as string | undefined) ?? labels.get(element.id);
-    reports.push({ id: element.id, ...(label ? { label } : {}), evidence: parsed.data, status: verifyEvidence(parsed.data, read) });
+    reports.push({ id: element.id, ...(label ? { label } : {}), evidence: parsed.data, status: verifyLines(parsed.data, fileLines) });
   }
   return { reports, invalid };
+}
+
+/** The answer of a check: what was looked at, what does not hold, and the quotes that prove little. */
+export function summarizeEvidence({ reports, invalid }: ReturnType<typeof checkEvidence>) {
+  const problems = reports.filter(r => r.status !== 'ok' && r.status !== 'unchecked');
+  const weak = reports.filter(r => r.status === 'ok' && r.evidence.grade === 'cited' && isWeakQuote(r.evidence.quote!));
+  return {
+    checked: reports.length,
+    ok: reports.filter(r => r.status === 'ok').length,
+    unchecked: reports.filter(r => r.status === 'unchecked').length,
+    problems: problems.map(({ id, label, evidence: e, status }) => ({ id, ...(label ? { label } : {}), status, file: e.file, lines: e.lines })),
+    // Not a failure: the quote is there, it just proves little.
+    ...(weak.length ? { weak: weak.map(({ id, label, evidence: e }) => ({ id, ...(label ? { label } : {}), quote: e.quote, file: e.file, lines: e.lines })) } : {}),
+    ...(invalid.length ? { invalid } : {})
+  };
 }

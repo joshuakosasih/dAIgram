@@ -334,6 +334,43 @@ test('an image dropped on an untouched page is saved', async ({ page, request })
   await request.post('/api/elements/sync', { data: { elements: [] } });
 });
 
+test('canvases are grouped in folders, which close and stay closed, and the open canvas is shown', async ({ page, request }) => {
+  const first = await make(request, `Folder first ${stamp}`);
+  const second = await make(request, `Folder second ${stamp}`);
+  const folder = panel(page).getByRole('button', { name: `Team ${stamp}` });
+  const row = canvas => panel(page).getByRole('button', { name: canvas.name, exact: true });
+  const move = async (canvas, choice) => {
+    await panel(page).getByRole('button', { name: `Actions for ${canvas.name}` }).click();
+    await panel(page).getByRole('button', { name: /^Move to folder/ }).click();
+    await choice();
+  };
+  try {
+    await page.goto('/');
+    await ready(page);
+    await toggle(page).click();
+    await move(first, async () => {
+      await panel(page).getByRole('button', { name: 'New folder…' }).click();
+      await panel(page).getByRole('textbox', { name: 'New folder name' }).fill(`Team ${stamp}`);
+      await page.keyboard.press('Enter');
+    });
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    await move(second, () => panel(page).locator('.canvas-folder-choices').getByRole('button', { name: `Team ${stamp}` }).click());
+    await expect(panel(page).locator('.canvas-folder-list').getByRole('button', { name: /^Folder (first|second)/ })).toHaveCount(2);
+
+    await folder.click();
+    await expect(row(first)).toHaveCount(0);
+    await page.reload();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await page.goto(`/c/${first.id}`);
+    await expect(row(first)).toHaveAttribute('aria-current', 'page');
+
+    await move(first, () => panel(page).getByRole('button', { name: 'No folder' }).click());
+    await move(second, () => panel(page).getByRole('button', { name: 'No folder' }).click());
+    await expect(folder).toHaveCount(0);
+    await expect(row(second)).toBeVisible();
+  } finally { await remove(request, first.id, second.id); }
+});
+
 test('a host can name the app', async ({ page }) => {
   await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
   await page.goto('/');

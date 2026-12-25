@@ -203,6 +203,9 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     if (cites(old.evidence) !== cites(node.evidence)) differs.push({ name: node.label || node.id, what: 'evidence', before: cites(old.evidence), after: cites(node.evidence) });
     if (old.kind !== node.kind) differs.push({ name: node.label || node.id, what: 'kind', before: old.kind, after: node.kind });
     if (old.number !== node.number) differs.push({ name: node.label || node.id, what: 'number', before: String(old.number ?? ''), after: String(node.number ?? '') });
+    for (const what of ['start', 'days'] as const) {
+      if (old[what] !== node[what]) differs.push({ name: node.label || node.id, what, before: String(old[what] ?? ''), after: String(node[what] ?? '') });
+    }
     const [was, is] = [old.body ?? [], node.body ?? []];
     const [gone, came] = [was.filter(line => !is.includes(line)), is.filter(line => !was.includes(line))];
     if (gone.length || came.length) differs.push({ name: node.label || node.id, what: 'rows', before: gone.join('\n'), after: came.join('\n') });

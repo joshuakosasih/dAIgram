@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { fetchAiStatus, startRun, steerRun, stopRun, streamRun } from '../utils/aiClient'
 import { dropHandedMessage, handedMessage } from '../utils/chatHandoff'
 import type { AiEvent, AiStatus, Picture, StartedRun, Turn } from '../utils/aiClient'
+import { RunRating } from './RunRating'
+import type { RatedRun } from './RunRating'
+import type { SceneCopy } from '../utils/scenePicture'
 import { readPicture } from '../utils/picture'
 import { loadOwn, loadSource, saveOwn, saveSource } from '../utils/aiSettings'
 import type { OwnModel, Source } from '../utils/aiSettings'
@@ -29,6 +32,8 @@ interface Props {
   activeFrame: { id: string; name: string } | null
   /** Something to run in the chat as soon as it can: a comment's "Ask AI". Each request has a new id. */
   request: { id: number; text: string } | null
+  /** A copy of the canvas, or of one frame, for the pictures a rating can carry; null while it loads or updates wait. */
+  scene: (frame?: string) => SceneCopy | null
   onClose: () => void
 }
 
@@ -85,6 +90,9 @@ function toTurns(items: readonly Item[]): Turn[] {
   return pairs.flat()
 }
 
+const AFTER_WAIT_MS = 30_000
+const pause = (ms: number): Promise<unknown> => new Promise((resolve) => window.setTimeout(resolve, ms))
+
 const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
 
 // Your own key answers when chosen, and also when the server says it has no model; a failed status request says nothing.
@@ -101,7 +109,7 @@ const endRun = (run: LiveRun): void => { void run.started.then(({ runId }) => st
 // A closed or reloaded tab must not leave a run spending tokens.
 window.addEventListener('pagehide', () => liveRuns.forEach(endRun))
 
-export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Props): JSX.Element {
+export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose }: Props): JSX.Element {
   const base = canvasBaseOf(canvasId)
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [items, setItems] = useState<Item[]>(() => loadChat(canvasId))
@@ -122,6 +130,9 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
   const reading = useRef(new AbortController())
   const nextId = useRef(items.reduce((max, item) => Math.max(max, item.id), 0) + 1)
   const log = useRef<HTMLDivElement>(null)
+  const [rated, setRated] = useState<RatedRun | null>(null)
+  // Counts runs and new chats, so a picture taken late is never offered for a later one.
+  const turn = useRef(0)
 
   const add = (kind: Item['kind'], text: string): void => setItems((all) => [...all, { id: nextId.current++, kind, text }])
 
@@ -135,7 +146,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     return () => window.clearInterval(poll)
   }, [open])
 
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items, waiting])
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }) }, [items, waiting, rated])
   // Saved when a run starts and when it ends, not per streamed token; the server replays a run's events to whoever returns.
   useEffect(() => { if (!running) saveChat(canvasId, items) }, [items, running])
 
@@ -166,13 +177,20 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     else if (event.stopped) add('note', 'Stopped.')
   }
 
-  const follow = async (run: LiveRun): Promise<void> => {
+  // `asked` is what this drawer sent; a run it only came back to has no earlier picture, so it is not offered for rating.
+  const follow = async (run: LiveRun, asked?: { request: string; model: string; frame?: string; before: SceneCopy | null }): Promise<void> => {
     const { signal } = reading.current
+    const mine = turn.current
+    let started: StartedRun | null = null
+    let reply = ''
+    // Messages the run read on its way shaped what is rated; one it never read did not.
+    const added: string[] = []
     setRunning(true)
     try {
-      const { runId } = await run.started
+      started = await run.started
+      const { runId } = started
       let finished = false
-      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; onEvent(event) }, signal)
+      await streamRun(base, runId, (event) => { if (event.type === 'done' || event.type === 'error') finished = true; if (event.type === 'text') reply += event.text; if (event.type === 'steer' && event.read) added.push(event.text); onEvent(event) }, signal)
       if (!finished) add('error', 'The connection to the run was lost.')
     } catch (error) {
       if (!signal.aborted) add('error', (error as Error).message)
@@ -183,6 +201,18 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     setWaiting([])
     setRunning(false)
     refreshStatus()
+    const url = started?.ratingUrl
+    if (!asked || !url) return
+    // The last changes arrive over the WebSocket, which may trail the end of the run.
+    await pause(1000)
+    let after = scene(asked.frame)
+    // Updates wait while the user draws or types. If that outlasts this, the run is rated without pictures.
+    for (let waited = 0; asked.before && !after && waited < AFTER_WAIT_MS && !signal.aborted; waited += 250) {
+      await pause(250)
+      after = scene(asked.frame)
+    }
+    if (signal.aborted || mine !== turn.current) return
+    setRated({ id: started!.runId, url, request: [asked.request, ...added].join('\n'), reply, model: asked.model, before: asked.before, after })
   }
 
   useEffect(() => {
@@ -225,11 +255,15 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
     const asked: Item = { id: nextId.current++, kind: 'user', text: said, ...(attached ? { picture: true } : {}) }
     setItems((all) => [...all, asked])
     saveChat(canvasId, [...items, asked])
-    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, said, override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined, history, attached ?? undefined) }
+    const frame = override === undefined && onlyFrame && activeFrame ? activeFrame.id : undefined
+    const sent = { request: said, model: (useOwn ? own?.model : status?.model) ?? '', frame, before: scene(frame) }
+    turn.current += 1
+    setRated(null)
+    const run: LiveRun = { base, started: startRun(base, useOwn ? own : null, said, frame, history, attached ?? undefined) }
     // A run that never started has not used the picture.
     if (attached) run.started.catch(() => setPicture((later) => later ?? attached))
     liveRuns.set(canvasId, run)
-    await follow(run)
+    await follow(run, sent)
   }
 
   // A request is decided on a status asked for now (polling stops while the drawer is closed), and run from the next
@@ -305,7 +339,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
         <strong>AI chat</strong>
         <span className="ai-model">{useOwn && own ? `${own.model} (your key)` : status?.enabled ? status.model : ''}</span>
         <button className="btn-secondary" onClick={() => setConnecting((on) => !on)} aria-pressed={connecting} disabled={status !== null && !ready} title="Change who answers, or connect your own agent">Connect</button>
-        <button className="btn-secondary" onClick={() => { setItems([]); unattach() }} disabled={running || items.length === 0}>New chat</button>
+        <button className="btn-secondary" onClick={() => { setItems([]); unattach(); turn.current += 1; setRated(null) }} disabled={running || items.length === 0}>New chat</button>
         <button className="btn-secondary" onClick={onClose} aria-label="Close AI chat">×</button>
       </div>
 
@@ -317,6 +351,7 @@ export function AiDrawer({ canvasId, open, activeFrame, request, onClose }: Prop
         {items.length === 0 && ready && <p className="ai-empty">Ask for a change to the canvas. It reads the canvas each time, so earlier shapes need no explaining.</p>}
         {items.map((item) => <div key={item.id} className={`ai-item ai-${item.kind}`}>{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}{item.picture && <small className="ai-pictured">with a picture</small>}</div>)}
         {waiting.map((text, i) => <div key={i} className="ai-item ai-user ai-waiting">{text}<small>read at the next step</small></div>)}
+        {rated && !running && <RunRating key={rated.id} run={rated} />}
       </div>
 
       {busyElsewhere && <p className="ai-note">Another run is in progress; wait for it to finish.</p>}

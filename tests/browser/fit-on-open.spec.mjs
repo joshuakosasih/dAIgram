@@ -23,6 +23,12 @@ test.describe('a canvas opened with content past the screen', () => {
     await openWith(page, request, [rect('a', 0, 0), rect('b', 400, 200)]);
     await expect.poll(() => zoom(page)).toBe(100);
   });
+
+  test('is zoomed out when it is all in one frame', async ({ page, request }) => {
+    const box = { ...rect('f', 0, 0), type: 'frame', width: 3000, height: 1800, name: 'db' };
+    await openWith(page, request, [box, { ...rect('a', 40, 40), frameId: 'f' }]);
+    await expect.poll(() => zoom(page)).toBeLessThan(100);
+  });
 });
 
 const red = [255, 0, 0];
