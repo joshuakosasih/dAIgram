@@ -38,7 +38,7 @@ import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
 import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
 import { watermarkPng } from './utils/watermarkPng'
-import { actionTarget, groupEvidenceTarget, hasTextBackground, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
+import { actionTarget, groupEvidenceTarget, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -2021,8 +2021,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               locked={locked}
               inPanel={!!panelSlot}
               subtext={isText || actionable.type === 'arrow' || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
-              background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
-              backgroundFill={isText ? textBackgroundFill(sceneElements, actionable) : undefined}
+              background={isText ? textBackgroundFill(sceneElements, actionable) ?? null : undefined}
               canvasFill={viewState.viewBackgroundColor}
               evidence={evidenceOf(actionable)}
               sourceTemplate={evidenceTemplate}

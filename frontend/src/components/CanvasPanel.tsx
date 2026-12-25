@@ -32,17 +32,17 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   const [menuId, setMenuId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<'canvas' | 'folder' | null>(null)
   const [creatingNow, setCreatingNow] = useState(false)
   const [movingId, setMovingId] = useState<string | null>(null)
   const [newFolder, setNewFolder] = useState<string | null>(null)
-  const [addingFolder, setAddingFolder] = useState(false)
   const [closed, setClosed] = useState(() => new Set(readClosed()))
 
   const saveClosed = (next: Set<string>): void => {
     setClosed(next)
     try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...next])) } catch { /* storage may be off */ }
   }
+  const reveal = (folder: string): void => { if (closed.has(folder)) saveClosed(new Set([...closed].filter((name) => name !== folder))) }
   const openMenu = (id: string | null): void => { setMenuId(id); setMovingId(null); setNewFolder(null) }
 
   // The open canvas is shown when the panel appears, even in a folder that was closed.
@@ -51,7 +51,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
     if (revealed.current || canvases.length === 0) return
     revealed.current = true
     const folder = canvases.find((canvas) => canvas.id === currentId)?.folder
-    if (folder && closed.has(folder)) saveClosed(new Set([...closed].filter((name) => name !== folder)))
+    if (folder) reveal(folder)
   }, [canvases])
 
   const refresh = (): void => {
@@ -70,25 +70,16 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
 
   // A second Enter before the switch would make a second canvas.
   const create = (): Promise<void> => run(async () => {
-    if (!draft.trim() || creatingNow) return
+    const name = draft.trim()
+    if (!name || creatingNow) return
     setCreatingNow(true)
     try {
-      open((await createCanvas(draft.trim())).id)
-    } catch (e) {
-      setCreatingNow(false)
-      throw e
-    }
-  })
-
-  // A folder is only a canvas's field, so a new one starts with a canvas in it.
-  const createFolder = (): Promise<void> => run(async () => {
-    if (!draft.trim() || creatingNow) return
-    setCreatingNow(true)
-    try {
+      if (creating === 'canvas') return open((await createCanvas(name)).id)
+      // A folder is only a canvas's field, so a new one starts with a canvas in it.
       const { id } = await createCanvas('Untitled')
       // A canvas that never reached the folder would sit unseen, one more for each retry.
-      await moveCanvas(id, draft.trim()).catch(async (e) => { await deleteCanvas(id).catch(() => {}); throw e })
-      if (closed.has(draft.trim())) saveClosed(new Set([...closed].filter((name) => name !== draft.trim())))
+      await moveCanvas(id, name).catch(async (e) => { await deleteCanvas(id).catch(() => {}); throw e })
+      reveal(name)
       open(id)
     } catch (e) {
       setCreatingNow(false)
@@ -112,7 +103,7 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
   const move = (id: string, folder: string): Promise<void> => run(async () => {
     await moveCanvas(id, folder)
     // Where it went has to be visible.
-    if (closed.has(folder.trim())) saveClosed(new Set([...closed].filter((name) => name !== folder.trim())))
+    reveal(folder.trim())
     openMenu(null)
     refresh()
   })
@@ -224,22 +215,22 @@ export function CanvasPanel({ currentId, readOnly, frames, onHide, onList, onSwi
         ))}
       </ul>
       {error && <div className="canvas-error" role="alert">{error}</div>}
-      {creating || addingFolder ? (
+      {creating ? (
         <input
           className="canvas-input"
-          aria-label={addingFolder ? 'New folder name' : 'New canvas name'}
-          placeholder={addingFolder ? 'Folder name, then Enter' : 'Name, then Enter'}
+          aria-label={creating === 'folder' ? 'New folder name' : 'New canvas name'}
+          placeholder={creating === 'folder' ? 'Folder name, then Enter' : 'Name, then Enter'}
           maxLength={80}
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') void (addingFolder ? createFolder() : create()); if (e.key === 'Escape') { setCreating(false); setAddingFolder(false) } }}
-          onBlur={() => { setCreating(false); setAddingFolder(false) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') void create(); if (e.key === 'Escape') setCreating(null) }}
+          onBlur={() => setCreating(null)}
         />
       ) : (
         <div className="canvas-adds">
-          <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setCreating(true) }}>+ New canvas</button>
-          <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setAddingFolder(true) }} title="Start a folder, with a new canvas in it">+ New folder</button>
+          <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setCreating('canvas') }}>+ New canvas</button>
+          <button className="btn-secondary canvas-new" onClick={() => { setDraft(''); setCreating('folder') }} title="Start a folder, with a new canvas in it">+ New folder</button>
         </div>
       )}
     </aside>

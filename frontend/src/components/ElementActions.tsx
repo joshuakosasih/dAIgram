@@ -16,8 +16,8 @@ interface Props {
   inPanel: boolean
   /** A shape can carry a subtext (its text, empty for none); a text can have a background. The other is undefined. */
   subtext?: string
-  background?: boolean
-  backgroundFill?: string
+  /** A text background's colour, null for a text with none. */
+  background?: string | null
   /** The canvas's own colour, the first choice of background. */
   canvasFill: string
   evidence?: EvidenceInfo
@@ -47,7 +47,7 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, backgroundFill, canvasFill, evidence, sourceTemplate, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, evidence, sourceTemplate, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [copied, setCopied] = useState(false)
@@ -96,13 +96,13 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
       {subtext !== undefined && <SubtextField key={id} value={subtext} onCommit={onSubtext} />}
       {background !== undefined && (
         <label className="element-toggle" title="Fill a box behind the text, so it can be read over anything">
-          <input type="checkbox" checked={background} onChange={(event) => onBackground(event.target.checked)} /> Text background
+          <input type="checkbox" checked={background !== null} onChange={(event) => onBackground(event.target.checked)} /> Text background
         </label>
       )}
-      {background && (
+      {typeof background === 'string' && (
         <div className="element-fills" role="group" aria-label="Background colour">
           {([['Canvas colour', canvasFill], ...BACKGROUNDS.filter(([, fill]) => fill !== canvasFill)] as const).map(([name, fill]) => (
-            <button key={name} style={{ background: fill }} aria-label={name} title={name} aria-pressed={backgroundFill === fill} onClick={() => onBackground(true, fill)} />
+            <button key={name} style={{ background: fill }} aria-label={name} title={name} aria-pressed={background === fill} onClick={() => onBackground(true, fill)} />
           ))}
         </div>
       )}

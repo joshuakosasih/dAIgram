@@ -3,7 +3,7 @@ import { shapeShift, SUBTEXT_GAP } from './shapeLabels'
 import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
 
-// A subtext is a text that follows its shape; a text background is a canvas-coloured box the text is the label of.
+// A subtext is a text that follows its shape; a text background is a box the text is the label of.
 
 const SUBTEXT_SIZE = 14
 const SUBTEXT_COLOUR = '#868e96'
@@ -197,7 +197,6 @@ export function withSubtextsFollowing(elements: readonly ExcalidrawElement[]): E
 
 const namesBackground = (text: ExcalidrawElement): boolean => typeof data(text).textBackground === 'string'
 
-export const hasTextBackground = (elements: readonly ExcalidrawElement[], text: ExcalidrawElement): boolean => namesBackground(text) || !!backgroundOf(elements, text)
 
 const boxRect = (text: ExcalidrawElement) => ({ x: text.x - PAD_X, y: text.y - PAD_Y, width: text.width + 2 * PAD_X, height: text.height + 2 * PAD_Y })
 
