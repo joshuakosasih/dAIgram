@@ -114,6 +114,7 @@ test('a message sent before the canvas has loaded offers no pictures', async ({ 
   await page.route('**/api/ai/status', route => route.fulfill({ json: { enabled: true, provider: 'openai-compatible', model: 'test-model', busy: false } }));
   await page.route('**/api/ai/runs', async route => { await route.fulfill({ status: 202, json: { runId: 'run1', ratingUrl: '/ratings' } }); loaded(); });
   await page.route('**/api/ai/runs/*/events', route => route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse([{ type: 'text', text: 'Added a box.' }, { type: 'done', steps: 1, stopped: false }]) }));
+  await page.route('**/ratings', route => route.fulfill({ status: 201, json: {} }));
   await page.goto('/');
   await rating(page).getByRole('button', { name: 'Good' }).click();
   await expect(rating(page)).toContainText('not available for this run');
