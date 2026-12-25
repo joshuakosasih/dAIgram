@@ -644,6 +644,8 @@
         .file-menu-list { right: auto; left: 0; }
         /* In view mode Excalidraw still draws the island of its hidden bottom toolbar: an empty white bar. */
         .excalidraw .App-bottom-bar > .Island:not(:has(button:not([data-testid="main-menu-trigger"]))) { display: none; }
+        /* "Scroll back to content" sits in the same island: keep the button, drop the bar behind it. */
+        .excalidraw .App-bottom-bar > .Island:not(:has(button:not([data-testid="main-menu-trigger"], .scroll-back-to-content))) { background: none; box-shadow: none; }
         /* Excalidraw draws its default hamburger when no MainMenu is given; its items are in the File menu. */
         .app [data-testid="main-menu-trigger"] { display: none !important; }
         .app[data-theme="dark"] .compact-bar { background: #1f1f25; }
