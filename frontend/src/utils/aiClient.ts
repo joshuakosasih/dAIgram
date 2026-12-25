@@ -33,8 +33,13 @@ export async function fetchAiStatus(base: string): Promise<AiStatus> {
   return response.json()
 }
 
+export interface StartedRun {
+  runId: string
+  ratingUrl?: string
+}
+
 // The server's own message (busy, bad frame, not configured) is what the user needs to see.
-export async function startRun(base: string, own: OwnModel | null, message: string, frame: string | undefined, history: Turn[], picture?: Picture): Promise<string> {
+export async function startRun(base: string, own: OwnModel | null, message: string, frame: string | undefined, history: Turn[], picture?: Picture): Promise<StartedRun> {
   const response = await fetch(`${base}/api/ai/runs`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...ownHeaders(own) },
@@ -42,7 +47,7 @@ export async function startRun(base: string, own: OwnModel | null, message: stri
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.error ?? `The run could not start (${response.status})`)
-  return body.runId
+  return { runId: body.runId, ratingUrl: body.ratingUrl }
 }
 
 // Not EventSource: it reconnects on its own, and a reconnect would replay the whole run into the chat again.

@@ -413,6 +413,17 @@
         .ai-picture { display: flex; align-items: flex-start; gap: 6px; }
         .ai-picture img { max-width: 160px; max-height: 90px; border: 1px solid #ced4da; border-radius: 6px; }
         .ai-pictured { display: block; opacity: 0.6; }
+        /* The log is a flex column that scrolls: the panel must keep its height, not be squeezed. */
+        .ai-rating { flex: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+        .ai-rating p { margin: 0; opacity: 0.75; }
+        .ai-rating-thumbs { display: flex; align-items: center; gap: 6px; }
+        .ai-rating-thumbs button[aria-pressed="true"] { outline: 2px solid #1971c2; }
+        .ai-rating textarea, .ai-rating img { box-sizing: border-box; }
+        .ai-rating textarea { font: inherit; resize: vertical; padding: 6px; }
+        .ai-rating button { align-self: flex-start; }
+        .ai-rating-pictures { display: flex; gap: 8px; }
+        .ai-rating-pictures figure { flex: 1; min-width: 0; margin: 0; }
+        .ai-rating-pictures img { width: 100%; height: 110px; object-fit: contain; background: #fff; border: 1px solid #ced4da; border-radius: 6px; }
 
         .comment-panel-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
         .comment-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

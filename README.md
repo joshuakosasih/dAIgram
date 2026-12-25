@@ -303,6 +303,7 @@ The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest
 | `DAIGRAM_PNG_WORKER_TIMEOUT_MS` | Timeout for the isolated PNG rasterizer, in milliseconds | `120000` |
 | `DAIGRAM_DATA_DIR` | Optional local durable-state directory | (unset; in-memory) |
 | `DAIGRAM_EVIDENCE_URL` | Where the page opens the source of evidence: a URL with `{file}`, `{start}`, `{end}`, `{commit}` | (none) |
+| `DAIGRAM_AI_RATING_URL` | Where the page posts a thumbs up or down on an AI chat run. After a run the chat offers both; nothing is sent until **Send**, which POSTs JSON `{rating: "up"\|"down", model, comment?, request?, reply?, before?, after?}` (`before` and `after` are base64 PNGs of the canvas, or of the frame the run was held to, included only if ticked; `null` for an empty one). Same rules as `DAIGRAM_FEEDBACK_URL` | (none: no thumbs) |
 | `DAIGRAM_FEEDBACK_URL` | Where the Feedback dialog's **Send** posts a report (see [Multiple canvases](#multiple-canvases)) | (none: no Send button) |
 | `DAIGRAM_TUTORIAL` | `off` skips the Tutorial canvas of a first start | (on) |
 | `DAIGRAM_SHARE_UPLOAD_URL` | Where `share` uploads the encrypted scene (an excalidraw-json `POST` endpoint) | `https://json.excalidraw.com/api/v2/post/` |

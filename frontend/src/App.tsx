@@ -55,6 +55,7 @@ import { canvasBaseOf } from './utils/canvasPath'
 import { HeaderMenu } from './components/HeaderMenu'
 import { openSceneFile, saveSceneFile, showHelp, showSearch } from './utils/fileActions'
 import { ExportDialog } from './components/ExportDialog'
+import { copyScene } from './utils/scenePicture'
 import { FeedbackDialog } from './components/FeedbackDialog'
 import type { MenuItem } from './utils/fileActions'
 import { CanvasPanel } from './components/CanvasPanel'
@@ -1990,6 +1991,10 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
           open={aiOpen}
           activeFrame={frames.find((f) => f.id === activeFrame) ?? null}
           request={aiRequest}
+          scene={(frame) => {
+            const api = excalidrawAPIRef.current
+            return api ? copyScene(api.getSceneElements(), api.getFiles(), frame) : null
+          }}
           onClose={() => setAiOpen(false)}
         />}
       </div>
