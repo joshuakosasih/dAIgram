@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { evidenceReference, evidenceUrl, sourceTarget } from '../utils/evidence'
 import type { EvidenceInfo } from '../utils/evidence'
 
@@ -101,11 +101,19 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
   const sourceUrl = evidence ? evidenceUrl(sourceTemplate, evidence) : null
   const evidenceRow = evidence && (
     <div className="element-evidence" aria-label="Evidence">
-      <span className="evidence-grade" data-grade={evidence.grade}>{evidence.grade}</span>
-      {reference && <code>{reference}</code>}
-      {evidence.symbol && <span>{evidence.symbol}</span>}
-      {evidence.commit && <span title={evidence.commit}>at {evidence.commit.slice(0, 7)}</span>}
-      {evidence.quote && <blockquote className="evidence-quote">{evidence.quote}</blockquote>}
+      <div className="evidence-head">
+        <span className="evidence-grade" data-grade={evidence.grade}>{evidence.grade}</span>
+        {evidence.commit && <span className="evidence-commit" title={evidence.commit}>at {evidence.commit.slice(0, 7)}</span>}
+      </div>
+      {/* A long path wraps after a slash, not in the middle of a name. */}
+      {evidence.file && (
+        <code className="evidence-file">
+          {evidence.file.split('/').map((part, i) => <Fragment key={i}>{i > 0 && <>/<wbr /></>}{part}</Fragment>)}
+          <wbr /><span className="evidence-lines">{reference.slice(evidence.file.length)}</span>
+        </code>
+      )}
+      {evidence.symbol && <code className="evidence-symbol">{evidence.symbol}</code>}
+      {evidence.quote && <pre className="evidence-quote" title={evidence.quote}>{evidence.quote}</pre>}
       {sourceUrl && <a className="btn-secondary evidence-open" href={sourceUrl} target={sourceTarget(sourceUrl)} rel="noopener noreferrer">Open source</a>}
       {reference && <button className="btn-secondary" onClick={() => { void navigator.clipboard?.writeText(reference); setReferenceCopied(true) }} title="Copy the file and lines">{referenceCopied ? 'Copied' : 'Copy reference'}</button>}
     </div>

@@ -51,6 +51,7 @@ import { renderScene, RenderError, MAX_SCALE, maxDimension } from './core/render
 import { cleanWatermark, WATERMARK_MAX_LENGTH } from './core/watermark.js';
 import { assertDataUrls, ImageSourceError } from './core/image-sources.js';
 import { compareDiagrams } from './core/diagram-compare.js';
+import { checkEvidence, summarizeEvidence } from './core/evidence.js';
 import { findFrame, inFrame, listFrames } from './core/frames.js';
 import { convertMermaid, MermaidInputError } from './core/render/excalidraw-node/mermaid.js';
 import { parseMermaidConfig, describeConfigError } from './core/mermaid-config.js';
@@ -1902,6 +1903,26 @@ app.post('/api/compare', async (req: Request, res: Response) => {
   }
 });
 
+const evidenceCheckSchema = z.object({ files: z.record(z.string(), z.string()), frame: z.string().optional() });
+
+// The evidence check for a caller that holds the files itself: nothing is read from this machine's disk.
+app.post('/api/evidence/check', (req: Request, res: Response) => {
+  const parsed = evidenceCheckSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ success: false, error: 'give "files": the text of each file the evidence names, by its path' });
+  const { files, frame } = parsed.data;
+  let elements = Array.from(req.canvas.elements.values());
+  if (frame !== undefined) {
+    try {
+      const found = findFrame(listFrames(elements), frame);
+      elements = elements.filter(e => inFrame(e, found));
+    } catch (error) {
+      return res.status(404).json({ success: false, error: (error as Error).message });
+    }
+  }
+  const byPath = new Map(Object.entries(files).map(([file, text]) => [path.posix.normalize(file), text]));
+  res.json({ success: true, ...summarizeEvidence(checkEvidence(elements, file => byPath.get(path.posix.normalize(file)))) });
+});
+
 // Snapshots: list
 app.get('/api/snapshots', (req: Request, res: Response) => {
   const canvas = req.canvas;
@@ -2032,6 +2053,7 @@ app.get('/api/sync/status', (req: Request, res: Response) => {
 
 // Error handling middleware
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+  if ((err as { type?: string }).type === 'entity.too.large') return res.status(413).json({ success: false, error: 'The request body is over the 10 MB limit' });
   logger.error('Unhandled error:', err);
   res.status(500).json({
     success: false,
