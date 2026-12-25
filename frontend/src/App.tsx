@@ -1993,7 +1993,8 @@ function App({ canvasId, readOnly, navLinks, locked: userLocked, onLockedChange,
           request={aiRequest}
           scene={(frame) => {
             const api = excalidrawAPIRef.current
-            return api ? copyScene(api.getSceneElements(), api.getFiles(), frame) : null
+            const complete = !!api && sceneLoadStatusRef.current === 'ready' && deferredSceneMessagesRef.current.length === 0 && !flushingDeferredRef.current
+            return complete ? copyScene(api.getSceneElements(), api.getFiles(), frame) : null
           }}
           onClose={() => setAiOpen(false)}
         />}

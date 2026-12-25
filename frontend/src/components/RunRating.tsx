@@ -27,7 +27,8 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
   const panel = useRef<HTMLDivElement>(null)
   // The panel opens at the foot of a short, scrolling log: without this, Send is out of sight on a phone.
   useEffect(() => { if (rating) panel.current?.scrollIntoView({ block: 'end' }) }, [rating, withPictures, pictures, error])
-  const changed = run.before !== null && run.after !== null && !sameScene(run.before, run.after)
+  const known = run.before !== null && run.after !== null
+  const changed = known && !sameScene(run.before!, run.after!)
 
   useEffect(() => {
     if (!withPictures || pictures || !run.before || !run.after) return
@@ -81,7 +82,7 @@ export function RunRating({ run }: { run: RatedRun }): JSX.Element {
           <label><input type="checkbox" checked={withText} onChange={(event) => setWithText(event.target.checked)} /> Include my message and the reply</label>
           {changed
             ? <label><input type="checkbox" checked={withPictures} onChange={(event) => { setWithPictures(event.target.checked); setError('') }} /> Include pictures of the canvas before and after</label>
-            : <p>This run changed nothing on the canvas, so there are no pictures to add.</p>}
+            : <p>{known ? 'This run changed nothing on the canvas, so there are no pictures to add.' : 'Pictures of the canvas are not available for this run.'}</p>}
           {withPictures && (pictures
             ? <div className="ai-rating-pictures">
                 {(['before', 'after'] as const).map((side) => (

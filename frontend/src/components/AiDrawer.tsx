@@ -30,7 +30,7 @@ interface Props {
   activeFrame: { id: string; name: string } | null
   /** Something to run in the chat as soon as it can: a comment's "Ask AI". Each request has a new id. */
   request: { id: number; text: string } | null
-  /** A copy of what is on the canvas, or in one frame of it, for the pictures a rating can carry. */
+  /** A copy of the canvas, or of one frame, for the pictures a rating can carry; null while it loads or updates wait. */
   scene: (frame?: string) => SceneCopy | null
   onClose: () => void
 }
@@ -83,6 +83,9 @@ function toTurns(items: readonly Item[]): Turn[] {
   while (pairs.length * 2 > MAX_HISTORY_TURNS || size() > MAX_HISTORY_CHARS) pairs.shift()
   return pairs.flat()
 }
+
+const AFTER_WAIT_MS = 30_000
+const pause = (ms: number): Promise<unknown> => new Promise((resolve) => window.setTimeout(resolve, ms))
 
 const BUSY_NOTE = 'A run is in progress; ask again when it finishes.'
 
@@ -176,9 +179,15 @@ export function AiDrawer({ canvasId, open, activeFrame, request, scene, onClose 
     const url = started?.ratingUrl
     if (!asked || !url) return
     // The last changes arrive over the WebSocket, which may trail the end of the run.
-    await new Promise((resolve) => window.setTimeout(resolve, 1000))
+    await pause(1000)
+    let after = scene(asked.frame)
+    // Updates wait while the user draws or types. If that outlasts this, the run is rated without pictures.
+    for (let waited = 0; asked.before && !after && waited < AFTER_WAIT_MS && !signal.aborted; waited += 250) {
+      await pause(250)
+      after = scene(asked.frame)
+    }
     if (signal.aborted || mine !== turn.current) return
-    setRated({ id: started!.runId, url, request: asked.request, reply, model: asked.model, before: asked.before, after: scene(asked.frame) })
+    setRated({ id: started!.runId, url, request: asked.request, reply, model: asked.model, before: asked.before, after })
   }
 
   useEffect(() => {
