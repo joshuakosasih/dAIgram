@@ -1,6 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
-import { evidenceReference, evidenceUrl, sourceTarget } from '../utils/evidence'
-import type { EvidenceInfo } from '../utils/evidence'
+import { useEffect, useState } from 'react'
 
 export interface FrameChoice { id: string; name: string }
 
@@ -15,9 +13,6 @@ interface Props {
   /** A shape can carry a subtext (its text, empty for none); a text can have a background. The other is undefined. */
   subtext?: string
   background?: boolean
-  evidence?: EvidenceInfo
-  /** The host's address for sources, if it has one. */
-  sourceTemplate: string | null
   onCopyLink: () => void
   onSetLink: (link: string | null) => void
   onSubtext: (text: string) => void
@@ -42,14 +37,12 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, evidence, sourceTemplate, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [copied, setCopied] = useState(false)
   const [problem, setProblem] = useState('')
-  const [referenceCopied, setReferenceCopied] = useState(false)
   useEffect(() => { setEditing(false); setValue(link ?? ''); setProblem('') }, [id, link])
-  useEffect(() => setReferenceCopied(false), [id])
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 1500)
@@ -97,36 +90,12 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
     </>
   )
 
-  const reference = evidence ? evidenceReference(evidence) : ''
-  const sourceUrl = evidence ? evidenceUrl(sourceTemplate, evidence) : null
-  const evidenceRow = evidence && (
-    <div className="element-evidence" aria-label="Evidence">
-      <div className="evidence-head">
-        <span className="evidence-grade" data-grade={evidence.grade}>{evidence.grade}</span>
-        {evidence.commit && <span className="evidence-commit" title={evidence.commit}>at {evidence.commit.slice(0, 7)}</span>}
-      </div>
-      {/* A long path wraps after a slash, not in the middle of a name. */}
-      {evidence.file && (
-        <code className="evidence-file">
-          {evidence.file.split('/').map((part, i) => <Fragment key={i}>{i > 0 && <>/<wbr /></>}{part}</Fragment>)}
-          <wbr /><span className="evidence-lines">{reference.slice(evidence.file.length)}</span>
-        </code>
-      )}
-      {evidence.symbol && <code className="evidence-symbol">{evidence.symbol}</code>}
-      {evidence.quote && <pre className="evidence-quote" title={evidence.quote}>{evidence.quote}</pre>}
-      {sourceUrl && <a className="btn-secondary evidence-open" href={sourceUrl} target={sourceTarget(sourceUrl)} rel="noopener noreferrer">Open source</a>}
-      {reference && <button className="btn-secondary" onClick={() => { void navigator.clipboard?.writeText(reference); setReferenceCopied(true) }} title="Copy the file and lines">{referenceCopied ? 'Copied' : 'Copy reference'}</button>}
-    </div>
-  )
-
   return (
     <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
       {inPanel && <h3 aria-hidden="true">Link</h3>}
       {linkRow}
       {hasText && inPanel && <h3 aria-hidden="true">Text</h3>}
       {textRow}
-      {evidenceRow && inPanel && <h3 aria-hidden="true">Evidence</h3>}
-      {evidenceRow}
     </div>
   )
 }
