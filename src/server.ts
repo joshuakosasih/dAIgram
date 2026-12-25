@@ -2040,6 +2040,7 @@ app.get('/api/sync/status', (req: Request, res: Response) => {
 
 // Error handling middleware
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+  if ((err as { type?: string }).type === 'entity.too.large') return res.status(413).json({ success: false, error: 'The request body is over the 10 MB limit' });
   logger.error('Unhandled error:', err);
   res.status(500).json({
     success: false,

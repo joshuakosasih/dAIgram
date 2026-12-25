@@ -48,21 +48,45 @@ function distance(point: Point, a: Point, b: Point): number {
   return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy)
 }
 
-const onLine = (e: ExcalidrawElement, point: Point, reach: number): boolean =>
-  drawnPath(e).some((p, i, path) => i > 0 && distance(point, path[i - 1]!, p) <= reach)
+const isLinear = (e: ExcalidrawElement): boolean => e.type === 'arrow' || e.type === 'line'
+
+/** A closed line with a fill is drawn as a shape (the body of a database, a polygon), and covers what is under it. */
+function isFilled(e: ExcalidrawElement): boolean {
+  const path = pathOf(e)
+  const [first, last] = [path[0], path[path.length - 1]]
+  return e.type === 'line' && e.backgroundColor !== 'transparent' && path.length > 2 && Math.hypot(first!.x - last!.x, first!.y - last!.y) <= 8
+}
+
+/** How far the point is from the line as drawn: a turned one is turned about the middle of its points. */
+function lineDistance(e: ExcalidrawElement, point: Point): number {
+  const path = drawnPath(e)
+  const xs = pathOf(e).map((p) => p.x)
+  const ys = pathOf(e).map((p) => p.y)
+  const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+  const [sin, cos] = [Math.sin(-e.angle), Math.cos(-e.angle)]
+  const at = { x: cx + (point.x - cx) * cos - (point.y - cy) * sin, y: cy + (point.x - cx) * sin + (point.y - cy) * cos }
+  return Math.min(...path.slice(1).map((p, i) => distance(at, path[i]!, p)))
+}
 
 /**
  * The evidence of the topmost shape or text under the point, or of a shape that wholly holds it (a table's card under its rows);
  * a label stands for its box. A shape on top with none hides what it only partly covers. An arrow or line with evidence within
- * `reach` of the point wins over a shape below it, and over a see-through one above it.
+ * `reach` of the point comes first, unless something filled or a picture covers it there; of several, the nearest.
  */
 export function evidenceAt(elements: readonly ExcalidrawElement[], point: Point, reach: number): ReturnType<typeof evidenceOf> {
   const byId = new Map(elements.map((e) => [e.id, e]))
-  const under = elements.filter((e) => !e.isDeleted && e.type !== 'frame' && e.type !== 'arrow' && e.type !== 'line' && inside(e, point) && shownAt(e, byId, point))
+  const under = elements.filter((e) => !e.isDeleted && e.type !== 'frame' && (!isLinear(e) || isFilled(e)) && inside(e, point) && shownAt(e, byId, point))
+  const covering = under.filter((e) => e.type === 'image' || e.backgroundColor !== 'transparent')
+  const above = covering.length ? elements.indexOf(covering[covering.length - 1]!) : -1
+  let nearest: { element: ExcalidrawElement; away: number } | undefined
+  for (const element of elements.slice(above + 1)) {
+    if (element.isDeleted || !isLinear(element) || !evidenceOf(element) || !shownAt(element, byId, point)) continue
+    const away = lineDistance(element, point)
+    // Later is higher in the stack, so it takes a tie.
+    if (away <= (nearest?.away ?? reach)) nearest = { element, away }
+  }
+  if (nearest) return evidenceOf(nearest.element)
   const top = under[under.length - 1]
-  const line = [...elements].reverse().find((e) => !e.isDeleted && (e.type === 'arrow' || e.type === 'line') && evidenceOf(e) && onLine(e, point, reach) && shownAt(e, byId, point))
-  const surface = top && 'containerId' in top && top.containerId ? byId.get(top.containerId) : top
-  if (line && (!top || surface?.backgroundColor === 'transparent' || elements.indexOf(line) > elements.indexOf(top))) return evidenceOf(line)
   if (!top) return undefined
   const own = (e: ExcalidrawElement) => evidenceOf(('containerId' in e && e.containerId ? byId.get(e.containerId) : undefined) ?? e)
   return own(top) ?? under.reverse().slice(1).filter((o) => o.frameId === top.frameId && holds(o, top)).map(own).find(Boolean)

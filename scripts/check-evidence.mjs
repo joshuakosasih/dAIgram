@@ -45,6 +45,13 @@ await check('a cited quote is looked for in the cited lines, whatever the spacin
   assert.equal(verifyEvidence({ grade: 'parsed', file: 'e.txt', lines: [1, 1] }, () => ''), 'lines-out-of-range', 'an empty file has no lines');
 });
 
+await check('a file many elements cite is read once', () => {
+  let reads = 0;
+  const elements = Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, type: 'rectangle', x: 0, y: 0, customData: { evidence: cited } }));
+  const { reports } = checkEvidence(elements, file => { reads += 1; return read(file); });
+  assert.deepEqual([reads, reports.every(r => r.status === 'ok')], [1, true]);
+});
+
 await check('a quote that proves little is called weak', () => {
   for (const weak of [')', 'x', 'else', '  // charge the order total', '<!-- pay -->']) assert.equal(isWeakQuote(weak), true, weak);
   for (const fine of ['return charge(order.total);', 'POST /orders', '# Payments', 'export function pay']) assert.equal(isWeakQuote(fine), false, fine);
@@ -196,6 +203,7 @@ try {
     assert.equal(report.problems.find(p => p.id === 'on-disk').status, 'file-missing');
     assert.equal((await post({ files: { 'sent/pay.ts': 'other' } })).problems.find(p => p.id === 'over-http').status, 'lines-out-of-range');
     assert.equal((await post({})).status, 400);
+    assert.equal((await post({ files: { 'big.txt': 'x'.repeat(11e6) } })).status, 413);
     assert.equal((await post({ files: {}, frame: 'nothing' })).status, 404);
   });
 } finally {

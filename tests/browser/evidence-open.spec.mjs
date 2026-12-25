@@ -187,3 +187,31 @@ test('Alt and a click on an arrow or its curve opens its source, and not away fr
   await altClick(page, 472, 691);
   expect(await opened(page)).toHaveLength(2);
 });
+
+test('Alt and a click on lines: hidden, turned, filled and close ones', async ({ page, request }) => {
+  await open(page, request, TEMPLATE);
+  const of = file => ({ customData: { evidence: { grade: 'cited', file, lines: [1, 1], commit: 'a1b2c3d4', quote: 'x' } } });
+  const across = (id, x, y) => ({ id, type: 'arrow', x, y, width: 200, height: 0, points: [[0, 0], [200, 0]] });
+  const square = { type: 'line', width: 100, height: 100, points: [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]], backgroundColor: '#99e9f2', fillStyle: 'solid' };
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await add(request, [
+    // An arrow passing under a database: its body is a filled line, its evidence on a see-through box over it.
+    { ...across('under', 650, 150), ...of('under.ts') },
+    { ...square, id: 'body', x: 700, y: 100 },
+    { id: 'db', type: 'rectangle', x: 700, y: 100, width: 100, height: 100, ...of('db.ts') },
+    { ...square, id: 'polygon', x: 900, y: 100, ...of('polygon.ts') },
+    // Turned a quarter, it is drawn down the page from (1000, 300) to (1000, 500).
+    { ...across('turned', 900, 400), angle: Math.PI / 2, ...of('turned.ts') },
+    { ...across('near', 400, 550), ...of('near.ts') },
+    { ...across('higher', 400, 560), ...of('higher.ts') }
+  ]);
+  await page.waitForTimeout(800);
+  const files = async () => (await opened(page)).map(url => url.match(/a1b2c3d4\/(.*)#/)[1]);
+  // The page is 52px below the top of the window.
+  await altClick(page, 725, 202);
+  await altClick(page, 950, 202);
+  await altClick(page, 1000, 382);
+  await altClick(page, 920, 452); // where it would be if it were not turned
+  await altClick(page, 450, 603);
+  expect(await files()).toEqual(['db.ts', 'polygon.ts', 'turned.ts', 'near.ts']);
+});
