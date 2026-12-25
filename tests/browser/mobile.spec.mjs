@@ -27,6 +27,7 @@ test('it starts locked, and Edit unlocks the drawing tools', async ({ page }) =>
   const rectangle = page.getByRole('radio', { name: 'Rectangle', exact: true });
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
   await expect(rectangle).toHaveCount(0);
+  await expect(page.locator('.App-bottom-bar > .Island')).toBeHidden();
   await page.getByRole('button', { name: 'Edit', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await expect(rectangle).toBeVisible();
