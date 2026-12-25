@@ -29,6 +29,8 @@ const crosses = (path, r) => path.slice(1).some((p, i) => {
 await check('a shape smaller than an arrow needs beside it still joins a larger one with a straight line', () => {
   const at = (x, y, width, height) => ({ x, y, width, height });
   assert.equal(routeOrthogonal(at(0, 0, 50, 20), at(200, -20, 160, 200), []).length, 2);
+  // A dragged shape sits at fractions, where the shared range can round to just under the shape's own side.
+  assert.equal(routeOrthogonal(at(0, 111.37583268362694, 50, 20), at(200, 91.37583268362694, 160, 200), []).length, 2);
 });
 
 await check('an arrow meets a diamond or an ellipse at the middle of a side, where it touches its box, and a straight line is kept when the middles line up', () => {

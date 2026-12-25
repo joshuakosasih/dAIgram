@@ -45,7 +45,7 @@ function port(rect: Rect, side: Side, other: Rect, round: boolean, otherRound: b
   // A sliver of a shared range would put the end on the corner, with no room to move it off another arrow's.
   const own = side % 2 === 1 ? rect.height : rect.width;
   const theirs = side % 2 === 1 ? other.height : other.width;
-  if (shared && shared[1] - shared[0] >= Math.min(SHARED_MIN, own, theirs) && !round) {
+  if (shared && shared[1] - shared[0] >= Math.min(SHARED_MIN, own, theirs) - 0.01 && !round) {
     // A round neighbour is met at its middle, if that is within the shared range, so a straight arrow can reach it.
     const aim = side % 2 === 1 ? other.y + other.height / 2 : other.x + other.width / 2;
     along = otherRound && aim >= shared[0] && aim <= shared[1] ? aim : (shared[0] + shared[1]) / 2;
