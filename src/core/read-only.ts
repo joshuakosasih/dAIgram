@@ -14,6 +14,7 @@ const ALLOWED = new Set([
   'GET /api/files',
   'GET /api/evidence',
   'GET /api/nav',
+  'GET /api/export/options',
   'POST /api/export/image',
 ]);
 

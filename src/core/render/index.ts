@@ -7,11 +7,13 @@ import {
   collectFontEntriesFromSvg,
   fontFaceCss,
   fontFilesFor,
+  getFontEntry,
   needsSystemFonts,
   rewriteFontFamilies,
   withEmbeddedSvgFonts,
   substitutedFamilies
 } from './fonts.js';
+import { cleanWatermark, watermarkSvg } from '../watermark.js';
 
 // Headless renderer: expanded Excalidraw scene in, SVG text or PNG out. No
 // browser involved — Excalidraw's own exporter runs under jsdom (see
@@ -33,6 +35,7 @@ export interface RenderOptions {
   embedFonts?: boolean;           // SVG only: inline @font-face, default true
   embedScene?: boolean;           // PNG only: include the editable scene, default false
   systemFonts?: boolean;          // PNG only: let resvg use machine fonts; default auto (non-Latin text)
+  watermark?: string;             // a line under the picture; '' for none, default DAIGRAM_WATERMARK
 }
 
 export interface RenderableScene {
@@ -104,7 +107,8 @@ export function validateRenderOptions(options: RenderOptions): Required<Omit<Ren
     embedScene: options.embedScene ?? false,
     elementIds: options.elementIds,
     frameId: options.frameId,
-    systemFonts: options.systemFonts
+    systemFonts: options.systemFonts,
+    watermark: cleanWatermark(options.watermark ?? process.env.DAIGRAM_WATERMARK)
   };
 }
 
@@ -187,8 +191,13 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     padding: options.padding,
     exportingFrame
   });
-
+  // The scene's fonts are collected before the watermark's is in the SVG, or it would stand in for the default.
   const fontEntries = withEmbeddedSvgFonts(collectFontEntriesFromSvg(svg), svg);
+  if (options.watermark) {
+    svg = watermarkSvg(svg, options.watermark);
+    const own = getFontEntry(2);
+    if (!fontEntries.some(entry => entry.id === own.id)) fontEntries.push(own);
+  }
   svg = rewriteFontFamilies(svg, fontEntries);
   warnings.push(...substitutedFamilies(fontEntries));
 
@@ -221,7 +230,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
     }
     warnings.push(`scale reduced to ${scale} so the image stays within ${limit}px`);
   }
-  const loadSystemFonts = options.systemFonts ?? needsSystemFonts(elements);
+  const loadSystemFonts = options.systemFonts ?? needsSystemFonts([...elements, { type: 'text', text: options.watermark }]);
   if (loadSystemFonts && options.systemFonts === undefined) {
     warnings.push('non-Latin text detected: system fonts were used, so output may differ across machines');
   }
@@ -240,7 +249,7 @@ export async function renderScene(scene: RenderableScene, rawOptions: RenderOpti
       gridSize: scene.appState?.gridSize ?? null
     }, exportingFrame, scene.elements);
     // Excalidraw keeps none of the export options in a scene: recorded here, `edit` can draw the same picture again.
-    const picture = { scale: options.scale, padding: options.padding, background: options.background, dark: options.dark, ...(exportingFrame ? { frameId: exportingFrame.id } : {}) };
+    const picture = { scale: options.scale, padding: options.padding, background: options.background, dark: options.dark, ...(options.watermark ? { watermark: options.watermark } : {}), ...(exportingFrame ? { frameId: exportingFrame.id } : {}) };
     const frame = typeof exportingFrame?.name === 'string' && exportingFrame.name ? { frame: exportingFrame.name.slice(0, 80) } : {};
     embedded = JSON.stringify({ ...JSON.parse(embedded), daigram: { ...(scene.origin ? { canvas: scene.origin.canvas } : {}), ...frame, picture } });
   }

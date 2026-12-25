@@ -289,6 +289,7 @@ export interface ExportImageOptions {
   frameId?: string;
   embedFonts?: boolean;
   embedScene?: boolean;
+  watermark?: string;
 }
 
 export interface ExportImageRequestMessage extends WebSocketMessage {

@@ -11,6 +11,10 @@ const CARDINALITY = { type: 'object', description: 'ER: how many of the node at 
 // Shared by export_to_image and get_canvas_screenshot. Rendering happens
 // headless inside the canvas server by default; no browser tab is needed.
 const IMAGE_RENDER_PROPERTIES = {
+  watermark: {
+    type: 'string',
+    description: 'A line of text under the picture; "" for none (default: what the server is configured with)'
+  },
   background: {
     type: 'boolean',
     description: 'Include the background (default: true)'

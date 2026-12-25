@@ -256,7 +256,7 @@ Conventions: JSON results on stdout — except `describe` (plain text by design)
 | `query` | `--type`, `--bbox x0,y0,x1,y1`, `--filter k=v` (typed, nested keys), `--filter-json '{...}'` |
 | `selection` | Current canvas selection: `selectedElementIds` and `count` |
 | `describe` | AI-readable scene summary (plain text) |
-| `screenshot` | Render the canvas headless (no browser tab): `--out f.png\|f.svg`, `--format png\|svg`, `--scale 1-4`, `--dark`, `--padding N`, `--no-background`, `--ids a,b`, `--frame <id>`, `--no-embed-fonts`, `--embed-scene` (editable PNG); `--renderer browser` uses an open tab instead |
+| `screenshot` | Render the canvas headless (no browser tab): `--out f.png\|f.svg`, `--format png\|svg`, `--scale 1-4`, `--dark`, `--padding N`, `--no-background`, `--ids a,b`, `--frame <id>`, `--no-embed-fonts`, `--embed-scene` (editable PNG), `--watermark TEXT`; `--renderer browser` uses an open tab instead |
 | `render [file\|-]` | Render a `.excalidraw` / `.excalidraw.md` / embedded-scene PNG file to PNG/SVG offline — no canvas server, same flags as `screenshot` |
 | `edit <file.excalidraw.png> [--no-open]` | Edit a picture that carries its scene (`--embed-scene`, or Excalidraw's own export): it opens on a new canvas and each change is saved back into the same PNG until Ctrl+C. A PNG without a scene is refused, the file is replaced whole or not at all, and the file as it was is kept in `~/.daigram/backups`. The picture is drawn anew by daigram with the background, theme and scale it had (a picture whose look cannot be told is refused). A canvas a tab is still open on is kept |
 | `export [--out f.excalidraw] [--format json\|obsidian]` / `import [file\|-] [--replace]` | Scene file I/O — a `.md` out path writes Obsidian's `.excalidraw.md` format; `import` also reads PNGs with embedded scenes; over HTTP, `POST /api/import` takes the file as the body (`image/png` for a picture, JSON for a scene; `?mode=replace` swaps the canvas's elements, the default adds) and answers with `origin` (`{canvas, frame?}`) when the picture says which canvas it was exported from; `GET /api/canvases` lists each canvas's `uid` |
@@ -307,6 +307,7 @@ The MCP server runs over stdio (or over HTTP at `/mcp`, see below). The simplest
 | `DAIGRAM_DATA_DIR` | Optional local durable-state directory | (unset; in-memory) |
 | `DAIGRAM_EVIDENCE_URL` | Where the page opens the source of evidence: a URL with `{file}`, `{start}`, `{end}`, `{commit}` | (none) |
 | `DAIGRAM_FEEDBACK_URL` | Where the Feedback dialog's **Send** posts a report (see [Multiple canvases](#multiple-canvases)) | (none: no Send button) |
+| `DAIGRAM_WATERMARK` | A line added under exported PNG and SVG pictures. One export can set its own or none (the **Watermark** field in Export & share, `--watermark`, `watermark` on `POST /api/export/image`); a read-only request cannot. Excalidraw's own copy-as-picture shortcuts do not add it | (none) |
 | `DAIGRAM_TUTORIAL` | `off` skips the Tutorial canvas of a first start | (on) |
 | `DAIGRAM_SHARE_UPLOAD_URL` | Where `share` uploads the encrypted scene (an excalidraw-json `POST` endpoint) | `https://json.excalidraw.com/api/v2/post/` |
 | `DAIGRAM_SHARE_BASE_URL` | Excalidraw app that share links open in | `https://excalidraw.com` |
