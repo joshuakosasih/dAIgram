@@ -1996,7 +1996,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText || actionable.type === 'arrow' || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              subtext={isText || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? hasTextBackground(sceneElements, actionable) : undefined}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}

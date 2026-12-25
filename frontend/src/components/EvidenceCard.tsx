@@ -45,7 +45,7 @@ export function EvidenceCard({ evidence, sourceTemplate, at, onClose }: Props): 
   const reference = evidenceReference(evidence)
   const sourceUrl = evidenceUrl(sourceTemplate, evidence)
   return (
-    <div ref={card} className="element-evidence evidence-card" role="dialog" aria-label="Evidence" style={place}>
+    <div ref={card} className="evidence-card" role="dialog" aria-label="Evidence" style={place}>
       <div className="evidence-head">
         <span className="evidence-grade" data-grade={evidence.grade}>{evidence.grade}</span>
         {evidence.commit && <span className="evidence-commit" title={evidence.commit}>at {evidence.commit.slice(0, 7)}</span>}

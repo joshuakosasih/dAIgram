@@ -26,7 +26,7 @@ async function open(page, request, urlTemplate) {
   await page.waitForTimeout(1500);
 }
 
-test('an element with evidence has a badge that links to the source, and the card offers it too', async ({ page, request }) => {
+test('an element with evidence has a badge that opens a card, which links to the source', async ({ page, request }) => {
   await open(page, request, TEMPLATE);
   await expect(page.locator('.evidence-badge')).toHaveCount(2);
   await page.getByRole('button', { name: 'Evidence: cited · src/a b/pay.ts:5-7' }).click();

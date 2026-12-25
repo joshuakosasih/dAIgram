@@ -34,6 +34,7 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
         const evidence = !element.isDeleted && evidenceOf(element)
         if (!evidence) return null
         const label = labels.get(element.id)
+        const beside = element.type === 'arrow' && !!label
         const point = badgePoint(element, label)
         if (!shownAt(element, byId, point)) return null
         const at = toScreen(point)
@@ -44,8 +45,8 @@ export function EvidenceBadges({ elements, template, selected, toScreen, zoom }:
             key={element.id}
             className="evidence-badge"
             data-grade={evidence.grade}
-            data-beside={element.type === 'arrow' && label ? true : undefined}
-            data-selected={(selected[element.id] && !(element.type === 'arrow' && label)) || undefined}
+            data-beside={beside || undefined}
+            data-selected={(selected[element.id] && !beside) || undefined}
             title={title}
             aria-label={`Evidence: ${title}`}
             aria-expanded={openId === element.id}
