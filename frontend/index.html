@@ -513,6 +513,7 @@
         .evidence-card .evidence-head { display: flex; align-items: center; gap: 8px; }
         .evidence-card .evidence-grade { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #e9ecef; color: #343a40; }
         .evidence-card .evidence-commit, .evidence-card .evidence-symbol { font-size: 12px; color: #868e96; }
+        /* Border, not padding: a clamped fifth line shows through bottom padding. */
         .evidence-card .evidence-quote { margin: 0; padding: 0 6px; border: solid transparent; border-width: 4px 0 4px 3px; border-left-color: #adb5bd; border-radius: 4px; background: rgba(127, 127, 127, 0.12); font: 11px/1.4 monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
         .evidence-card .evidence-open { display: block; padding: 6px 8px; border-radius: 6px; text-align: center; text-decoration: none; }
         .element-link-form { display: flex; flex-direction: column; gap: 6px; }
@@ -642,10 +643,9 @@
         .app[data-theme="dark"] .more-menu hr { border-top-color: #4a4a55; }
         .file-menu { position: relative; }
         .file-menu-list { right: auto; left: 0; }
-        /* In view mode Excalidraw still draws the island of its hidden bottom toolbar: an empty white bar. */
-        .excalidraw .App-bottom-bar > .Island:not(:has(button:not([data-testid="main-menu-trigger"]))) { display: none; }
-        /* "Scroll back to content" sits in the same island: keep the button, drop the bar behind it. */
-        .excalidraw .App-bottom-bar > .Island:not(:has(button:not([data-testid="main-menu-trigger"], .scroll-back-to-content))) { background: none; box-shadow: none; }
+        /* In view mode Excalidraw still draws the island of its hidden bottom toolbar, an empty white bar. */
+        .excalidraw .App-bottom-bar > .Island:not(:has(button:not([data-testid="main-menu-trigger"], .scroll-back-to-content))) { visibility: hidden; }
+        .excalidraw .App-bottom-bar .scroll-back-to-content { visibility: visible; }
         /* Excalidraw draws its default hamburger when no MainMenu is given; its items are in the File menu. */
         .app [data-testid="main-menu-trigger"] { display: none !important; }
         .app[data-theme="dark"] .compact-bar { background: #1f1f25; }
