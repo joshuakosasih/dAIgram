@@ -32,6 +32,8 @@ import { evidenceOf, evidenceUrl, openSource } from './utils/evidence'
 import { withShapeLabelsPlaced } from './utils/shapeLabels'
 import { evidenceAt } from './utils/evidenceHit'
 import { EvidenceBadges } from './components/EvidenceBadges'
+import { DescriptionCards, type Describing } from './components/DescriptionCards'
+import { descriptionOf, withDescription } from './utils/description'
 import { FrameLinks } from './components/FrameLinks'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
@@ -39,7 +41,7 @@ import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
 import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
 import { watermarkPng } from './utils/watermarkPng'
-import { actionTarget, groupEvidenceTarget, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
+import { actionTarget, groupTargetOf, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -191,6 +193,7 @@ interface AppProps {
 // One instance per canvas (see Root.tsx): its timers and requests in flight belong to the canvas it was made for.
 function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, takeElementLink, onSwitch }: AppProps): JSX.Element {
   const locked = userLocked || readOnly
+  const [describing, setDescribing] = useState<Describing | null>(null)
   const canvasBase = canvasBaseOf(canvasId)
   const [evidenceTemplate, setEvidenceTemplate] = useState<string | null>(null)
   useEffect(() => {
@@ -748,8 +751,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   // An arrow, a line, a drawing or a frame has nothing the actions are for.
   const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type)
   const single = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
-  // A table or a participant with evidence is a group: its card shows the link, and nothing that would add to it.
-  const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupEvidenceTarget(sceneElements, viewState.selectedElementIds) : undefined
+  // A table or a participant is a group: it has a link and a description, and nothing that would add to its text.
+  const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupTargetOf(sceneElements, viewState.selectedElementIds) : undefined
   const actionable = single ?? groupTarget
   const panelSlot = usePanelSlot(!!actionable)
   const activeFrame = viewState
@@ -759,7 +762,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
     ? sceneElements.filter((e) => viewState.selectedElementIds[e.id] && e.type !== 'frame' && !e.frameId)
     : []
 
-  trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0 || sceneElements.some((e) => evidenceOf(e))
+  trackViewRef.current = comments.length > 0 || commentDraft !== null || frames.length > 0 || sceneElements.some((e) => evidenceOf(e) || descriptionOf(e))
   anchoredIdsRef.current = new Set(comments.flatMap((c) => (c.anchorElementId ? [c.anchorElementId] : [])))
 
   const updateFrames = (change: (all: readonly ExcalidrawElement[]) => ExcalidrawElement[]): void => {
@@ -1966,11 +1969,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               // Excalidraw calls onChange after every re-render, so redraw only when something the overlays depend on
               // changed. Otherwise each redraw triggers the next one and the auto-sync debounce never settles.
               const anchored = anchoredIdsRef.current
-              const badged = new Set(changedElements.filter((e) => e.customData?.evidence).map((e) => e.id))
+              const badged = new Set(changedElements.filter((e) => e.customData?.evidence || e.customData?.description).map((e) => e.id))
               const carriesBadge = (e: (typeof changedElements)[number]): boolean => badged.has(e.id) || ('containerId' in e && badged.has(e.containerId ?? ''))
               const watched = changedElements
                 .filter((e) => !e.isDeleted && (e.type === 'frame' || anchored.has(e.id) || carriesBadge(e)))
-                .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}${carriesBadge(e) ? `:${e.version}:${JSON.stringify(e.customData?.evidence)}` : ''}`)
+                .map((e) => `${e.id}:${e.x}:${e.y}:${e.width}:${e.height}:${(e as { name?: string | null }).name ?? ''}:${e.customData?.frameOrder ?? ''}${carriesBadge(e) ? `:${e.version}:${JSON.stringify([e.customData?.evidence, e.customData?.description])}` : ''}`)
                 .join(',')
               const view = trackViewRef.current
                 ? [appState.scrollX, appState.scrollY, appState.zoom.value, appState.width, appState.height].join('|')
@@ -2021,9 +2024,11 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               frames={frames.map((f) => ({ id: f.id, name: f.name }))}
               locked={locked}
               inPanel={!!panelSlot}
-              subtext={isText || groupTarget ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
+              subtext={isText || !single ? undefined : subtextOf(sceneElements, actionable.id)?.text ?? ''}
               background={isText ? textBackgroundFill(sceneElements, actionable) ?? null : undefined}
               canvasFill={viewState.viewBackgroundColor}
+              described={!!descriptionOf(actionable)}
+              onDescribe={() => setDescribing({ id: actionable.id, editing: !locked })}
               onCopyLink={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?element=${actionable.id}`)}
               onSetLink={(link) => change(sceneElements.map((e) => (e.id === actionable.id ? touch(e, { link }) : e)))}
               onSubtext={(text) => change(withSubtext(sceneElements, actionable, text).scene)}
@@ -2047,6 +2052,21 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           )
         })()}
         {trail.length > 0 && <button className="link-back" onClick={goBack} title="Back to where the link was followed from (Alt+Left, with nothing selected)">← Back</button>}
+        {sceneLoadStatus === 'ready' && viewState && (
+          <DescriptionCards
+            elements={sceneElements}
+            open={describing}
+            onOpen={setDescribing}
+            onSave={(id, description) => {
+              excalidrawAPI?.updateScene({ elements: sceneElements.map((e) => (e.id === id ? touch(e, { customData: withDescription(e, description) }) : e)), captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+              setViewTick((tick) => tick + 1)
+            }}
+            locked={locked}
+            selected={viewState.selectedElementIds}
+            toScreen={sceneToLayer}
+            zoom={viewState.zoom.value}
+          />
+        )}
         {sceneLoadStatus === 'ready' && (
           <EvidenceBadges
             elements={sceneElements}

@@ -18,6 +18,8 @@ interface Props {
   background?: string | null
   /** The canvas's own colour, the first choice of background. */
   canvasFill: string
+  described: boolean
+  onDescribe: () => void
   onCopyLink: () => void
   onSetLink: (link: string | null) => void
   onSubtext: (text: string) => void
@@ -42,7 +44,7 @@ function SubtextField({ value, onCommit }: { value: string; onCommit: (text: str
   )
 }
 
-export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
+export function ElementActions({ id, link, frames, locked, inPanel, subtext, background, canvasFill, described, onDescribe, onCopyLink, onSetLink, onSubtext, onBackground }: Props): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(link ?? '')
   const [copied, setCopied] = useState(false)
@@ -104,6 +106,7 @@ export function ElementActions({ id, link, frames, locked, inPanel, subtext, bac
 
   return (
     <div className={`element-actions${inPanel ? ' in-panel' : ''}`} role="group" aria-label="Element actions">
+      {(described || !locked) && <button className="btn-secondary" onClick={onDescribe}>{described ? (locked ? 'Read description' : 'Edit description') : 'Add description'}</button>}
       {inPanel && <h3 aria-hidden="true">Link</h3>}
       {linkRow}
       {hasText && inPanel && <h3 aria-hidden="true">Text</h3>}

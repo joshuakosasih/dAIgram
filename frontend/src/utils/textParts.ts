@@ -2,6 +2,7 @@ import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import { shapeShift, SUBTEXT_GAP } from './shapeLabels'
 import { touch } from './touch'
 import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawTextElement } from '@excalidraw/excalidraw/element/types'
+import { descriptionOf } from './description'
 
 // A subtext is a text that follows its shape; a text background is a box the text is the label of.
 
@@ -303,12 +304,15 @@ export function actionTarget(elements: readonly ExcalidrawElement[], selected: R
 }
 
 /**
- * The element of a selected group that says where the group came from: a table's outline, a participant's header. Undefined
- * unless the selection is one group with a single such element in it.
+ * The element of a selected group that stands for all of it, as a table's outline or a participant's header: the one with a
+ * description, or else with evidence, or else the one a diagram knows the whole thing by.
  */
-export function groupEvidenceTarget(elements: readonly ExcalidrawElement[], selected: Readonly<Record<string, boolean>>): ExcalidrawElement | undefined {
+export function groupTargetOf(elements: readonly ExcalidrawElement[], selected: Readonly<Record<string, boolean>>): ExcalidrawElement | undefined {
   const picked = elements.filter((e) => selected[e.id] && !e.isDeleted && !(e.type === 'text' && (e as ExcalidrawTextElement).containerId))
-  const carriers = picked.filter((e) => data(e).evidence)
-  const groups = carriers[0]?.groupIds ?? []
-  return carriers.length === 1 && groups.some((group) => picked.every((e) => e.groupIds.includes(group))) ? carriers[0] : undefined
+  const groups = picked[0]?.groupIds ?? []
+  if (!groups.some((group) => picked.every((e) => e.groupIds.includes(group)))) return undefined
+  const intent = (e: ExcalidrawElement) => data(e).intent as { id?: string; part?: string } | undefined
+  const carriers = [picked.filter((e) => descriptionOf(e)), picked.filter((e) => data(e).evidence), picked.filter((e) => intent(e)?.id && !intent(e)?.part)]
+    .find((found) => found.length)
+  return carriers?.length === 1 ? carriers[0] : undefined
 }
