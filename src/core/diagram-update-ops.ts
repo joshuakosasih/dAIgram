@@ -73,8 +73,8 @@ interface Placed { box: Box; group?: string; sized: Sized }
 
 /**
  * Changes the diagram on the canvas by what is asked: nodes and arrows added, a label or colour or line changed, nodes and
- * arrows removed, a table's rows set. Other shapes do not move, but for what a table
- * that grows would cover; a new node goes beside the one it connects to.
+ * arrows removed, a table's rows set. Other shapes do not move, but for what a table that grows would cover; a new node
+ * goes beside the one it connects to.
  */
 export async function updateDiagram(args: unknown) {
   const { add, change, remove, dryRun, frame: frameRef } = UpdateArgs.parse(args);
@@ -344,17 +344,14 @@ export async function updateDiagram(args: unknown) {
     if (wider > 0 && crowds(plan.box) && !crowds(leftward) && (!frame || leftward.x >= frame.x)) shiftTable(plan, -wider);
   }
 
-  const pushed = new Set<string>();
-  // Arrows between two shapes that go down by the same amount go with them, bends and all.
-  // Sent as they were: the server changes a bound arrow's shape as each shape it joins is written.
+  // Arrows whose ends go down alike go whole, sent as they were: the server reshapes a bound arrow as each shape is written.
   const carried: Array<Record<string, unknown> & { id: string }> = [];
   const down = new Map<string, number>();
-  const origin = [...before];
   const containerSizes = new Map<string, Box>();
   if (tables.some((t, i) => t.plan.box.height > before[i]!.height)) {
     // What is being removed goes with its own text, and is not written again.
     const staying = remaining.filter(e => !(e.containerId && gone.has(e.containerId)));
-    const growing = tables.map(t => ({ card: t.node.element, parts: partsOf(t), box: t.plan.box }));
+    const growing = tables.map(t => ({ card: t.node.element, box: t.plan.box }));
     // A container's backdrop holds what is in it as a group's zone does.
     const allZones = new Map([...zones, ...staying.filter(isContainer).map(e => [e.id, boxOf(e)] as const)]);
     const room = makeRoom(staying, allZones, new Set([...zones.keys()].filter(isLane)), growing);
@@ -387,18 +384,16 @@ export async function updateDiagram(args: unknown) {
       const dy = down.get(node.element);
       if (!dy) continue;
       shiftTable(plan, 0, dy);
-      before[index] = { ...before[index]!, y: before[index]!.y + dy };
     }
     // Moved in this copy of the scene too, so everything worked out from here on sees the new places.
     for (const e of staying) {
       const dy = down.get(e.id);
       if (!dy) continue;
       e.y += dy;
-      pushed.add(e.id);
       if (zones.has(e.id) && !sizes.has(e.id)) zones.set(e.id, boxOf(e));
     }
   }
-  if (pushed.size) summary.push('Moved what was in the way down to make room');
+  if (down.size) summary.push('Moved what was in the way down to make room');
 
   const obstacles: Box[] = solid.map(boxOf);
   // A node placed on an arrow already there would hide it, so the line of each arrow is room taken too: a slanted segment as a
@@ -418,9 +413,9 @@ export async function updateDiagram(args: unknown) {
     const was = before[index]!;
     const rest = [
       ...solid.filter(e => !tableParts.has(e.id)).map(e => ({ was: { ...boxOf(e), y: e.y - (down.get(e.id) ?? 0) }, box: boxOf(e) })),
-      ...tables.flatMap((t, i) => (i === index ? [] : [{ was: origin[i]!, box: t.plan.box }]))
+      ...tables.flatMap((t, i) => (i === index ? [] : [{ was: before[i]!, box: t.plan.box }]))
     ];
-    if (rest.some(other => crowding({ was: origin[index]!, box: plan.box }, other))) warnings.push(`${named(node)} is bigger now and is up against another shape`);
+    if (rest.some(other => crowding({ was: before[index]!, box: plan.box }, other))) warnings.push(`${named(node)} is bigger now and is up against another shape`);
     obstacles.push(plan.box);
     for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
       const lane = isLane(group.element) ? zones.get(group.element)! : undefined;
@@ -539,8 +534,8 @@ export async function updateDiagram(args: unknown) {
   };
   // A table's own shapes are written with its rows; the server leaves a shape's text element behind, so those are here too.
   const rewritten = new Set(tables.flatMap(t => t.plan.moved.flatMap(m => [m.id, ...(boundText.has(m.id) ? [boundText.get(m.id)!.id] : [])])));
-  for (const id of pushed) {
-    const element = all.find(e => e.id === id)!;
+  for (const id of down.keys()) {
+    const element = byElement.get(id)!;
     if (!rewritten.has(id)) await updateElementStrict({ id, x: element.x, y: element.y } as never);
   }
   for (const { node, label } of labelChanges) {
@@ -620,7 +615,7 @@ export async function updateDiagram(args: unknown) {
   for (const [id, size] of containerSizes) await updateElementStrict({ id, ...size } as never);
   const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
   // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
-  const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...pushed]);
+  const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...down.keys()]);
   const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   const inFrame = new Map<string, ServerElement[]>();
@@ -630,7 +625,7 @@ export async function updateDiagram(args: unknown) {
     const card = byElement.get(node.element)!;
     if (card.frameId) holds(card.frameId, { ...card, ...plan.box });
   }
-  for (const element of all) if (pushed.has(element.id) && element.frameId) holds(element.frameId, element);
+  for (const element of all) if (down.has(element.id) && element.frameId) holds(element.frameId, element);
   for (const [id, size] of containerSizes) {
     const container = byElement.get(id)!;
     if (container.frameId) holds(container.frameId, { ...container, ...size });

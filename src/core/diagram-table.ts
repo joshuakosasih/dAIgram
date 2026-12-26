@@ -23,7 +23,7 @@ const textIn = (all: readonly ServerElement[], shape: ServerElement): string =>
   String(all.find(e => e.type === 'text' && e.containerId === shape.id)?.text ?? (shape as { label?: { text?: string } }).label?.text ?? shape.text ?? '');
 const words = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** The whole table, moved sideways. */
+/** The whole table, moved. */
 export function shiftTable(plan: TablePlan, dx: number, dy = 0): void {
   // The card, the title bar, the kept rows and `box` can share one object, so each gets its own.
   for (const moved of plan.moved) moved.box = { ...moved.box, x: moved.box.x + dx, y: moved.box.y + dy };

@@ -37,7 +37,7 @@ function boxRound(elements: readonly ServerElement[]): Box {
 /** A group of shapes that moves as one, or a zone with what is in it. */
 interface Unit extends Changed { elements: ServerElement[]; children: Unit[]; zone?: string }
 
-export interface Growing { card: string; parts: readonly string[]; box: Box }
+export interface Growing { card: string; box: Box }
 
 /**
  * How far down each element goes (those that stay are left out), and how large the zones then are. Each zone is settled
