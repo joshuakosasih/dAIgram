@@ -174,6 +174,7 @@ function lyingNear({ diagram, idOf, byId }: Side, changed: ReadonlySet<string>, 
   const others = diagram.nodes.filter(n => !changed.has(idOf(n.id)) && !held.has(n.id));
   return [...diagram.nodes.filter(n => changed.has(idOf(n.id))), ...groups].flatMap(node => {
     const from = byId.get(node.element)!;
+    // Kept sorted by hand: sorting every other box for each changed one is ten times slower on a large scene.
     const nearest: Array<{ id: string; far: number }> = [];
     for (const other of others) {
       const far = gap(from, byId.get(other.element)!);
@@ -186,7 +187,7 @@ function lyingNear({ diagram, idOf, byId }: Side, changed: ReadonlySet<string>, 
   });
 }
 
-/** The elements to keep of each side: what is marked and what an arrow joins it to. Undefined when no node or arrow is marked. */
+/** The elements to keep of each side: what is marked and what an arrow joins it to, plus the `around` nodes lying nearest. Undefined when no node or arrow is marked. */
 function nearChanges(sides: readonly Side[], around: number): Array<Set<string>> | undefined {
   const differs = (marks: ReadonlyMap<string, Mark>, id: string): boolean => marks.has(id) && marks.get(id) !== 'kept';
   const changed = new Set<string>();
