@@ -2057,7 +2057,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
           />
         )}
         {/* A host names itself or has links; without one there is nobody to ask. */}
-        {sceneLoadStatus === 'ready' && !readOnly && !locked && (host?.name || navLinks.length > 0) && <FrameLinks canvasId={canvasId} elements={sceneElements} toScreen={sceneToLayer} />}
+        {!readOnly && !locked && (host?.name || navLinks.length > 0) && <FrameLinks canvasId={canvasId} elements={sceneElements} toScreen={sceneToLayer} buttons={sceneLoadStatus === 'ready'} />}
         {!readOnly && <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}

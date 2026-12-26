@@ -30,17 +30,19 @@ export interface Host {
 const sitePath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
 
 // Asked again for each canvas: which of its frames have a link is the host's to say.
-export async function fetchFrameLinks(canvasId: string): Promise<FrameLink[]> {
+// Null when the host could not be asked, which says nothing about what it offers.
+export async function fetchFrameLinks(canvasId: string): Promise<FrameLink[] | null> {
   try {
     const response = await fetch(`/api/nav?canvas=${encodeURIComponent(canvasId)}`, { signal: AbortSignal.timeout(5000) })
     const data = await response.json()
-    if (!response.ok || !Array.isArray(data?.frames)) return []
+    if (!response.ok) return null
+    if (!Array.isArray(data?.frames)) return []
     return data.frames.filter((l: unknown): l is FrameLink => {
       const link = l as Partial<FrameLink> | null
       return typeof link?.frame === 'string' && typeof link.label === 'string' && sitePath(link.href)
     }).map(({ frame, label, href, note }: FrameLink) => ({ frame, label: label.slice(0, 30), href, ...(typeof note === 'string' && note ? { note: note.slice(0, 40) } : {}) }))
   } catch {
-    return []
+    return null
   }
 }
 
