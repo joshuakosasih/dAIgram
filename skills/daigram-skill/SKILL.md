@@ -39,7 +39,7 @@ Results are JSON on stdout — except `describe` (plain text) and raw-content ou
 | Draw a diagram | `layout [diagram.json|-] [--frame <name|id>]`: nodes, edges and groups in, a placed, sized and joined diagram out (see Workflow: Describe, do not place) |
 | Layout check | `check [--frame <name|id>]`: labels that do not fit, overlaps, arrows through shapes, labels struck out by another arrow, cramped or oversized shapes, anything clipped by its frame; run it after drawing and fix what it reports |
 | Snapshots | `snapshot save\|list\|restore <name>` |
-| What changed | `compare <snapshot\|file> [--to <snapshot\|file>] [--frame <name\|id>] [--out <name>]` — a list, and with `--out` a before and an after picture |
+| What changed | `compare <snapshot\|file> [--to <snapshot\|file>] [--frame <name\|id>] [--out <name> [--focus [--around <n>]]]` — a list, and with `--out` a before and an after picture (`--focus`: only the changes and their neighbours; `--around <n>`: also the n boxes nearest each) |
 | Evidence of code | `evidence check [--root <dir>]` (see Workflow: Evidence) |
 | Frames | `frame list`, `frame add <name> [--around a,b,c]` (a frame name is its label in the side panel: keep it short, at most 24 characters, or it is refused), `frame adopt <name> --ids a,b,c`, `frame reorder <name> <position>`, `frame delete <name>`; `--frame <name>` on `add`, `apply`, `update`, `get`, `query`, `describe`, `screenshot` and `comment list` |
 | Comments | `comment list [--open]`, `comment add <text> [--element <id>]`, `comment reply <id> <text>`, `comment resolve <id>... [--note <text>]`, `comment reopen\|delete <id>` |

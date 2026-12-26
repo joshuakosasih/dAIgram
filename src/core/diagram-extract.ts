@@ -56,6 +56,8 @@ export interface ExtractedNode {
   columns?: Record<string, string>;
   /** What else is drawn inside the node (a class's dividers and member lines), which goes with it. */
   contents?: string[];
+  /** A participant's lifeline and the ports on it, where its messages land. */
+  lifeline?: string[];
   frame?: string;
 }
 export interface ExtractedEdge {
@@ -205,7 +207,10 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
     // Ungrouped, it is still known by the participant id it carries, as long as only one participant has it.
     const named = participants.filter(node => intentOf(byElement.get(node.element)!).id === intentOf(landing).id);
     const owner = (lane && participants.find(node => byElement.get(node.element)?.groupIds?.includes(lane))) || (named.length === 1 ? named[0] : undefined);
-    if (owner) nodeOfElement.set(landing.id, owner.id);
+    if (owner) {
+      nodeOfElement.set(landing.id, owner.id);
+      (owner.lifeline ??= []).push(landing.id);
+    }
   }
 
   // Text written inside a shape (a class's members, an ER table's rows) is that shape's body; texts on one line make one row.

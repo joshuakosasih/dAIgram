@@ -119,6 +119,57 @@ try {
     assert.equal(stroke(scenes.after, 'users:row-1').opacity, 55);
   });
 
+  await check('with focus, only the changes and their neighbours are drawn, closed up, alike on both sides', () => {
+    const at = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id } });
+    const joins = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 30, points: [[0, 0], [10, 0]], endArrowhead: 'arrow', startBinding: { elementId: from }, endBinding: { elementId: to } });
+    const was = [at('a', 0), at('b', 200), at('far', 2000), at('c', 4000), joins('ab', 'a', 'b'), { id: 'note', type: 'text', x: 0, y: 500, width: 40, height: 20, text: 'note' }];
+    const is = was.map(e => (e.id === 'c' ? { ...e, label: { text: 'C2' } } : e.id === 'a' ? { ...e, label: { text: 'A2' } } : e));
+    const { scenes, comparison } = compareDiagrams(was, is, { focus: true });
+    for (const scene of [scenes.before, scenes.after]) {
+      assert.deepEqual(scene.map(e => e.id).sort(), ['a', 'ab', 'b', 'c']);
+      assert.deepEqual(['a', 'b', 'c'].map(id => scene.find(e => e.id === id).x), [0, 180, 360]);
+    }
+    assert.deepEqual(comparison, compareDiagrams(was, is).comparison, 'focus changes only the pictures');
+    assert.equal(compareDiagrams(was, was, { focus: true }).scenes.after.length, was.length, 'nothing to focus on: the whole scene');
+  });
+
+  await check('with around, the boxes lying nearest a change come along', () => {
+    const at = (id, x, label = id) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: label } });
+    const was = [at('far', 0), at('near', 700), at('c', 900), at('next', 1150), at('further', 2000)];
+    const is = was.map(e => (e.id === 'c' ? at('c', 900, 'C2') : e));
+    const kept = around => compareDiagrams(was, is, { focus: true, around }).scenes.after.map(e => e.id).sort();
+    assert.deepEqual(kept(0), ['c']);
+    assert.deepEqual(kept(1), ['c', 'near']);
+    assert.deepEqual(kept(2), ['c', 'near', 'next']);
+    assert.equal(kept(10).length, 5);
+  });
+
+  await check('with around, a changed arrow between groups has surroundings too', () => {
+    const at = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id } });
+    const group = (id, x) => ({ id, type: 'rectangle', x, y: -40, width: 160, height: 140, customData: { intent: { group: id } } });
+    const scene = said => [group('A', 0), at('p', 20), group('B', 400), at('q', 420), at('z', 800), at('w', 2000),
+      { id: 'ab', type: 'arrow', x: 160, y: 30, points: [[0, 0], [240, 0]], endArrowhead: 'arrow', startBinding: { elementId: 'A' }, endBinding: { elementId: 'B' }, label: { text: said } }];
+    const kept = around => compareDiagrams(scene('one'), scene('two'), { focus: true, around }).scenes.after.map(e => e.id);
+    assert.ok(!kept(0).includes('z'));
+    assert.ok(kept(1).includes('z'));
+    assert.ok(!kept(1).includes('w'));
+  });
+
+  await check('with focus, a changed table is drawn whole', () => {
+    const { scenes } = compareDiagrams(before, after, { focus: true });
+    const full = compareDiagrams(before, after).scenes;
+    const ids = scene => scene.map(e => e.id).sort();
+    assert.deepEqual(ids(scenes.after), ids(full.after), 'all of v2 is next to a change');
+  });
+
+  await check('with focus, a group an arrow joins is drawn with what it holds', () => {
+    const at = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...extra });
+    const group = { id: 'g', type: 'rectangle', x: 190, y: -40, width: 320, height: 130, customData: { intent: { group: 'g' } } };
+    const was = [at('a', 0), at('b', 200), at('c', 400), at('d', 2000), group];
+    const is = [...was, { id: 'ag', type: 'arrow', x: 100, y: 30, points: [[0, 0], [90, 0]], endArrowhead: 'arrow', startBinding: { elementId: 'a' }, endBinding: { elementId: 'g' } }];
+    assert.deepEqual(compareDiagrams(was, is, { focus: true }).scenes.after.map(e => e.id).sort(), ['a', 'ag', 'b', 'c', 'g']);
+  });
+
   await check('a frame narrows both sides to what is on it', async () => {
     const box = (id, x, frameId) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...(frameId ? { frameId } : {}) });
     const frame = { id: 'f', type: 'frame', x: -20, y: -20, width: 200, height: 120, name: 'Core' };
@@ -143,6 +194,24 @@ try {
     assert.deepEqual(cli(['compare', 'old.excalidraw']).added.nodes, ['Payments']);
     assert.equal(cli(['compare', 'v1', '--to', 'v1']).same, true);
     assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /No frame/);
+  });
+
+  await check('with focus, a sequence diagram keeps the lifelines of its participants', async () => {
+    const sequence = label => ({ type: 'sequence', nodes: ['u', 'v', 'w', 'far'].map(id => ({ id, label: id })), edges: [{ from: 'u', to: 'v', label }, { from: 'v', to: 'w', label: 'b' }, { from: 'w', to: 'far', label: 'c' }] });
+    const drawn = async definition => {
+      await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+      draw('seq.json', definition);
+      return scene();
+    };
+    const [was, is] = [await drawn(sequence('a')), await drawn(sequence('changed'))];
+    const kept = compareDiagrams(was, is, { focus: true }).scenes.after;
+    const lifelines = scene => scene.filter(e => e.customData?.intent?.part === 'lifeline').length;
+    assert.equal(lifelines(was), 4);
+    assert.equal(lifelines(kept), 3, 'the changed two and their neighbour, not the one further off');
+    // A second drawing on the canvas with the same participant ids, as a second layout leaves it.
+    const copy = was.map(e => ({ ...e, id: `d2-${e.id}`, x: e.x + 3000, containerId: e.containerId && `d2-${e.containerId}`, groupIds: (e.groupIds ?? []).map(g => `d2-${g}`), ...(e.start ? { start: { id: `d2-${e.start.id}` } } : {}), ...(e.end ? { end: { id: `d2-${e.end.id}` } } : {}), ...(e.startBinding ? { startBinding: { ...e.startBinding, elementId: `d2-${e.startBinding.elementId}` } } : {}), ...(e.endBinding ? { endBinding: { ...e.endBinding, elementId: `d2-${e.endBinding.elementId}` } } : {}) }));
+    const two = compareDiagrams([...was, ...copy], [...is, ...copy], { focus: true }).scenes.after;
+    assert.equal(lifelines(two), 3, 'none of the other drawing');
   });
 
   // After the last fetch: it blocks this process for long enough that the server drops the idle connection.

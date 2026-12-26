@@ -1868,14 +1868,19 @@ app.post('/api/snapshots', (req: Request, res: Response) => {
 
 // A scene to compare: a snapshot by name, or elements the caller holds.
 const sceneRefSchema = z.union([z.string().min(1), z.array(z.object({ id: z.string(), type: z.string() }).passthrough()).max(10_000)]);
-const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), frame: z.string().optional() });
+const compareSchema = z.object({ before: sceneRefSchema, after: sceneRefSchema.optional(), pictures: z.boolean().optional(), focus: z.boolean().optional(), around: z.number().int().min(0).max(10).optional(), frame: z.string().optional() });
 
 // What changed between two diagrams; `after` is the canvas as it is when not given.
 app.post('/api/compare', async (req: Request, res: Response) => {
   const canvas = req.canvas;
   const parsed = compareSchema.safeParse(req.body ?? {});
-  if (!parsed.success) return res.status(400).json({ success: false, error: 'give "before" (and optionally "after"): a snapshot name or a list of elements' });
-  const { before, after = Array.from(canvas.elements.values()), pictures, frame } = parsed.data;
+  if (!parsed.success) {
+    const error = parsed.error.issues.some(issue => issue.path[0] === 'around')
+      ? '"around" is a whole number from 0 to 10'
+      : 'give "before" (and optionally "after"): a snapshot name or a list of elements';
+    return res.status(400).json({ success: false, error });
+  }
+  const { before, after = Array.from(canvas.elements.values()), pictures, focus, around, frame } = parsed.data;
   const sceneOf = (ref: string | object[]): ServerElement[] | undefined => (typeof ref === 'string' ? canvas.snapshots.get(ref)?.elements : ref as ServerElement[]);
   const [was, is] = [sceneOf(before), sceneOf(after)];
   if (!was || !is) return res.status(404).json({ success: false, error: `Snapshot "${String(was ? after : before)}" not found` });
@@ -1897,7 +1902,7 @@ app.post('/api/compare', async (req: Request, res: Response) => {
     }
   }
   try {
-    const { comparison, scenes } = compareDiagrams(left, right);
+    const { comparison, scenes } = compareDiagrams(left, right, { focus, around });
     if (!pictures) return res.json({ success: true, ...comparison });
     const draw = async (elements: ServerElement[]) => (await renderScene({ elements, files: Object.fromEntries(canvas.files) }, { format: 'png', scale: 2 })).data;
     res.json({ success: true, ...comparison, pictures: { before: await draw(scenes.before), after: await draw(scenes.after) } });

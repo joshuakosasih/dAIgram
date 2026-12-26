@@ -228,7 +228,7 @@ export const renameCanvas = (id: string, name: string): Promise<CanvasInfo> => o
 export const duplicateCanvas = (id: string, name?: string): Promise<CanvasInfo> => oneCanvas(manageCanvases<{ canvas: CanvasInfo }>(`/${checkedId(id)}/duplicate`, 'POST', { name }));
 export const deleteCanvas = (id: string): Promise<CanvasInfo> => oneCanvas(manageCanvases<{ canvas: CanvasInfo }>(`/${checkedId(id)}`, 'DELETE'));
 
-export async function compareScenes(body: { before: string | object[]; after?: string | object[]; pictures?: boolean; frame?: string }): Promise<Comparison & { pictures?: { before: string; after: string } }> {
+export async function compareScenes(body: { before: string | object[]; after?: string | object[]; pictures?: boolean; focus?: boolean; around?: number; frame?: string }): Promise<Comparison & { pictures?: { before: string; after: string } }> {
   const { success: _success, ...result } = await requestJson<Comparison & { success: boolean; pictures?: { before: string; after: string } }>('/api/compare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return result;
 }
