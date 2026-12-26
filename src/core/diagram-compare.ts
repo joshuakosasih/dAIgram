@@ -158,10 +158,33 @@ function colourOf(node: ExtractedNode, byId: ReadonlyMap<string, ServerElement>)
 /** What evidence says, without the commit, which moves on while the lines it points at stay. */
 const cites = (e: Evidence | undefined): string => (e ? [e.grade, e.file, e.lines?.join('-'), e.symbol, e.quote].filter(Boolean).join(' ') : '');
 
-interface Side { diagram: ExtractedDiagram; marks: ReadonlyMap<string, Mark>; idOf: (id: string) => string }
+interface Side { diagram: ExtractedDiagram; marks: ReadonlyMap<string, Mark>; idOf: (id: string) => string; byId: ReadonlyMap<string, ServerElement> }
+
+/** How far apart the boxes of two elements are. */
+function gap(a: ServerElement, b: ServerElement): number {
+  const between = (from: number, size: number, other: number, otherSize: number): number => Math.max(0, other - from - size, from - other - otherSize);
+  return Math.hypot(between(a.x, a.width ?? 0, b.x, b.width ?? 0), between(a.y, a.height ?? 0, b.y, b.height ?? 0));
+}
+
+/** The nodes lying nearest to each changed one, joined to it or not. */
+function lyingNear({ diagram, idOf, byId }: Side, changed: ReadonlySet<string>, count: number): string[] {
+  const others = diagram.nodes.filter(n => !changed.has(idOf(n.id)));
+  return diagram.nodes.filter(n => changed.has(idOf(n.id))).flatMap(node => {
+    const from = byId.get(node.element)!;
+    const nearest: Array<{ id: string; far: number }> = [];
+    for (const other of others) {
+      const far = gap(from, byId.get(other.element)!);
+      if (nearest.length === count && far >= nearest[count - 1]!.far) continue;
+      const at = nearest.findIndex(n => n.far > far);
+      nearest.splice(at < 0 ? nearest.length : at, 0, { id: idOf(other.id), far });
+      nearest.length = Math.min(nearest.length, count);
+    }
+    return nearest.map(n => n.id);
+  });
+}
 
 /** The elements to keep of each side: what is marked and what an arrow joins it to. Undefined when no node or arrow is marked. */
-function nearChanges(sides: readonly Side[]): Array<Set<string>> | undefined {
+function nearChanges(sides: readonly Side[], around: number): Array<Set<string>> | undefined {
   const differs = (marks: ReadonlyMap<string, Mark>, id: string): boolean => marks.has(id) && marks.get(id) !== 'kept';
   const changed = new Set<string>();
   for (const { diagram, marks, idOf } of sides) {
@@ -177,6 +200,7 @@ function nearChanges(sides: readonly Side[]): Array<Set<string>> | undefined {
       if (changed.has(idOf(to))) near.add(idOf(from));
     }
   }
+  if (around > 0) for (const side of sides) for (const id of lyingNear(side, changed, around)) near.add(id);
   // A group an arrow joins is drawn with what it holds.
   for (const { diagram, idOf } of sides) {
     for (const group of diagram.groups) if (near.has(idOf(group.id))) for (const id of group.nodes) near.add(idOf(id));
@@ -188,8 +212,8 @@ function nearChanges(sides: readonly Side[]): Array<Set<string>> | undefined {
   ]));
 }
 
-/** What changed from one scene's diagram to another's. With `focus`, the scenes hold only the changes and their neighbours. */
-export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[], options: { focus?: boolean } = {}): { comparison: Comparison; scenes: MarkedScenes } {
+/** What changed from one scene's diagram to another's. With `focus`, the scenes hold only the changes and their neighbours, and `around` nodes lying nearest each. */
+export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[], options: { focus?: boolean; around?: number } = {}): { comparison: Comparison; scenes: MarkedScenes } {
   const [before, after] = [extractDiagram(beforeElements), extractDiagram(afterElements)];
   const nodes = pair(before.nodes, after.nodes, n => n.label);
   const groups = pair(before.groups, after.groups, g => g.label);
@@ -304,9 +328,9 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const warnings = [...new Set([...before.warnings, ...after.warnings])];
   let scenes: MarkedScenes = { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) };
   const keep = options.focus ? nearChanges([
-    { diagram: before, marks: marksBefore, idOf: id => now.get(id) ?? id },
-    { diagram: after, marks: marksAfter, idOf: id => id }
-  ]) : undefined;
+    { diagram: before, marks: marksBefore, idOf: id => now.get(id) ?? id, byId: inBefore },
+    { diagram: after, marks: marksAfter, idOf: id => id, byId: inAfter }
+  ], options.around ?? 0) : undefined;
   if (keep) {
     const [was, is] = squeezed([scenes.before, scenes.after].map((scene, i) => scene.filter(e => ownersOf(e).some(id => keep[i]!.has(id)))));
     scenes = { before: was!, after: is! };

@@ -133,6 +133,17 @@ try {
     assert.equal(compareDiagrams(was, was, { focus: true }).scenes.after.length, was.length, 'nothing to focus on: the whole scene');
   });
 
+  await check('with around, the boxes lying nearest a change come along', () => {
+    const at = (id, x, label = id) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: label } });
+    const was = [at('far', 0), at('near', 700), at('c', 900), at('next', 1150), at('further', 2000)];
+    const is = was.map(e => (e.id === 'c' ? at('c', 900, 'C2') : e));
+    const kept = around => compareDiagrams(was, is, { focus: true, around }).scenes.after.map(e => e.id).sort();
+    assert.deepEqual(kept(0), ['c']);
+    assert.deepEqual(kept(1), ['c', 'near']);
+    assert.deepEqual(kept(2), ['c', 'near', 'next']);
+    assert.equal(kept(10).length, 5);
+  });
+
   await check('with focus, a changed table is drawn whole', () => {
     const { scenes } = compareDiagrams(before, after, { focus: true });
     const full = compareDiagrams(before, after).scenes;
