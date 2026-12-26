@@ -734,6 +734,31 @@ try {
   const putAll = (elements) => fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements }) });
   const tableNode = (id, n = 1) => ({ id, kind: 'table', rows: names(n) });
 
+  await check('a table that gets wider moves what is beside it to the right as far, and grows its group', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [tableNode('team'), tableNode('user'), tableNode('last')], edges: [], groups: [{ label: 'All', nodes: ['team', 'user', 'last'] }] });
+    const drawn = await scene();
+    const team = drawn.find(e => e.id === 'team');
+    // Side by side, with a shape close on the left so it cannot grow that way.
+    const starts = { team: 300, user: 340 + team.width, last: 380 + 2 * team.width };
+    const nodeOf = e => e.id.split(/[:-]/)[0];
+    const move = e => (nodeOf(e) in starts ? { x: e.x + starts[nodeOf(e)] - drawn.find(t => t.id === nodeOf(e)).x, y: e.y + team.y - drawn.find(t => t.id === nodeOf(e)).y } : {});
+    // The group's box is made to hold them where they are put.
+    await putAll([...drawn.map(e => ({ ...e, ...move(e), ...(e.customData?.intent?.group && e.type !== 'text' ? { x: 130, width: starts.last + team.width + 40 - 130 } : {}) })), { id: 'left', type: 'rectangle', x: 160, y: team.y, width: 100, height: 60 }]);
+    const was = positions(await scene());
+    const result = await tool('update_diagram', { change: { nodes: [{ node: 'team', rows: [{ name: 'a_column_with_a_much_longer_name_than_before' }] }] } });
+    assert.ok(!result.warnings, JSON.stringify(result.warnings));
+    const all = await scene();
+    const now = positions(all);
+    const wider = now.team[2] - was.team[2];
+    assert.ok(wider > 40);
+    assert.deepEqual([now.team[0], now.team[1], now.left], [was.team[0], was.team[1], was.left]);
+    for (const id of ['user', 'user-header', 'user:row-1']) assert.deepEqual([now[id][0] - was[id][0], now[id][1] - was[id][1]], [wider, 0], id);
+    assert.ok(now.last[0] >= now.user[0] + now.user[2], 'the next one is clear too');
+    const zone = all.find(e => e.customData?.intent?.group);
+    assert.ok(now.last[0] + now.last[2] <= zone.x + zone.width, 'the group holds them still');
+  });
+
   await check('a shape made of several goes down whole, with its subtext', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [tableNode('top'), { id: 'db', kind: 'database' }], edges: [{ from: 'top', to: 'db' }] });

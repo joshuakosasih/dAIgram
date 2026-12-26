@@ -1,7 +1,7 @@
 import type { ServerElement } from '../types.js';
 import { centreIn, crowding, GROUP_PAD, ZONE_TITLE, type Box, type Changed } from './diagram-update.js';
 
-// Room for tables that grow: what is under one and would be covered moves down, and nothing else moves.
+// Room for tables that grow: what would be covered moves down or to the right, and nothing else moves.
 
 /** `zone` as it must be to hold `inner` as well. Growing upwards leaves room for the title, which goes with the top edge. */
 export function around(zone: Box, inner: Box): Box {
@@ -9,18 +9,20 @@ export function around(zone: Box, inner: Box): Box {
   return { x: x0, y: y0, width: Math.max(zone.x + zone.width, inner.x + inner.width + GROUP_PAD) - x0, height: Math.max(zone.y + zone.height, inner.y + inner.height + GROUP_PAD) - y0 };
 }
 
-/** How far down each shape goes to stay clear of what grew above it: as far as the bottom of that one moved. */
-export function pushedDown(shapes: readonly Changed[]): number[] {
+/** How far along the axis each shape goes to stay clear of what grew before it: as far as the far edge of that one moved. */
+export function pushed(shapes: readonly Changed[], axis: 'x' | 'y'): number[] {
+  const side = axis === 'x' ? 'width' : 'height';
+  const end = (box: Box): number => box[axis] + box[side];
   const shifts = shapes.map(() => 0);
-  // Top to bottom, so whatever can push a shape has its own place already.
-  const order = shapes.map((_, i) => i).sort((a, b) => shapes[a]!.was.y - shapes[b]!.was.y);
+  // In order along the axis, so whatever can push a shape has its own place already.
+  const order = shapes.map((_, i) => i).sort((a, b) => shapes[a]!.was[axis] - shapes[b]!.was[axis]);
   for (const [at, i] of order.entries()) {
     const shape = shapes[i]!;
     for (const j of order.slice(0, at)) {
-      const above = shapes[j]!;
-      const now = { was: above.was, box: { ...above.box, y: above.box.y + shifts[j]! } };
-      const lower = now.box.y + now.box.height - (above.was.y + above.was.height);
-      if (lower > shifts[i]! && above.was.y + above.was.height <= shape.was.y + 1 && crowding(now, shape)) shifts[i] = lower;
+      const before = shapes[j]!;
+      const now = { was: before.was, box: { ...before.box, [axis]: before.box[axis] + shifts[j]! } };
+      const further = end(now.box) - end(before.was);
+      if (further > shifts[i]! && end(before.was) <= shape.was[axis] + 1 && crowding(now, shape)) shifts[i] = further;
     }
   }
   return shifts;
@@ -39,12 +41,14 @@ interface Unit extends Changed { elements: ServerElement[]; children: Unit[]; zo
 
 export interface Growing { card: string; box: Box }
 
+export type Shift = [x: number, y: number];
+
 /**
- * How far down each element goes (those that stay are left out), and how large the zones then are. Each zone is settled
+ * How far right and down each element goes (those that stay are left out), and how large the zones then are. Each zone is settled
  * inside before it is placed among what is beside it, so one that grows pushes what is under it too. Lanes have a fixed
  * height: nothing in one moves.
  */
-export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<string, Box>, lanes: ReadonlySet<string>, tables: readonly Growing[]): { down: Map<string, number>; sizes: Map<string, Box> } {
+export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<string, Box>, lanes: ReadonlySet<string>, tables: readonly Growing[]): { shifts: Map<string, Shift>; sizes: Map<string, Box> } {
   const byId = new Map(elements.map(e => [e.id, e]));
   const inLane = (box: Box): boolean => [...lanes].some(id => centreIn(box, zones.get(id)!));
   // A shape's subtext goes with it. What is grouped moves as one, by the largest of its groups; where that group also holds a
@@ -86,13 +90,16 @@ export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<
     else roots.set(frame, [...(roots.get(frame) ?? []), unit]);
   }
 
-  const down = new Map<string, number>();
+  const shifts = new Map<string, Shift>();
   const sizes = new Map<string, Box>();
-  const move = (unit: Unit, dy: number): void => {
-    for (const e of unit.elements) down.set(e.id, (down.get(e.id) ?? 0) + dy);
+  const move = (unit: Unit, dx: number, dy: number): void => {
+    for (const e of unit.elements) {
+      const [x, y] = shifts.get(e.id) ?? [0, 0];
+      shifts.set(e.id, [x + dx, y + dy]);
+    }
     const size = unit.zone ? sizes.get(unit.zone) : undefined;
-    if (size) sizes.set(unit.zone!, { ...size, y: size.y + dy });
-    unit.children.forEach(child => move(child, dy));
+    if (size) sizes.set(unit.zone!, { ...size, x: size.x + dx, y: size.y + dy });
+    unit.children.forEach(child => move(child, dx, dy));
   };
   const settle = (beside: Unit[]): void => {
     for (const unit of beside.filter(u => u.zone)) {
@@ -103,12 +110,15 @@ export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<
       }
       if (unit.box !== unit.was) sizes.set(unit.zone!, unit.box);
     }
-    pushedDown(beside).forEach((dy, i) => {
-      if (!dy) return;
-      move(beside[i]!, dy);
-      beside[i]!.box = { ...beside[i]!.box, y: beside[i]!.box.y + dy };
-    });
+    for (const axis of ['y', 'x'] as const) {
+      pushed(beside, axis).forEach((by, i) => {
+        if (!by) return;
+        const unit = beside[i]!;
+        move(unit, axis === 'x' ? by : 0, axis === 'y' ? by : 0);
+        unit.box = { ...unit.box, [axis]: unit.box[axis] + by };
+      });
+    }
   };
   roots.forEach(settle);
-  return { down, sizes };
+  return { shifts, sizes };
 }
