@@ -32,6 +32,7 @@ import { evidenceOf, evidenceUrl, openSource } from './utils/evidence'
 import { withShapeLabelsPlaced } from './utils/shapeLabels'
 import { evidenceAt } from './utils/evidenceHit'
 import { EvidenceBadges } from './components/EvidenceBadges'
+import { FrameLinks } from './components/FrameLinks'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
 import { touch } from './utils/touch'
@@ -2055,6 +2056,8 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
             zoom={viewState?.zoom.value ?? 1}
           />
         )}
+        {/* A host names itself or has links; without one there is nobody to ask. */}
+        {!readOnly && !locked && (host?.name || navLinks.length > 0) && <FrameLinks canvasId={canvasId} elements={sceneElements} toScreen={sceneToLayer} buttons={sceneLoadStatus === 'ready'} />}
         {!readOnly && <CommentLayer
           comments={comments}
           anchors={comments.length > 0 ? new Map(excalidrawAPI?.getSceneElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]) ?? []) : NO_ANCHORS}

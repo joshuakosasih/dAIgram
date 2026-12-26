@@ -527,3 +527,37 @@ test('an image upload refused with 401 says the person is signed out', async ({ 
   });
   await expect(signedOutAlert(page)).toBeVisible();
 });
+
+test('a host puts a button on a frame, which opens its page for that frame', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'fr', type: 'frame', name: 'Models', x: 200, y: 200, width: 400, height: 300 }] } });
+  let note = 'Source changed';
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+  await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true, links: [], frames: [
+    { frame: 'fr', label: 'Update', href: '/host-update', note },
+    { frame: 'fr', label: 'History', href: '/host-history' },
+    { frame: 'gone', label: 'Nowhere', href: '/host-update' },
+    { frame: 'fr', label: 'Elsewhere', href: 'https://evil.example' }] } }));
+  await page.route('**/host-update**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><p id="host">updating</p>' }));
+  let socket;
+  await page.routeWebSocket(/.*/, ws => { ws.connectToServer(); socket = ws; });
+  await page.goto('/');
+  const links = page.locator('.frame-link');
+  await expect(links).toHaveText(['UpdateSource changed', 'History']);
+  await links.first().click();
+  const dialog = page.getByRole('dialog', { name: 'Update' });
+  await expect(page.frameLocator('iframe[title="Update"]').locator('#host')).toHaveText('updating');
+  expect(await page.locator('iframe[title="Update"]').getAttribute('src')).toBe('/host-update?canvas=main&frame=fr&embed=1');
+  // A lost connection reloads the scene, which must not take the open page with it.
+  const first = socket;
+  await first.close();
+  await expect.poll(() => socket !== first).toBe(true);
+  await expect(page.frameLocator('iframe[title="Update"]').locator('#host')).toHaveText('updating');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await links.first().click();
+  note = '';
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(links).toHaveText(['Update', 'History']);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
