@@ -22,6 +22,14 @@ const SIDEWAYS = 8;
 export const clear = (box: Box, obstacles: readonly Box[]): boolean =>
   obstacles.every(o => box.x + box.width + CLEARANCE <= o.x || o.x + o.width + CLEARANCE <= box.x || box.y + box.height + CLEARANCE <= o.y || o.y + o.height + CLEARANCE <= box.y);
 
+export const meets = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** Where a shape was and where it is once it has grown or moved. */
+export interface Changed { was: Box; box: Box }
+
+/** Whether two shapes are now too close for an arrow to run between them, or one over the other, and were not before. */
+export const crowding = (a: Changed, b: Changed): boolean => (!clear(a.box, [b.box]) && clear(a.was, [b.was])) || (meets(a.box, b.box) && !meets(a.was, b.was));
+
 /** Whether a zone holds a shape: its centre is in it. */
 export const centreIn = (shape: Box, zone: Box): boolean => {
   const [x, y] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
