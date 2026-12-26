@@ -692,6 +692,28 @@ try {
     assert.ok((await scene()).filter(x => x.customData?.intent?.part === 'row').every(x => x.frameId === 'f'));
   });
 
+  await check('a table that grows taller moves what is under it down as far, and nothing else', async () => {
+    await clear();
+    const table = (id) => ({ id, kind: 'table', rows: [{ name: 'a' }] });
+    await tool('layout_diagram', { nodes: [table('top'), table('under'), table('last'), { id: 'aside' }], edges: [{ from: 'top', to: 'under' }, { from: 'under', to: 'last' }], groups: [{ label: 'All', nodes: ['top', 'under', 'last'] }] });
+    await fetch(`${base}/api/elements/aside`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x: 900 }) });
+    const was = positions(await scene());
+    const rows = Array.from({ length: 6 }, (_, i) => ({ name: `c${i}` }));
+    const result = await tool('update_diagram', { change: { nodes: [{ node: 'top', rows }, { node: 'under', rows: rows.slice(0, 2) }] } });
+    assert.ok(!result.warnings, JSON.stringify(result.warnings));
+    const all = await scene();
+    const now = positions(all);
+    const grown = now.top[3] - was.top[3];
+    assert.ok(grown > 0);
+    assert.deepEqual([now.top[0], now.top[1], now.aside], [was.top[0], was.top[1], was.aside]);
+    assert.equal(now.under[1], was.under[1] + grown);
+    // What the second table grew by is added for the one under both.
+    assert.equal(now.last[1], was.last[1] + grown + now.under[3] - was.under[3]);
+    for (const id of ['under-header', 'last:row-1']) assert.equal(now[id][1] - was[id][1], now[id.split(/[:-]/)[0]][1] - was[id.split(/[:-]/)[0]][1], id);
+    const zone = all.find(e => e.customData?.intent?.group);
+    assert.ok(now.last[1] + now.last[3] <= zone.y + zone.height, 'the group holds them still');
+  });
+
   await check('rows can be set only on a table', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'a' }] });

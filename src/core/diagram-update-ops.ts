@@ -13,8 +13,8 @@ import { isShapeKind } from './shapes.js';
 import type { ColorName, Sized } from './diagram-layout.js';
 import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
-import { centreIn, clear, findNode, placeInLane, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED, GANTT_UNSUPPORTED } from './diagram-update.js';
-import type { Anchor, Box } from './diagram-update.js';
+import { centreIn, crowding, findNode, meets, pushedDown, placeInLane, GROUP_PAD, ZONE_TITLE, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED, GANTT_UNSUPPORTED } from './diagram-update.js';
+import type { Anchor, Box, Changed } from './diagram-update.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
 import { arrowEnds, fittedSize, pathOf } from './layout-check.js';
@@ -51,7 +51,6 @@ const UpdateArgs = z.object({
 const named = (node: ExtractedNode): string => `"${node.label || node.id}"`;
 const boxOf = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
 const area = (box: Box): number => box.width * box.height;
-const meets = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 // One arrow from a to b: with several, `current` (its label) says which.
 function findEdge(canvas: ExtractedDiagram, from: ExtractedNode, to: ExtractedNode, current: string | undefined): ExtractedEdge {
@@ -73,7 +72,8 @@ interface Placed { box: Box; group?: string; sized: Sized }
 
 /**
  * Changes the diagram on the canvas by what is asked: nodes and arrows added, a label or colour or line changed, nodes and
- * arrows removed, a table's rows set. Other shapes do not move; a new node goes beside the one it connects to.
+ * arrows removed, a table's rows set. Other shapes do not move, but for what a table
+ * that grows would cover; a new node goes beside the one it connects to.
  */
 export async function updateDiagram(args: unknown) {
   const { add, change, remove, dryRun, frame: frameRef } = UpdateArgs.parse(args);
@@ -271,20 +271,6 @@ export async function updateDiagram(args: unknown) {
   const remaining = all.filter(e => !gone.has(e.id));
   const zones = new Map(remaining.filter(e => e.customData?.intent?.group).map(e => [e.id, boxOf(e)]));
   const solid = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'text', 'image'].includes(e.type) && !e.containerId && !e.customData?.intent?.group);
-  const obstacles: Box[] = solid.map(boxOf);
-  // A node placed on an arrow already there would hide it, so the line of each arrow is room taken too: a slanted segment as a
-  // run of small boxes, not the one big box between its ends.
-  for (const arrow of remaining.filter(e => e.type === 'arrow')) {
-    const points = pathOf(arrow);
-    points.slice(1).forEach((to, i) => {
-      const from = points[i]!;
-      const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (2 * ARROW_ROOM)));
-      for (let k = 0; k <= steps; k++) {
-        const [x, y] = [from[0] + ((to[0] - from[0]) * k) / steps, from[1] + ((to[1] - from[1]) * k) / steps];
-        obstacles.push({ x: x - ARROW_ROOM, y: y - ARROW_ROOM, width: 2 * ARROW_ROOM, height: 2 * ARROW_ROOM });
-      }
-    });
-  }
   const placed = new Map<string, Placed>();
   const grownZones = new Set<string>();
   const around = (zone: Box, inner: Box): Box => {
@@ -345,32 +331,113 @@ export async function updateDiagram(args: unknown) {
       throw new Error(`With the label "${label}", ${named(node)} would not fit its lane: use a shorter label, or draw the swimlane again with layout_diagram`);
     }
   }
-  // A table that grows is not moved, and nothing else is: its groups stretch to hold it where they can.
+  // A table that grows stays where it is; what is under it and would be covered moves down to make room.
   const partsOf = (t: { node: ExtractedNode; plan: TablePlan }): string[] => [t.node.element, ...Object.values(t.node.parts ?? {}), ...Object.values(t.plan.columns), ...t.plan.removed];
-  for (const [index, table] of tables.entries()) {
-    const { node, plan } = table;
-    const before = boxOf(byElement.get(node.element)!);
-    // The other shapes as they will be: a table already placed by this request counts at its new size.
-    const done = tables.slice(0, index);
-    const own = new Set([table, ...done].flatMap(partsOf));
-    const others = [...solid.filter(e => !own.has(e.id)).map(boxOf), ...done.map(t => t.plan.box)];
-    // Too close is when no arrow could run between them; covering counts even for a shape that was close already.
-    const crowds = (box: Box): boolean => others.some(o => (!clear(box, [o]) && clear(before, [o])) || (meets(box, o) && !meets(before, o)));
+  const tableParts = new Set(tables.flatMap(partsOf));
+  const before = tables.map(t => boxOf(byElement.get(t.node.element)!));
+  for (const [index, { node, plan }] of tables.entries()) {
+    const was = before[index]!;
     // A wider table grows to the left instead, its right edge kept, when only that side has the room.
-    const wider = plan.box.width - before.width;
+    const beside = solid.filter(e => !tableParts.has(e.id) && e.y < was.y + was.height).map(boxOf);
+    const others = [...beside, ...tables.filter((_, i) => i !== index && before[i]!.y < was.y + was.height).map(t => t.plan.box)];
+    const crowds = (box: Box): boolean => others.some(o => crowding({ was, box }, { was: o, box: o }));
+    const wider = plan.box.width - was.width;
     const leftward = { ...plan.box, x: plan.box.x - wider };
     const frameId = byElement.get(node.element)!.frameId;
     const frame = frameId ? boxOf(byElement.get(frameId)!) : undefined;
     if (wider > 0 && crowds(plan.box) && !crowds(leftward) && (!frame || leftward.x >= frame.x)) shiftTable(plan, -wider);
-    if (crowds(plan.box)) warnings.push(`${named(node)} is bigger now and is up against another shape`);
+  }
+
+  // What moves as one: a table, a group of shapes, or a zone that holds none of the tables that grew, with all it holds.
+  interface Unit extends Changed { frameId: string | null; elements: ServerElement[]; table?: TablePlan }
+  const grew = tables.filter((t, i) => t.plan.box.height > before[i]!.height);
+  const inLane = (box: Box): boolean => [...zones].some(([id, zone]) => isLane(id) && centreIn(box, zone));
+  const boxRound = (elements: ServerElement[]): Box => {
+    const [x, y] = [Math.min(...elements.map(e => e.x)), Math.min(...elements.map(e => e.y))];
+    return { x, y, width: Math.max(...elements.map(e => e.x + (e.width ?? 0))) - x, height: Math.max(...elements.map(e => e.y + (e.height ?? 0))) - y };
+  };
+  const units: Unit[] = tables.map(({ node, plan }, i) => ({
+    was: before[i]!, box: plan.box, frameId: byElement.get(node.element)!.frameId ?? null, table: plan,
+    elements: partsOf({ node, plan }).flatMap(id => byElement.get(id) ?? [])
+  }));
+  if (grew.length) {
+    const free = solid.filter(e => !tableParts.has(e.id));
+    const holdsNone = [...zones].filter(([id, zone]) => !isLane(id) && !before.some(b => centreIn(b, zone))).sort((a, b) => area(b[1]) - area(a[1]));
+    const taken = new Set<string>();
+    for (const [id, zone] of holdsNone) {
+      if (taken.has(id)) continue;
+      const frameId = byElement.get(id)!.frameId ?? null;
+      const held = [...free, ...[...zones.keys()].map(z => byElement.get(z)!)]
+        .filter(e => (e.frameId ?? null) === frameId && !taken.has(e.id) && (e.id === id || centreIn(boxOf(e), zone)));
+      held.forEach(e => taken.add(e.id));
+      units.push({ was: zone, box: zone, frameId, elements: held });
+    }
+    const groups = new Map<string, ServerElement[]>();
+    for (const e of free.filter(e => !taken.has(e.id))) {
+      const key = e.groupIds?.[0] ?? e.id;
+      groups.set(key, [...(groups.get(key) ?? []), e]);
+    }
+    for (const elements of groups.values()) units.push({ was: boxRound(elements), box: boxRound(elements), frameId: elements[0]!.frameId ?? null, elements });
+  }
+  // A lane has a fixed height, so nothing in one is pushed.
+  const movable = units.filter(u => !inLane(u.was));
+  const pushed = new Set<string>();
+  const pushedTo: Array<{ zoneIds: string[]; box: () => Box }> = [];
+  const boundTo = new Map<string, ServerElement>(all.filter(e => e.type === 'text' && e.containerId).map(e => [e.containerId!, e]));
+  for (const frameId of new Set(movable.map(u => u.frameId))) {
+    const here = movable.filter(u => u.frameId === frameId);
+    for (const [i, dy] of pushedDown(here).entries()) {
+      if (!dy) continue;
+      const unit = here[i]!;
+      const elements = unit.elements.flatMap(e => [e, ...(boundTo.has(e.id) ? [boundTo.get(e.id)!] : [])]);
+      const holding = [...zones].filter(([id, zone]) => !elements.some(e => e.id === id) && (byElement.get(id)!.frameId ?? null) === frameId && centreIn(unit.was, zone)).map(([id]) => id);
+      if (unit.table) shiftTable(unit.table, 0, dy);
+      // Moved in this copy of the scene too, so everything worked out from here on sees the new places.
+      for (const e of elements) {
+        if (pushed.has(e.id)) continue;
+        e.y += dy;
+        pushed.add(e.id);
+        if (zones.has(e.id)) zones.set(e.id, boxOf(e));
+      }
+      const after = { ...unit.box, y: unit.box.y + (unit.table ? 0 : dy) };
+      unit.box = unit.table ? unit.table.box : after;
+      pushedTo.push({ zoneIds: holding, box: () => unit.box });
+    }
+  }
+  if (pushed.size) summary.push('Moved what was in the way down to make room');
+
+  const obstacles: Box[] = solid.map(boxOf);
+  // A node placed on an arrow already there would hide it, so the line of each arrow is room taken too: a slanted segment as a
+  // run of small boxes, not the one big box between its ends.
+  for (const arrow of remaining.filter(e => e.type === 'arrow')) {
+    const points = pathOf(arrow);
+    points.slice(1).forEach((to, i) => {
+      const from = points[i]!;
+      const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (2 * ARROW_ROOM)));
+      for (let k = 0; k <= steps; k++) {
+        const [x, y] = [from[0] + ((to[0] - from[0]) * k) / steps, from[1] + ((to[1] - from[1]) * k) / steps];
+        obstacles.push({ x: x - ARROW_ROOM, y: y - ARROW_ROOM, width: 2 * ARROW_ROOM, height: 2 * ARROW_ROOM });
+      }
+    });
+  }
+  for (const [index, { node, plan }] of tables.entries()) {
+    const was = before[index]!;
+    const own = new Set(partsOf(tables[index]!));
+    const self = { was, box: plan.box };
+    const rest = units.filter(u => u.table !== plan && !u.elements.some(e => own.has(e.id)));
+    const near = grew.length ? rest : solid.filter(e => !tableParts.has(e.id)).map(e => ({ was: boxOf(e), box: boxOf(e) }));
+    if (near.some(other => crowding(self, other))) warnings.push(`${named(node)} is bigger now and is up against another shape`);
     obstacles.push(plan.box);
     for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
       const lane = isLane(group.element) ? zones.get(group.element)! : undefined;
-      if (lane && plan.box.height > before.height && plan.box.y + plan.box.height > lane.y + lane.height - LANE_MARGIN) {
+      if (lane && plan.box.height > was.height && plan.box.y + plan.box.height > lane.y + lane.height - LANE_MARGIN) {
         throw new Error(`With these rows ${named(node)} would not fit its lane: give it fewer, or draw the swimlane again with layout_diagram`);
       }
       for (const [id, next] of stretched(group.element, plan.box)) { zones.set(id, next); grownZones.add(id); }
     }
+  }
+  for (const { zoneIds, box } of pushedTo) {
+    for (const zoneId of zoneIds) for (const [id, next] of stretched(zoneId, box())) { zones.set(id, next); grownZones.add(id); }
   }
   // Stretching must bring in no shape the group does not already hold.
   const shapesOn = remaining.filter(e => ['rectangle', 'diamond', 'ellipse', 'image'].includes(e.type) && !e.customData?.intent?.group);
@@ -479,6 +546,12 @@ export async function updateDiagram(args: unknown) {
     // Later changes in this request write customData from this copy.
     target.customData = customData;
   };
+  // A table's own shapes are written with its rows; the server leaves a shape's text element behind, so those are here too.
+  const rewritten = new Set(tables.flatMap(t => t.plan.moved.flatMap(m => [m.id, ...(boundText.has(m.id) ? [boundText.get(m.id)!.id] : [])])));
+  for (const id of pushed) {
+    const element = all.find(e => e.id === id)!;
+    if (!rewritten.has(id) && !gone.has(id)) await updateElementStrict({ id, x: element.x, y: element.y } as never);
+  }
   for (const { node, label } of labelChanges) {
     if (node.labelElement) { await updateElementStrict({ id: node.labelElement, text: label, originalText: label } as never); continue; }
     const target = byElement.get(node.parts ? node.parts.header ?? node.element : node.element)!;
@@ -543,7 +616,7 @@ export async function updateDiagram(args: unknown) {
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
   const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
   // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
-  const resized = new Set(tables.flatMap(t => t.plan.moved.map(m => m.id)));
+  const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...pushed]);
   const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
   if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) {
@@ -564,6 +637,7 @@ export async function updateDiagram(args: unknown) {
     const card = byElement.get(node.element)!;
     if (card.frameId) holds(card.frameId, { ...card, ...plan.box });
   }
+  for (const element of all) if (pushed.has(element.id) && element.frameId) holds(element.frameId, element);
   for (const diamond of resizedDecisions) if (diamond.frameId) holds(diamond.frameId, diamond);
   let frameGrew;
   for (const [frameId, held] of inFrame) frameGrew = await growFrame(scope?.frame.id === frameId ? scope : await frameScope(frameId), held) ?? frameGrew;

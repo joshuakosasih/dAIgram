@@ -24,11 +24,11 @@ const textIn = (all: readonly ServerElement[], shape: ServerElement): string =>
 const words = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** The whole table, moved sideways. */
-export function shiftTable(plan: TablePlan, dx: number): void {
+export function shiftTable(plan: TablePlan, dx: number, dy = 0): void {
   // The card, the title bar, the kept rows and `box` can share one object, so each gets its own.
-  for (const moved of plan.moved) moved.box = { ...moved.box, x: moved.box.x + dx };
-  for (const row of plan.created) row.x = Number(row.x) + dx;
-  plan.box = { ...plan.box, x: plan.box.x + dx };
+  for (const moved of plan.moved) moved.box = { ...moved.box, x: moved.box.x + dx, y: moved.box.y + dy };
+  for (const row of plan.created) Object.assign(row, { x: Number(row.x) + dx, y: Number(row.y) + dy });
+  plan.box = { ...plan.box, x: plan.box.x + dx, y: plan.box.y + dy };
 }
 
 export function planRows(all: readonly ServerElement[], node: ExtractedNode, rows: DiagramRow[], label: string, taken: Set<string>): TablePlan {
