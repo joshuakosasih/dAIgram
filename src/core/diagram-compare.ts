@@ -166,10 +166,13 @@ function gap(a: ServerElement, b: ServerElement): number {
   return Math.hypot(between(a.x, a.width ?? 0, b.x, b.width ?? 0), between(a.y, a.height ?? 0, b.y, b.height ?? 0));
 }
 
-/** The nodes lying nearest to each changed one, joined to it or not. */
+/** The nodes lying nearest to each changed node or group, joined to it or not. */
 function lyingNear({ diagram, idOf, byId }: Side, changed: ReadonlySet<string>, count: number): string[] {
-  const others = diagram.nodes.filter(n => !changed.has(idOf(n.id)));
-  return diagram.nodes.filter(n => changed.has(idOf(n.id))).flatMap(node => {
+  const groups = diagram.groups.filter(g => changed.has(idOf(g.id)));
+  // What a changed group holds is drawn anyway, and must not use up the count.
+  const held = new Set(groups.flatMap(g => g.nodes));
+  const others = diagram.nodes.filter(n => !changed.has(idOf(n.id)) && !held.has(n.id));
+  return [...diagram.nodes.filter(n => changed.has(idOf(n.id))), ...groups].flatMap(node => {
     const from = byId.get(node.element)!;
     const nearest: Array<{ id: string; far: number }> = [];
     for (const other of others) {

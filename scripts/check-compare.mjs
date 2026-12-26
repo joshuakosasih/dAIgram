@@ -144,6 +144,17 @@ try {
     assert.equal(kept(10).length, 5);
   });
 
+  await check('with around, a changed arrow between groups has surroundings too', () => {
+    const at = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id } });
+    const group = (id, x) => ({ id, type: 'rectangle', x, y: -40, width: 160, height: 140, customData: { intent: { group: id } } });
+    const scene = said => [group('A', 0), at('p', 20), group('B', 400), at('q', 420), at('z', 800), at('w', 2000),
+      { id: 'ab', type: 'arrow', x: 160, y: 30, points: [[0, 0], [240, 0]], endArrowhead: 'arrow', startBinding: { elementId: 'A' }, endBinding: { elementId: 'B' }, label: { text: said } }];
+    const kept = around => compareDiagrams(scene('one'), scene('two'), { focus: true, around }).scenes.after.map(e => e.id);
+    assert.ok(!kept(0).includes('z'));
+    assert.ok(kept(1).includes('z'));
+    assert.ok(!kept(1).includes('w'));
+  });
+
   await check('with focus, a changed table is drawn whole', () => {
     const { scenes } = compareDiagrams(before, after, { focus: true });
     const full = compareDiagrams(before, after).scenes;
