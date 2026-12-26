@@ -714,6 +714,61 @@ try {
     assert.ok(now.last[1] + now.last[3] <= zone.y + zone.height, 'the group holds them still');
   });
 
+  const names = (n) => Array.from({ length: n }, (_, i) => ({ name: `c${i}` }));
+  const putAll = (elements) => fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements }) });
+  const tableNode = (id, n = 1) => ({ id, kind: 'table', rows: names(n) });
+
+  await check('a shape made of several goes down whole, with its subtext', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [tableNode('top'), { id: 'db', kind: 'database' }], edges: [{ from: 'top', to: 'db' }] });
+    const drawn = await scene();
+    const db = drawn.find(e => e.id === 'db');
+    await putAll([...drawn, { id: 'sub', type: 'text', x: db.x, y: db.y + db.height - 2, width: 40, height: 16, text: 's', customData: { subtextOf: 'db' } }]);
+    const was = positions(await scene());
+    await tool('update_diagram', { change: { nodes: [{ node: 'top', rows: names(8) }] } });
+    const now = positions(await scene());
+    const down = now.db[1] - was.db[1];
+    assert.ok(down > 0);
+    for (const id of Object.keys(was).filter(id => id === 'sub' || id.startsWith('db'))) assert.equal(now[id][1] - was[id][1], down, id);
+  });
+
+  await check('a group below goes down with its table and title, and does not overlap the one that grew', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [tableNode('top'), tableNode('under'), { id: 'b' }, { id: 'c' }],
+      groups: [{ label: 'A', nodes: ['top'] }, { label: 'B', nodes: ['under', 'b', 'c'] }],
+      edges: [{ from: 'top', to: 'under' }, { from: 'under', to: 'b' }, { from: 'under', to: 'c' }, { from: 'b', to: 'c' }] });
+    const arrow = (await scene()).find(e => e.type === 'arrow' && (e.end?.id ?? e.endElementId ?? e.endBinding?.elementId) === 'c' && (e.start?.id ?? e.startElementId ?? e.startBinding?.elementId) === 'b');
+    const bent = [[0, 0], [-40, arrow.points.at(-1)[1] / 2], arrow.points.at(-1)];
+    await fetch(`${base}/api/elements/${arrow.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elbowed: false, points: bent }) });
+    const before = (await scene());
+    const stored = before.find(e => e.id === arrow.id).points;
+    await tool('update_diagram', { change: { nodes: [{ node: 'top', rows: names(8) }, { node: 'under', rows: names(3) }] } });
+    const all = await scene();
+    const [a, b] = all.filter(e => e.type === 'rectangle' && e.customData?.intent?.group).sort((x, y) => x.y - y.y);
+    assert.ok(!overlap(a, b), JSON.stringify([a, b]));
+    assert.deepEqual([b.x, b.width], (({ x, width }) => [x, width])(before.find(e => e.id === b.id)), 'it only moved and got taller');
+    assert.deepEqual(all.find(e => e.id === arrow.id).points, stored, 'the bend went with it');
+  });
+
+  await check('a row with its own text goes while its table is pushed down', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [tableNode('top'), tableNode('under', 2)], edges: [{ from: 'top', to: 'under' }] });
+    const drawn = (await scene()).filter(e => e.type !== 'arrow');
+    const row = drawn.find(e => e.id === 'under:row-2');
+    row.boundElements = [...(row.boundElements ?? []), { id: 'row-text', type: 'text' }];
+    await putAll([...drawn, { id: 'row-text', type: 'text', containerId: row.id, x: row.x + 5, y: row.y + 8, width: 10, height: 17, text: 'c1', originalText: 'c1', groupIds: row.groupIds }]);
+    await tool('update_diagram', { change: { nodes: [{ node: 'top', rows: names(8) }, { node: 'under', rows: names(1) }] } });
+    assert.ok(!(await scene()).some(e => e.id === 'row-text'));
+  });
+
+  await check('a group that grows pushes what is under it instead of taking it in', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [tableNode('l'), tableNode('r'), { id: 'x' }], groups: [{ label: 'A', nodes: ['l', 'r'] }], edges: [{ from: 'r', to: 'x' }] });
+    await tool('update_diagram', { change: { nodes: [{ node: 'l', rows: names(12) }] } });
+    const group = (await tool('extract_diagram', {})).groups[0];
+    assert.deepEqual([...group.nodes].sort(), ['l', 'r']);
+  });
+
   await check('rows can be set only on a table', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'a' }] });

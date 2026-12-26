@@ -30,23 +30,6 @@ export interface Changed { was: Box; box: Box }
 /** Whether two shapes are now too close for an arrow to run between them, or one over the other, and were not before. */
 export const crowding = (a: Changed, b: Changed): boolean => (!clear(a.box, [b.box]) && clear(a.was, [b.was])) || (meets(a.box, b.box) && !meets(a.was, b.was));
 
-/** How far down each shape goes to stay clear of what grew above it: as far as the bottom of that one moved. */
-export function pushedDown(shapes: readonly Changed[]): number[] {
-  const shifts = shapes.map(() => 0);
-  // Top to bottom, so whatever can push a shape has its own place already.
-  const order = shapes.map((_, i) => i).sort((a, b) => shapes[a]!.was.y - shapes[b]!.was.y);
-  for (const [at, i] of order.entries()) {
-    const shape = shapes[i]!;
-    for (const j of order.slice(0, at)) {
-      const above = shapes[j]!;
-      const now = { was: above.was, box: { ...above.box, y: above.box.y + shifts[j]! } };
-      const lower = now.box.y + now.box.height - (above.was.y + above.was.height);
-      if (lower > shifts[i]! && above.was.y + above.was.height <= shape.was.y + 1 && crowding(now, shape)) shifts[i] = lower;
-    }
-  }
-  return shifts;
-}
-
 /** Whether a zone holds a shape: its centre is in it. */
 export const centreIn = (shape: Box, zone: Box): boolean => {
   const [x, y] = [shape.x + shape.width / 2, shape.y + shape.height / 2];
