@@ -532,7 +532,8 @@ test('a host puts a button on a frame, which opens its page for that frame', asy
   await request.post('/api/elements/sync', { data: { elements: [] } });
   await request.post('/api/elements/batch', { data: { elements: [{ id: 'fr', type: 'frame', name: 'Models', x: 200, y: 200, width: 400, height: 300 }] } });
   let note = 'Source changed';
-  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board', stylesheet: '/acme.css' } }));
+  await page.route('**/acme.css', route => route.fulfill({ contentType: 'text/css', body: '.app { --ui-button: rgb(1, 2, 3); --ui-button-ink: rgb(250, 250, 250); --ui-radius: 11px; }' }));
   await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true, links: [], frames: [
     { frame: 'fr', label: 'Update', href: '/host-update', note },
     { frame: 'fr', label: 'History', href: '/host-history' },
@@ -544,6 +545,9 @@ test('a host puts a button on a frame, which opens its page for that frame', asy
   await page.goto('/');
   const links = page.locator('.frame-link');
   await expect(links).toHaveText(['UpdateSource changed', 'History']);
+  await expect(links.last()).toHaveCSS('background-color', 'rgb(1, 2, 3)');
+  await expect(links.last()).toHaveCSS('color', 'rgb(250, 250, 250)');
+  await expect(links.last()).toHaveCSS('border-radius', '11px');
   await links.first().click();
   const dialog = page.getByRole('dialog', { name: 'Update' });
   await expect(page.frameLocator('iframe[title="Update"]').locator('#host')).toHaveText('updating');
