@@ -52,10 +52,11 @@ const IMAGE_RENDER_PROPERTIES = {
 };
 
 // Kept as the element has it, so an agent can mark what an element means (see the Intent record) and read it back.
+const DESCRIPTION = { type: 'string', maxLength: 4000, description: 'Plain text about it, kept with it and shown in a card when its badge is clicked. Empty takes it away.' };
 const CUSTOM_DATA = {
   type: 'object',
   additionalProperties: true,
-  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}}. On update it replaces the whole object, except that intent and evidence stay unless named (null removes one).'
+  description: 'Extra data kept on the element, for example {"intent": {"kind": "queue"}} or {"description": "…"}. On update it replaces the whole object, except that intent, evidence and description stay unless named (null removes one).'
 };
 
 const EVIDENCE = {
@@ -193,7 +194,8 @@ export const tools: Tool[] = [
               start: { type: 'string', description: 'Gantt: first day, YYYY-MM-DD (default: when what it depends on has ended)' },
               days: { type: 'number', description: 'Gantt: calendar days it takes (default 1; 0 is a milestone)' },
               link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id.' },
-              evidence: EVIDENCE
+              evidence: EVIDENCE,
+              description: DESCRIPTION
             },
             required: ['id']
           }
@@ -227,14 +229,14 @@ export const tools: Tool[] = [
         add: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json', 'class', 'state', 'start', 'end'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' }, evidence: EVIDENCE }, required: ['id'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'A new id: letters, digits, _ . -' }, label: { type: 'string' }, kind: { type: 'string', enum: ['box', 'decision', 'terminator', 'database', 'queue', 'cloud', 'person', 'note', 'table', 'step', 'json', 'class', 'state', 'start', 'end'] }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, group: { type: 'string', description: 'The group (id or label) to put it in; by default the group of the nodes it connects to' }, rows: { type: 'array', items: { type: 'object' } }, json: {}, number: {}, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the new node goes: a node (id or label), a frame (its name) or an element id' }, evidence: EVIDENCE, description: DESCRIPTION }, required: ['id'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string', description: 'A node id or label (an existing node, or one added in this call)' }, to: { type: 'string' }, label: { type: 'string' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, cardinality: CARDINALITY, relation: RELATION, ...COLUMNS, evidence: EVIDENCE }, required: ['from', 'to'] } }
           }
         },
         change: {
           type: 'object',
           properties: {
-            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, rows: { type: 'array', items: { type: 'object' }, description: 'For a table: all its columns as they should be, in order ({name, value, marker} each). A column of the same name keeps its arrows; one left out is removed with its arrows.' }, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id. Empty takes the link away.' }, evidence: EVIDENCE }, required: ['node'] } },
+            nodes: { type: 'array', items: { type: 'object', properties: { node: { type: 'string', description: 'Node id or label' }, label: { type: 'string', description: 'The new label' }, color: { type: 'string', enum: ['blue', 'green', 'red', 'purple', 'orange', 'cyan', 'gray'] }, rows: { type: 'array', items: { type: 'object' }, description: 'For a table: all its columns as they should be, in order ({name, value, marker} each). A column of the same name keeps its arrows; one left out is removed with its arrows.' }, link: { type: 'string', description: 'Where Ctrl or Cmd and a click on the node goes: another node (id or label), a frame (its name) or an element id. Empty takes the link away.' }, evidence: EVIDENCE, description: DESCRIPTION }, required: ['node'] } },
             edges: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, current: { type: 'string', description: 'The arrow\'s current label, only to tell apart several arrows between the same two nodes' }, label: { type: 'string', description: 'The new label' }, style: { type: 'string', enum: ['solid', 'dashed', 'dotted'] }, evidence: EVIDENCE }, required: ['from', 'to'] } }
           }
         },

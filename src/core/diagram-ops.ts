@@ -26,6 +26,7 @@ const MAX_ROW_VALUE = 120;
 const MAX_MARKER = 8;
 export const COLUMN_REFS = { fromColumn: z.string().max(MAX_ROW_NAME).optional(), toColumn: z.string().max(MAX_ROW_NAME).optional() };
 const MAX_EDGE_LABEL = 60;
+export const MAX_DESCRIPTION = 4000;
 export const RowSchema = z.object({ name: z.string().max(MAX_ROW_NAME), value: z.string().max(MAX_ROW_VALUE).optional(), marker: z.string().max(MAX_MARKER).optional() });
 const COORDINATE = z.number().transform(v => Math.max(-20000, Math.min(20000, v)));
 
@@ -43,7 +44,8 @@ export const DiagramArgs = z.object({
     days: z.number().int().min(0).max(3650).optional(),
     number: z.union([z.number(), z.string().max(10)]).optional(),
     link: z.string().max(80).optional(),
-    evidence: EvidenceSchema.optional()
+    evidence: EvidenceSchema.optional(),
+    description: z.string().max(MAX_DESCRIPTION).optional()
   })).min(1).max(MAX_NODES),
   edges: z.array(z.object({ from: z.string().max(60), to: z.string().max(60), label: z.string().max(MAX_EDGE_LABEL).optional(), style: z.enum(['solid', 'dashed', 'dotted']).optional(), cardinality: CardinalitySchema.optional(), relation: z.enum(RELATIONS).optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() })).max(MAX_EDGES).optional(),
   groups: z.array(z.object({ id: NAME.optional(), label: z.string().max(80), nodes: z.array(z.string().max(60)).min(1).max(100), color: COLORS.optional() })).max(20).optional(),
@@ -67,6 +69,10 @@ export async function drawDiagram(args: unknown) {
   const [ox, oy] = scope ? [x ?? 40, y ?? 40] : [x ?? right, y ?? (existing.length ? Math.min(...existing.map(e => e.y)) : 0)];
   // An arrow joined to shapes has its position worked out from its ends; any other element is moved.
   const placed = laid.elements.map(e => (e.type === 'arrow' && e.startElementId ? e : { ...e, x: e.x + ox, y: e.y + oy }));
+  for (const node of spec.nodes) {
+    const shape = node.description ? placed.find(e => e.id === laid.shapes[node.id]) : undefined;
+    if (shape) shape.customData = { ...(shape.customData as object), description: node.description };
+  }
   const created = await batchCreateElementsStrict(placed.map(e => prepareElement(scope ? intoFrame(e, scope) : e)));
   const frameGrew = scope ? await growFrame(scope, created) : undefined;
   const made = new Set(created.map(e => e.id));

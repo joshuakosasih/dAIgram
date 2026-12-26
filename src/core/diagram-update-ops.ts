@@ -4,7 +4,7 @@ import {
   batchCreateElementsStrict, getElements, routeArrowsStrict, saveSnapshot, selectElements, updateElementStrict
 } from './canvas-client.js';
 import { deleteElements, fitToText } from './bulk-ops.js';
-import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_ROWS, RowSchema } from './diagram-ops.js';
+import { CardinalitySchema, COLUMN_REFS, DiagramArgs, MAX_DESCRIPTION, MAX_ROWS, RowSchema } from './diagram-ops.js';
 import { EvidenceSchema, type Evidence } from './evidence.js';
 import { buildNode, edgeHeads, wrapDecision, COLOR_NAMES, PALETTE, RELATIONS, rowId } from './diagram-layout.js';
 import { linkTargets, linkTo, norm, resolveLink } from './links.js';
@@ -36,7 +36,7 @@ const UpdateArgs = z.object({
     edges: z.array(z.object({ from: REF, to: REF, label: z.string().max(60).optional(), style: STYLE.optional(), cardinality: CardinalitySchema.strict().optional(), relation: z.enum(RELATIONS).optional(), ...COLUMN_REFS, evidence: EvidenceSchema.optional() }).strict()).max(60).optional()
   }).strict().optional(),
   change: z.object({
-    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), rows: ROWS.optional(), link: z.string().max(80).optional(), evidence: EvidenceSchema.optional() }).strict()).max(60).optional(),
+    nodes: z.array(z.object({ node: REF, label: z.string().min(1).max(200).optional(), color: z.enum(Object.keys(PALETTE) as [ColorName, ...ColorName[]]).optional(), rows: ROWS.optional(), link: z.string().max(80).optional(), evidence: EvidenceSchema.optional(), description: z.string().max(MAX_DESCRIPTION).optional() }).strict()).max(60).optional(),
     edges: z.array(z.object({ from: REF, to: REF, current: z.string().max(60).optional(), label: z.string().min(1).max(60).optional(), style: STYLE.optional(), evidence: EvidenceSchema.optional() }).strict()).max(60).optional()
   }).strict().optional(),
   remove: z.object({
@@ -117,6 +117,7 @@ export async function updateDiagram(args: unknown) {
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
   const evidenceChanges: Array<{ element: string; evidence: Evidence }> = [];
+  const descriptionChanges: Array<{ element: string; description: string }> = [];
   const targets = linkTargets(all);
   // An empty link takes it away; nodes added in this request can be linked to.
   const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
@@ -132,6 +133,10 @@ export async function updateDiagram(args: unknown) {
     if (edit.label !== undefined && edit.label !== node.label) { labelChanges.push({ node, label: edit.label }); summary.push(`Renamed ${named(node)} to "${edit.label}"`); }
     if (edit.color) { colourChanges.push({ node, color: edit.color }); summary.push(`Made ${named(node)} ${edit.color}`); }
     if (edit.evidence) { evidenceChanges.push({ element: node.element, evidence: edit.evidence }); summary.push(`Set the evidence of ${named(node)}`); }
+    if (edit.description !== undefined) {
+      descriptionChanges.push({ element: node.element, description: edit.description });
+      summary.push(edit.description ? `Described ${named(node)}` : `Took the description off ${named(node)}`);
+    }
     if (edit.link !== undefined) {
       linkChanges.push({ node, link: edit.link === '' ? null : linkTo(targetOf(edit.link)) });
       summary.push(edit.link === '' ? `Took the link off ${named(node)}` : `Linked ${named(node)} to "${edit.link}"`);
@@ -513,6 +518,7 @@ export async function updateDiagram(args: unknown) {
     }
   }
   for (const { element, evidence } of evidenceChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, evidence } } as never);
+  for (const { element, description } of descriptionChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, description: description || null } } as never);
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.
@@ -525,6 +531,8 @@ export async function updateDiagram(args: unknown) {
       if (newLinks.has(id)) shape.link = newLinks.get(id);
       const evidence = newNodes.find(n => n.id === id)!.evidence;
       if (evidence) shape.customData = { ...(shape.customData as object), evidence };
+      const description = newNodes.find(n => n.id === id)!.description;
+      if (description) shape.customData = { ...(shape.customData as object), description };
       return shapes;
     }).map(e => (scope ? { ...e, frameId: scope.frame.id } : e)),
     ...newEdges.map(edge => {

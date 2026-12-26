@@ -617,11 +617,11 @@ app.put('/api/elements/:id', (req: Request, res: Response) => {
       version: (existingElement.version || 0) + 1
     });
 
-    // Replaced whole, except what the diagram is read by: `intent` and `evidence` change only when named, and null removes one.
+    // Replaced whole, except what the diagram is read by: `intent`, `evidence` and `description` change only when named, and null removes one.
     if (updates.customData) {
-      const { intent, evidence } = existingElement.customData ?? {};
-      const next: Record<string, unknown> = { intent, evidence, ...(updates.customData as Record<string, unknown>) };
-      for (const key of ['intent', 'evidence']) if (next[key] == null) delete next[key];
+      const { intent, evidence, description } = existingElement.customData ?? {};
+      const next: Record<string, unknown> = { intent, evidence, description, ...(updates.customData as Record<string, unknown>) };
+      for (const key of ['intent', 'evidence', 'description']) if (next[key] == null) delete next[key];
       updatedElement.customData = next;
     }
 

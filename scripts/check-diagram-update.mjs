@@ -692,6 +692,18 @@ try {
     assert.ok((await scene()).filter(x => x.customData?.intent?.part === 'row').every(x => x.frameId === 'f'));
   });
 
+  await check('a description is drawn with a node, set and removed by an update, and read back', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [{ id: 'a', description: 'First' }, { id: 't', kind: 'table', rows: [{ name: 'id' }] }], edges: [{ from: 'a', to: 't' }] });
+    const of = async () => Object.fromEntries((await tool('extract_diagram', {})).nodes.map(n => [n.id, n.description]));
+    assert.deepEqual(await of(), { a: 'First', t: undefined });
+    await tool('update_diagram', { add: { nodes: [{ id: 'n', description: 'New' }] }, change: { nodes: [{ node: 't', description: 'Rows' }] } });
+    await fetch(`${base}/api/elements/a`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ customData: { mine: 1 } }) });
+    assert.deepEqual(await of(), { a: 'First', t: 'Rows', n: 'New' });
+    await tool('update_diagram', { change: { nodes: [{ node: 'a', description: '' }] } });
+    assert.equal((await of()).a, undefined);
+  });
+
   await check('rows can be set only on a table', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'a' }] });

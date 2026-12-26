@@ -48,6 +48,8 @@ export interface ExtractedNode {
   /** Where a click with Ctrl or Cmd goes: a node's id, a frame's name, or the id of another element. */
   link?: string;
   evidence?: Evidence;
+  /** What was written about it, shown in its card. */
+  description?: string;
   /** The elements of a card's header and body, which go with it. */
   parts?: { header?: string; body?: string };
   /** The id of the free text a label was read from, when the shape has no text of its own: a rename changes this text. */
@@ -185,6 +187,7 @@ export function extractDiagram(all: readonly ServerElement[]): ExtractedDiagram 
       ...(body ? { body } : {}),
       element: element.id,
       ...evidenceOn(element),
+      ...(typeof element.customData?.description === 'string' && element.customData.description ? { description: element.customData.description } : {}),
       ...(card && (card.header || card.body) ? { parts: { ...(card.header ? { header: card.header.id } : {}), ...(card.body ? { body: card.body.id } : {}) } } : {}),
       ...(element.frameId && frameNames.has(element.frameId) ? { frame: frameNames.get(element.frameId)! } : {})
     };
