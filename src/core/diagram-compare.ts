@@ -182,20 +182,10 @@ function nearChanges(sides: readonly Side[]): Array<Set<string>> | undefined {
     for (const group of diagram.groups) if (near.has(idOf(group.id))) for (const id of group.nodes) near.add(idOf(id));
   }
   return sides.map(({ diagram, marks, idOf }) => new Set([
-    ...diagram.nodes.filter(n => near.has(idOf(n.id))).flatMap(drawnWith),
+    ...diagram.nodes.filter(n => near.has(idOf(n.id))).flatMap(n => [...drawnWith(n), ...(n.lifeline ?? [])]),
     ...diagram.edges.filter(e => near.has(idOf(e.from)) && near.has(idOf(e.to))).map(e => e.element),
     ...diagram.groups.filter(g => near.has(idOf(g.id)) || differs(marks, g.element)).flatMap(g => [g.element, ...(g.title ? [g.title] : [])])
   ]));
-}
-
-/** A kept participant's lifeline and the ports on it, which are no part of its node: without them its messages join nothing. */
-function withLifelines(scene: ServerElement[], kept: ServerElement[]): ServerElement[] {
-  const intent = (e: ServerElement): { part?: string; id?: string } => (e.customData?.intent ?? {}) as { part?: string; id?: string };
-  const heads = kept.filter(e => intent(e).part !== undefined || intent(e).id !== undefined);
-  const lanes = new Set(heads.map(e => (e.groupIds as string[] | undefined)?.[0]).filter(Boolean));
-  const ids = new Set(heads.map(e => intent(e).id).filter(Boolean));
-  const has = new Set(kept);
-  return scene.filter(e => has.has(e) || ((intent(e).part === 'lifeline' || intent(e).part === 'port') && (lanes.has((e.groupIds as string[] | undefined)?.[0]) || ids.has(intent(e).id))));
 }
 
 /** What changed from one scene's diagram to another's. With `focus`, the scenes hold only the changes and their neighbours. */
@@ -318,7 +308,7 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
     { diagram: after, marks: marksAfter, idOf: id => id }
   ]) : undefined;
   if (keep) {
-    const [was, is] = squeezed([scenes.before, scenes.after].map((scene, i) => withLifelines(scene, scene.filter(e => ownersOf(e).some(id => keep[i]!.has(id))))));
+    const [was, is] = squeezed([scenes.before, scenes.after].map((scene, i) => scene.filter(e => ownersOf(e).some(id => keep[i]!.has(id)))));
     scenes = { before: was!, after: is! };
   }
   return { comparison: { same, added, removed, changed, ...(warnings.length ? { warnings } : {}) }, scenes };

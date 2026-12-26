@@ -187,6 +187,10 @@ try {
     const lifelines = scene => scene.filter(e => e.customData?.intent?.part === 'lifeline').length;
     assert.equal(lifelines(was), 4);
     assert.equal(lifelines(kept), 3, 'the changed two and their neighbour, not the one further off');
+    // A second drawing on the canvas with the same participant ids, as a second layout leaves it.
+    const copy = was.map(e => ({ ...e, id: `d2-${e.id}`, x: e.x + 3000, containerId: e.containerId && `d2-${e.containerId}`, groupIds: (e.groupIds ?? []).map(g => `d2-${g}`), ...(e.start ? { start: { id: `d2-${e.start.id}` } } : {}), ...(e.end ? { end: { id: `d2-${e.end.id}` } } : {}), ...(e.startBinding ? { startBinding: { ...e.startBinding, elementId: `d2-${e.startBinding.elementId}` } } : {}), ...(e.endBinding ? { endBinding: { ...e.endBinding, elementId: `d2-${e.endBinding.elementId}` } } : {}) }));
+    const two = compareDiagrams([...was, ...copy], [...is, ...copy], { focus: true }).scenes.after;
+    assert.equal(lifelines(two), 3, 'none of the other drawing');
   });
 
   await check('thousands of groups over the same nodes are compared in seconds, with short member lists', () => {
