@@ -26,6 +26,8 @@ export function pushedDown(shapes: readonly Changed[]): number[] {
   return shifts;
 }
 
+export const isContainer = (e: ServerElement): boolean => !!(e.customData as { container?: unknown } | undefined)?.container;
+
 const boxOf = (e: ServerElement): Box => ({ x: e.x, y: e.y, width: e.width ?? 0, height: e.height ?? 0 });
 function boxRound(elements: readonly ServerElement[]): Box {
   const [x, y] = [Math.min(...elements.map(e => e.x)), Math.min(...elements.map(e => e.y))];
@@ -45,14 +47,17 @@ export interface Growing { card: string; parts: readonly string[]; box: Box }
 export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<string, Box>, lanes: ReadonlySet<string>, tables: readonly Growing[]): { down: Map<string, number>; sizes: Map<string, Box> } {
   const byId = new Map(elements.map(e => [e.id, e]));
   const inLane = (box: Box): boolean => [...lanes].some(id => centreIn(box, zones.get(id)!));
-  // A shape's subtext goes with it. What is grouped moves as one, by the largest of its groups, as a container and its members
-  // do; where that group also holds a table that grows, each smaller group moves by itself.
+  // A shape's subtext goes with it. What is grouped moves as one, by the largest of its groups; where that group also holds a
+  // table that grows, each smaller group moves by itself. A container's group does not count: its backdrop is a zone.
+  const containers = new Set(elements.filter(isContainer).map(e => e.groupIds?.at(-1)));
+  const groupsOf = (e: ServerElement): string[] => (e.groupIds ?? []).filter(g => !containers.has(g));
   const ownerOf = (e: ServerElement): ServerElement => byId.get(String((e.customData as { subtextOf?: unknown } | undefined)?.subtextOf)) ?? e;
-  const holdsTable = new Set(tables.flatMap(t => byId.get(t.card)!.groupIds?.slice(1) ?? []));
+  const holdsTable = new Set(tables.flatMap(t => groupsOf(byId.get(t.card)!).slice(1)));
   const keyOf = (e: ServerElement): string => {
     const of = ownerOf(e);
-    const outer = of.groupIds?.at(-1);
-    return outer !== undefined && !holdsTable.has(outer) ? outer : of.groupIds?.[0] ?? of.id;
+    const groups = groupsOf(of);
+    const outer = groups.at(-1);
+    return outer !== undefined && !holdsTable.has(outer) ? outer : groups[0] ?? of.id;
   };
   const groups = new Map<string, ServerElement[]>();
   for (const e of elements) {

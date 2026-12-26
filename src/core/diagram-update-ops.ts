@@ -15,7 +15,7 @@ import { extractDiagram } from './diagram-extract.js';
 import type { ExtractedDiagram, ExtractedEdge, ExtractedNode } from './diagram-extract.js';
 import { centreIn, crowding, findNode, meets, placeInLane, GROUP_PAD, inside, mentions, placeNode, SEQUENCE_UNSUPPORTED, GANTT_UNSUPPORTED } from './diagram-update.js';
 import type { Anchor, Box } from './diagram-update.js';
-import { around, makeRoom } from './diagram-room.js';
+import { around, isContainer, makeRoom } from './diagram-room.js';
 import { frameScope, growFrame } from './frame-ops.js';
 import { asMapNode, asPlanned, branchColor, placeOutward } from './mindmap-layout.js';
 import { arrowEnds, fittedSize, pathOf } from './layout-check.js';
@@ -350,15 +350,18 @@ export async function updateDiagram(args: unknown) {
   const carried: Array<Record<string, unknown> & { id: string }> = [];
   const down = new Map<string, number>();
   const origin = [...before];
+  const containerSizes = new Map<string, Box>();
   if (tables.some((t, i) => t.plan.box.height > before[i]!.height)) {
     // What is being removed goes with its own text, and is not written again.
     const staying = remaining.filter(e => !(e.containerId && gone.has(e.containerId)));
     const growing = tables.map(t => ({ card: t.node.element, parts: partsOf(t), box: t.plan.box }));
-    const room = makeRoom(staying, zones, new Set([...zones.keys()].filter(isLane)), growing);
+    // A container's backdrop holds what is in it as a group's zone does.
+    const allZones = new Map([...zones, ...staying.filter(isContainer).map(e => [e.id, boxOf(e)] as const)]);
+    const room = makeRoom(staying, allZones, new Set([...zones.keys()].filter(isLane)), growing);
     const { sizes } = room;
     for (const [id, dy] of room.down) down.set(id, dy);
     for (const e of staying) if (e.containerId && down.has(e.containerId)) down.set(e.id, down.get(e.containerId)!);
-    const shifted = [...zones].filter(([id]) => down.has(id));
+    const shifted = [...allZones].filter(([id]) => down.has(id));
     const endDown = (arrow: ServerElement, end: 0 | 1): number => {
       const bound = arrowEnds(arrow)[end];
       if (bound) return down.get(bound) ?? 0;
@@ -375,7 +378,11 @@ export async function updateDiagram(args: unknown) {
       const label = staying.find(e => e.type === 'text' && e.containerId === arrow.id);
       if (label) down.set(label.id, dy);
     }
-    for (const [id, size] of sizes) { zones.set(id, size); grownZones.add(id); }
+    for (const [id, size] of sizes) {
+      if (!zones.has(id)) { containerSizes.set(id, size); continue; }
+      zones.set(id, size);
+      grownZones.add(id);
+    }
     for (const [index, { node, plan }] of tables.entries()) {
       const dy = down.get(node.element);
       if (!dy) continue;
@@ -610,6 +617,7 @@ export async function updateDiagram(args: unknown) {
       await updateElementStrict({ id: title.id, x: title.x + next.x - zone.x, y: title.y + next.y - zone.y } as never);
     }
   }
+  for (const [id, size] of containerSizes) await updateElementStrict({ id, ...size } as never);
   const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
   // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
   const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...pushed]);
@@ -623,6 +631,10 @@ export async function updateDiagram(args: unknown) {
     if (card.frameId) holds(card.frameId, { ...card, ...plan.box });
   }
   for (const element of all) if (pushed.has(element.id) && element.frameId) holds(element.frameId, element);
+  for (const [id, size] of containerSizes) {
+    const container = byElement.get(id)!;
+    if (container.frameId) holds(container.frameId, { ...container, ...size });
+  }
   for (const diamond of resizedDecisions) if (diamond.frameId) holds(diamond.frameId, diamond);
   let frameGrew;
   for (const [frameId, held] of inFrame) frameGrew = await growFrame(scope?.frame.id === frameId ? scope : await frameScope(frameId), held) ?? frameGrew;

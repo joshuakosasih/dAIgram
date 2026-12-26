@@ -792,6 +792,38 @@ try {
     assert.deepEqual([moved.points, moved.fixedSegments, moved.height, moved.y], [stored.points, stored.fixedSegments, stored.height, stored.y + down]);
   });
 
+  await check('a container goes down with all of its members, and grows when a table in it does', async () => {
+    const build = async (container) => {
+      await clear();
+      await tool('layout_diagram', { nodes: [tableNode('top'), { id: 'u' }, { id: 'db', kind: 'database' }, tableNode('t2')] });
+      const drawn = await scene();
+      const top = drawn.find(e => e.id === 'top');
+      // Side by side under `top`, with the database and the second table clear of it sideways.
+      for (const [i, id] of ['u', 'db', 't2'].entries()) {
+        const card = drawn.find(e => e.id === id);
+        const [dx, dy] = [top.x + i * 300 - card.x, top.y + top.height + 100 - card.y];
+        for (const e of drawn.filter(e => e.id === id || (card.groupIds?.[0] && e.groupIds?.[0] === card.groupIds[0]) || e.containerId === id)) { e.x += dx; e.y += dy; }
+      }
+      await putAll(drawn);
+      await tool('create_container', { ids: container, title: 'C' });
+      return positions(await scene());
+    };
+    let was = await build(['u', 'db', 't2']);
+    await tool('update_diagram', { change: { nodes: [{ node: 'top', rows: names(8) }, { node: 't2', rows: names(2) }] } });
+    let now = positions(await scene());
+    const down = now.u[1] - was.u[1];
+    assert.ok(down > 0);
+    for (const id of Object.keys(was).filter(id => !id.startsWith('top') && id in now)) assert.equal(now[id][1] - was[id][1], down, id);
+
+    was = await build(['top', 'u']);
+    const result = await tool('update_diagram', { change: { nodes: [{ node: 'top', rows: names(8) }] } });
+    now = positions(await scene());
+    const backdrop = (await scene()).find(e => e.customData?.container);
+    assert.ok(now.u[1] >= now.top[1] + now.top[3], 'u is under the table');
+    assert.ok(now.u[1] + now.u[3] <= backdrop.y + backdrop.height, 'and still in the container');
+    assert.ok(!result.warnings, JSON.stringify(result.warnings));
+  });
+
   await check('rows can be set only on a table', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'a' }] });
