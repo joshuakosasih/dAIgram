@@ -51,8 +51,8 @@ const IMAGE_RENDER_PROPERTIES = {
   }
 };
 
-// Kept as the element has it, so an agent can mark what an element means (see the Intent record) and read it back.
 const DESCRIPTION = { type: 'string', maxLength: 4000, description: 'Plain text about it, kept with it and shown in a card when its badge is clicked. Empty takes it away.' };
+// Kept as the element has it, so an agent can mark what an element means (see the Intent record) and read it back.
 const CUSTOM_DATA = {
   type: 'object',
   additionalProperties: true,

@@ -33,7 +33,7 @@ import { withShapeLabelsPlaced } from './utils/shapeLabels'
 import { evidenceAt } from './utils/evidenceHit'
 import { EvidenceBadges } from './components/EvidenceBadges'
 import { DescriptionCards, type Describing } from './components/DescriptionCards'
-import { descriptionOf, groupDescribable, withDescription } from './utils/description'
+import { descriptionOf, withDescription } from './utils/description'
 import { FrameLinks } from './components/FrameLinks'
 import { createPortal } from 'react-dom'
 import { usePanelSlot } from './utils/panelSlot'
@@ -41,7 +41,7 @@ import { touch } from './utils/touch'
 import { TutorialHint } from './components/TutorialHint'
 import { watermarkBox, watermarkSvg } from '../../src/core/watermark'
 import { watermarkPng } from './utils/watermarkPng'
-import { actionTarget, groupEvidenceTarget, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
+import { actionTarget, groupTargetOf, subtextOf, textBackgroundFill, withSubtext, withSubtextsFollowing, withTextBackground, withTextBackgroundsFollowing } from './utils/textParts'
 import { tableAt, withLastRowRemoved, withRowAdded } from './utils/tableRows'
 import { withParticipantsRestored } from './utils/participants'
 import { withPlainBindings } from './utils/bindings'
@@ -751,10 +751,9 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
   // An arrow, a line, a drawing or a frame has nothing the actions are for.
   const hasActions = (e: ExcalidrawElement): boolean => !['arrow', 'line', 'freedraw', 'frame'].includes(e.type)
   const single = actionTargetElement && hasActions(actionTargetElement) ? actionTargetElement : undefined
-  // A table or a participant with evidence is a group: its card shows the link, and nothing that would add to it.
-  const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupEvidenceTarget(sceneElements, viewState.selectedElementIds) : undefined
-  const grouped = !single && sceneLoadStatus === 'ready' && viewState ? groupDescribable(sceneElements, viewState.selectedElementIds) : undefined
-  const actionable = single ?? groupTarget ?? grouped
+  // A table or a participant is a group: it has a link and a description, and nothing that would add to its text.
+  const groupTarget = !single && sceneLoadStatus === 'ready' && viewState ? groupTargetOf(sceneElements, viewState.selectedElementIds) : undefined
+  const actionable = single ?? groupTarget
   const panelSlot = usePanelSlot(!!actionable)
   const activeFrame = viewState
     ? activeFrameId(frames, { x: -viewState.scrollX, y: -viewState.scrollY, width: viewState.width / viewState.zoom.value, height: viewState.height / viewState.zoom.value })

@@ -116,8 +116,7 @@ export async function updateDiagram(args: unknown) {
   const labelChanges: Array<{ node: ExtractedNode; label: string }> = [];
   const colourChanges: Array<{ node: ExtractedNode; color: ColorName }> = [];
   const linkChanges: Array<{ node: ExtractedNode; link: string | null }> = [];
-  const evidenceChanges: Array<{ element: string; evidence: Evidence }> = [];
-  const descriptionChanges: Array<{ element: string; description: string }> = [];
+  const dataChanges: Array<{ element: string; evidence?: Evidence; description?: string | null }> = [];
   const targets = linkTargets(all);
   // An empty link takes it away; nodes added in this request can be linked to.
   const addedNodes = (add?.nodes ?? []).map(n => ({ id: n.id, label: n.label, element: n.id }));
@@ -132,9 +131,9 @@ export async function updateDiagram(args: unknown) {
     const node = live(edit.node);
     if (edit.label !== undefined && edit.label !== node.label) { labelChanges.push({ node, label: edit.label }); summary.push(`Renamed ${named(node)} to "${edit.label}"`); }
     if (edit.color) { colourChanges.push({ node, color: edit.color }); summary.push(`Made ${named(node)} ${edit.color}`); }
-    if (edit.evidence) { evidenceChanges.push({ element: node.element, evidence: edit.evidence }); summary.push(`Set the evidence of ${named(node)}`); }
+    if (edit.evidence) { dataChanges.push({ element: node.element, evidence: edit.evidence }); summary.push(`Set the evidence of ${named(node)}`); }
     if (edit.description !== undefined) {
-      descriptionChanges.push({ element: node.element, description: edit.description });
+      dataChanges.push({ element: node.element, description: edit.description || null });
       summary.push(edit.description ? `Described ${named(node)}` : `Took the description off ${named(node)}`);
     }
     if (edit.link !== undefined) {
@@ -174,7 +173,7 @@ export async function updateDiagram(args: unknown) {
     const edge = findEdge(canvas, from, to, edit.current);
     if (removedArrows.has(edge.element)) throw new Error(`The arrow ${named(from)} → ${named(to)} is being removed in the same request`);
     edgeChanges.push({ edge, label: edit.label, style: edit.style });
-    if (edit.evidence) evidenceChanges.push({ element: edge.element, evidence: edit.evidence });
+    if (edit.evidence) dataChanges.push({ element: edge.element, evidence: edit.evidence });
     summary.push(`Changed the arrow ${named(from)} → ${named(to)}${edit.label ? ` to say "${edit.label}"` : ''}${edit.style ? ` (${edit.style})` : ''}${edit.evidence ? ', with its evidence' : ''}`);
   }
 
@@ -517,13 +516,12 @@ export async function updateDiagram(args: unknown) {
       await updateElementStrict({ id, ...box, ...(!bound && text !== undefined ? { label: { ...element.label, text } } : {}) } as never);
     }
   }
-  for (const { element, evidence } of evidenceChanges) {
+  for (const { element, ...data } of dataChanges) {
     const target = byElement.get(element)!;
-    // A description set in the same request is written from this copy.
-    target.customData = { ...target.customData, evidence };
+    // Kept on this copy, for a node named twice in one request.
+    target.customData = { ...target.customData, ...data };
     await updateElementStrict({ id: element, customData: target.customData } as never);
   }
-  for (const { element, description } of descriptionChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, description: description || null } } as never);
   if (fit.length) await fitToText(fit);
 
   // The new nodes and their arrows are created in one request.

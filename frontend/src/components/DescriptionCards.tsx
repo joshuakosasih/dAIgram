@@ -56,21 +56,19 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
   })
 
   // Leaving the card keeps what was typed; only Escape and Cancel drop it.
-  const keep = useRef(() => {})
-  keep.current = () => { if (editing && draft.trim() !== text) onSave(draft.trim()) }
+  const keep = (): void => { if (editing && draft.trim() !== text) onSave(draft.trim()) }
   const leave = (): void => {
-    keep.current()
+    keep()
     onClose()
   }
-  const left = useRef(leave)
-  left.current = leave
+
   useEffect(() => {
     const press = (event: PointerEvent): void => {
       const target = event.target as Element
       if (card.current?.contains(target)) return
       // A badge or the actions say themselves which card is open next, if any.
-      if (target.closest?.('.description-badge, .element-actions')) keep.current()
-      else left.current()
+      if (target.closest?.('.description-badge, .element-actions')) keep()
+      else leave()
     }
     const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }
     window.addEventListener('pointerdown', press, true)
@@ -79,7 +77,7 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
       window.removeEventListener('pointerdown', press, true)
       window.removeEventListener('keydown', key, true)
     }
-  }, [onClose])
+  })
 
   return (
     <div ref={card} className="evidence-card description-card" role="dialog" aria-label="Description" style={place}>
@@ -88,7 +86,7 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
         <button className="evidence-close" aria-label="Close" onClick={leave}>×</button>
       </div>
       {editing ? (
-        <form onSubmit={(event) => { event.preventDefault(); onSave(draft.trim()); onClose() }}>
+        <form onSubmit={(event) => { event.preventDefault(); leave() }}>
           <textarea value={draft} maxLength={MAX_DESCRIPTION} rows={6} autoFocus aria-label="Description text" placeholder="What this is, what to know about it" onChange={(event) => setDraft(event.target.value)} />
           <span className="description-buttons">
             <button type="submit" className="btn-primary">Save</button>
