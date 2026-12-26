@@ -140,6 +140,14 @@ try {
     assert.deepEqual(ids(scenes.after), ids(full.after), 'all of v2 is next to a change');
   });
 
+  await check('with focus, a group an arrow joins is drawn with what it holds', () => {
+    const at = (id, x, extra = {}) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...extra });
+    const group = { id: 'g', type: 'rectangle', x: 190, y: -40, width: 320, height: 130, customData: { intent: { group: 'g' } } };
+    const was = [at('a', 0), at('b', 200), at('c', 400), at('d', 2000), group];
+    const is = [...was, { id: 'ag', type: 'arrow', x: 100, y: 30, points: [[0, 0], [90, 0]], endArrowhead: 'arrow', startBinding: { elementId: 'a' }, endBinding: { elementId: 'g' } }];
+    assert.deepEqual(compareDiagrams(was, is, { focus: true }).scenes.after.map(e => e.id).sort(), ['a', 'ag', 'b', 'c', 'g']);
+  });
+
   await check('a frame narrows both sides to what is on it', async () => {
     const box = (id, x, frameId) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...(frameId ? { frameId } : {}) });
     const frame = { id: 'f', type: 'frame', x: -20, y: -20, width: 200, height: 120, name: 'Core' };
@@ -167,6 +175,20 @@ try {
   });
 
   // After the last fetch: it blocks this process for long enough that the server drops the idle connection.
+  await check('with focus, a sequence diagram keeps the lifelines of its participants', async () => {
+    const sequence = label => ({ type: 'sequence', nodes: ['u', 'v', 'w', 'far'].map(id => ({ id, label: id })), edges: [{ from: 'u', to: 'v', label }, { from: 'v', to: 'w', label: 'b' }, { from: 'w', to: 'far', label: 'c' }] });
+    const drawn = async definition => {
+      await fetch(`${base}/api/elements/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elements: [] }) });
+      draw('seq.json', definition);
+      return scene();
+    };
+    const [was, is] = [await drawn(sequence('a')), await drawn(sequence('changed'))];
+    const kept = compareDiagrams(was, is, { focus: true }).scenes.after;
+    const lifelines = scene => scene.filter(e => e.customData?.intent?.part === 'lifeline').length;
+    assert.equal(lifelines(was), 4);
+    assert.equal(lifelines(kept), 3, 'the changed two and their neighbour, not the one further off');
+  });
+
   await check('thousands of groups over the same nodes are compared in seconds, with short member lists', () => {
     const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
     const boxes = many(2500, i => box(`n${i}`, 0));
