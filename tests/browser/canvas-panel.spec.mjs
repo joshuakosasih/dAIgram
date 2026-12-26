@@ -527,3 +527,25 @@ test('an image upload refused with 401 says the person is signed out', async ({ 
   });
   await expect(signedOutAlert(page)).toBeVisible();
 });
+
+test('a host puts a button on a frame, which opens its page for that frame', async ({ page, request }) => {
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ id: 'fr', type: 'frame', name: 'Models', x: 200, y: 200, width: 400, height: 300 }] } });
+  let note = 'Source changed';
+  await page.route('**/api/nav', route => route.fulfill({ json: { success: true, links: [], name: 'Acme board' } }));
+  await page.route('**/api/nav?canvas=main', route => route.fulfill({ json: { success: true, links: [], frames: [
+    { frame: 'fr', label: 'Update', href: '/host-update', note },
+    { frame: 'gone', label: 'Nowhere', href: '/host-update' },
+    { frame: 'fr', label: 'Elsewhere', href: 'https://evil.example' }] } }));
+  await page.route('**/host-update**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title><p id="host">updating</p>' }));
+  await page.goto('/');
+  await expect(page.locator('.frame-link')).toHaveText(['UpdateSource changed']);
+  await page.locator('.frame-link').click();
+  const dialog = page.getByRole('dialog', { name: 'Update' });
+  await expect(page.frameLocator('iframe[title="Update"]').locator('#host')).toHaveText('updating');
+  expect(await page.locator('iframe[title="Update"]').getAttribute('src')).toBe('/host-update?canvas=main&frame=fr&embed=1');
+  note = '';
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.frame-link')).toHaveText(['Update']);
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+});
