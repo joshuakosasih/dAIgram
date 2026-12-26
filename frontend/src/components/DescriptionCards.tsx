@@ -12,6 +12,8 @@ interface Props {
   onOpen: (open: Describing | null) => void
   onSave: (id: string, description: string) => void
   locked: boolean
+  /** A selected element has a resize handle where its badge sits: the badge moves clear of it. */
+  selected: Readonly<Record<string, boolean>>
   toScreen: (point: { x: number; y: number }) => { x: number; y: number }
   zoom: number
 }
@@ -54,15 +56,21 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
   })
 
   // Leaving the card keeps what was typed; only Escape and Cancel drop it.
-  const leave = useRef(() => {})
-  leave.current = () => {
-    if (editing && draft.trim() !== text) onSave(draft.trim())
+  const keep = useRef(() => {})
+  keep.current = () => { if (editing && draft.trim() !== text) onSave(draft.trim()) }
+  const leave = (): void => {
+    keep.current()
     onClose()
   }
+  const left = useRef(leave)
+  left.current = leave
   useEffect(() => {
     const press = (event: PointerEvent): void => {
       const target = event.target as Element
-      if (!card.current?.contains(target) && !target.closest?.('.description-badge, .element-actions')) leave.current()
+      if (card.current?.contains(target)) return
+      // A badge or the actions say themselves which card is open next, if any.
+      if (target.closest?.('.description-badge, .element-actions')) keep.current()
+      else left.current()
     }
     const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }
     window.addEventListener('pointerdown', press, true)
@@ -77,7 +85,7 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
     <div ref={card} className="evidence-card description-card" role="dialog" aria-label="Description" style={place}>
       <div className="evidence-head">
         <strong>Description</strong>
-        <button className="evidence-close" aria-label="Close" onClick={() => leave.current()}>×</button>
+        <button className="evidence-close" aria-label="Close" onClick={leave}>×</button>
       </div>
       {editing ? (
         <form onSubmit={(event) => { event.preventDefault(); onSave(draft.trim()); onClose() }}>
@@ -98,7 +106,7 @@ function DescriptionCard({ text, editing, locked, at, onEdit, onSave, onClose }:
 }
 
 /** A badge on every element that has a description, and the card that shows or edits one. */
-export function DescriptionCards({ elements, open, onOpen, onSave, locked, toScreen, zoom }: Props): JSX.Element {
+export function DescriptionCards({ elements, open, onOpen, onSave, locked, selected, toScreen, zoom }: Props): JSX.Element {
   const byId = new Map(elements.map((e) => [e.id, e]))
   const scale = Math.min(1, Math.max(0.6, zoom))
   const shown = open ? elements.find((e) => e.id === open.id && !e.isDeleted) : undefined
@@ -116,6 +124,7 @@ export function DescriptionCards({ elements, open, onOpen, onSave, locked, toScr
             <button
               key={element.id}
               className="description-badge"
+              data-selected={selected[element.id] || undefined}
               title={text.length > 120 ? `${text.slice(0, 120)}…` : text}
               aria-label="Description"
               aria-expanded={open?.id === element.id}

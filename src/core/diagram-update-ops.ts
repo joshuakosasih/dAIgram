@@ -517,7 +517,12 @@ export async function updateDiagram(args: unknown) {
       await updateElementStrict({ id, ...box, ...(!bound && text !== undefined ? { label: { ...element.label, text } } : {}) } as never);
     }
   }
-  for (const { element, evidence } of evidenceChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, evidence } } as never);
+  for (const { element, evidence } of evidenceChanges) {
+    const target = byElement.get(element)!;
+    // A description set in the same request is written from this copy.
+    target.customData = { ...target.customData, evidence };
+    await updateElementStrict({ id: element, customData: target.customData } as never);
+  }
   for (const { element, description } of descriptionChanges) await updateElementStrict({ id: element, customData: { ...byElement.get(element)!.customData, description: description || null } } as never);
   if (fit.length) await fitToText(fit);
 

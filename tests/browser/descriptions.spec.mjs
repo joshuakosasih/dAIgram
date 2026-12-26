@@ -50,3 +50,30 @@ test('a description is added from the panel, read from its badge, edited and rem
   await expect(badge).toBeHidden();
   await saved(page, request, undefined);
 });
+
+test('a badge pressed while typing keeps the text, and the badge of a selected shape leaves its corner to resize by', async ({ page, request }) => {
+  const other = { id: 'b', type: 'rectangle', x: 700, y: 250, width: 200, height: 90, customData: { description: 'Second' } };
+  await request.post('/api/elements/sync', { data: { elements: [] } });
+  await request.post('/api/elements/batch', { data: { elements: [{ ...rect, customData: { description: 'First' } }, label, other] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Save now', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1500);
+
+  const badges = page.getByRole('button', { name: 'Description', exact: true });
+  const card = page.getByRole('dialog', { name: 'Description' });
+  await badges.first().click();
+  await card.getByRole('button', { name: 'Edit' }).click();
+  await card.getByRole('textbox').fill('Kept on the way to another');
+  await badges.nth(1).click();
+  await expect(card).toContainText('Second');
+  await saved(page, request, 'Kept on the way to another');
+
+  await page.mouse.click(1100, 700);
+  await page.mouse.click(320, 302);
+  await page.mouse.move(296, 298);
+  await page.mouse.down();
+  await page.mouse.move(250, 260, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Save now', exact: true }).click();
+  await expect.poll(async () => (await (await request.get('/api/elements')).json()).elements.find(e => e.id === 'a').width).toBeGreaterThan(220);
+});

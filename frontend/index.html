@@ -302,6 +302,7 @@
         .evidence-card-layer { z-index: 10; }
         .evidence-badge { position: absolute; transform: translate(-50%, -50%) scale(var(--scale)); display: flex; align-items: center; justify-content: center; min-width: 22px; height: 18px; padding: 0 3px; border: 1px solid #fff; border-radius: 9px; background: #e9ecef; color: #343a40; font: 700 10px/1 monospace; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
         .description-badge { position: absolute; transform: translate(-50%, -50%) scale(var(--scale)); display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid #fff; border-radius: 50%; background: #fff3bf; color: #5c3d00; font: 700 13px/1 sans-serif; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+        .description-badge[data-selected] { transform: translate(12px, 8px) scale(var(--scale)); }
         .description-card .description-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
         .description-card form { display: flex; flex-direction: column; gap: 6px; }
         .description-card textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 6px 8px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--ui-line, #ced4da); border-radius: var(--ui-radius, 6px); }

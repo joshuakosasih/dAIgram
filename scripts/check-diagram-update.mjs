@@ -702,6 +702,10 @@ try {
     assert.deepEqual(await of(), { a: 'First', t: 'Rows', n: 'New' });
     await tool('update_diagram', { change: { nodes: [{ node: 'a', description: '' }] } });
     assert.equal((await of()).a, undefined);
+    await tool('update_diagram', { change: { nodes: [{ node: 'a', evidence: { grade: 'inferred' } }] } });
+    await tool('update_diagram', { change: { nodes: [{ node: 'a', evidence: { grade: 'parsed', file: 'src/a.ts', lines: [1, 2] }, description: 'both' }] } });
+    const a = (await tool('extract_diagram', {})).nodes.find(n => n.id === 'a');
+    assert.deepEqual([a.evidence.grade, a.description], ['parsed', 'both']);
   });
 
   await check('rows can be set only on a table', async () => {

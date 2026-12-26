@@ -2063,6 +2063,7 @@ function App({ canvasId, readOnly, host, locked: userLocked, onLockedChange, tak
               setViewTick((tick) => tick + 1)
             }}
             locked={locked}
+            selected={viewState.selectedElementIds}
             toScreen={sceneToLayer}
             zoom={viewState.zoom.value}
           />
