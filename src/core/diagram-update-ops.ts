@@ -346,12 +346,17 @@ export async function updateDiagram(args: unknown) {
 
   const pushed = new Set<string>();
   // Arrows between two shapes that go down by the same amount go with them, bends and all.
-  const carried: Array<{ id: string; x: number; y: number; points: unknown }> = [];
+  // Sent as they were: the server changes a bound arrow's shape as each shape it joins is written.
+  const carried: Array<Record<string, unknown> & { id: string }> = [];
+  const down = new Map<string, number>();
+  const origin = [...before];
   if (tables.some((t, i) => t.plan.box.height > before[i]!.height)) {
     // What is being removed goes with its own text, and is not written again.
     const staying = remaining.filter(e => !(e.containerId && gone.has(e.containerId)));
     const growing = tables.map(t => ({ card: t.node.element, parts: partsOf(t), box: t.plan.box }));
-    const { down, sizes } = makeRoom(staying, zones, new Set([...zones.keys()].filter(isLane)), growing);
+    const room = makeRoom(staying, zones, new Set([...zones.keys()].filter(isLane)), growing);
+    const { sizes } = room;
+    for (const [id, dy] of room.down) down.set(id, dy);
     for (const e of staying) if (e.containerId && down.has(e.containerId)) down.set(e.id, down.get(e.containerId)!);
     const shifted = [...zones].filter(([id]) => down.has(id));
     const endDown = (arrow: ServerElement, end: 0 | 1): number => {
@@ -364,7 +369,11 @@ export async function updateDiagram(args: unknown) {
     };
     for (const arrow of staying.filter(e => e.type === 'arrow')) {
       const dy = endDown(arrow, 0);
-      if (dy && dy === endDown(arrow, 1)) carried.push({ id: arrow.id, x: arrow.x, y: arrow.y + dy, points: (arrow as { points?: unknown }).points });
+      if (!dy || dy !== endDown(arrow, 1)) continue;
+      const { points, width, height, fixedSegments } = arrow as unknown as Record<string, unknown>;
+      carried.push({ id: arrow.id, x: arrow.x, y: arrow.y + dy, points, width, height, ...(fixedSegments ? { fixedSegments } : {}) });
+      const label = staying.find(e => e.type === 'text' && e.containerId === arrow.id);
+      if (label) down.set(label.id, dy);
     }
     for (const [id, size] of sizes) { zones.set(id, size); grownZones.add(id); }
     for (const [index, { node, plan }] of tables.entries()) {
@@ -400,10 +409,11 @@ export async function updateDiagram(args: unknown) {
   }
   for (const [index, { node, plan }] of tables.entries()) {
     const was = before[index]!;
-    const self = { was, box: plan.box };
-    const rest = [...solid.filter(e => !tableParts.has(e.id)).map(boxOf), ...tables.filter((_, i) => i !== index).map(t => t.plan.box)];
-    // A shape that moved was where it is now less what it moved, which is no nearer than before to a table that only grew.
-    if (rest.some(other => crowding(self, { was: other, box: other }))) warnings.push(`${named(node)} is bigger now and is up against another shape`);
+    const rest = [
+      ...solid.filter(e => !tableParts.has(e.id)).map(e => ({ was: { ...boxOf(e), y: e.y - (down.get(e.id) ?? 0) }, box: boxOf(e) })),
+      ...tables.flatMap((t, i) => (i === index ? [] : [{ was: origin[i]!, box: t.plan.box }]))
+    ];
+    if (rest.some(other => crowding({ was: origin[index]!, box: plan.box }, other))) warnings.push(`${named(node)} is bigger now and is up against another shape`);
     obstacles.push(plan.box);
     for (const group of canvas.groups.filter(g => g.nodes.includes(node.id))) {
       const lane = isLane(group.element) ? zones.get(group.element)! : undefined;
@@ -589,11 +599,6 @@ export async function updateDiagram(args: unknown) {
     })
   ].map(e => prepareElement(e));
   const created = elements.length ? await batchCreateElementsStrict(elements as ServerElement[]) : [];
-  const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
-  // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
-  const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...pushed]);
-  const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
-  if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   for (const id of grownZones) {
     const zone = byElement.get(id)!;
     const next = zones.get(id)!;
@@ -605,6 +610,11 @@ export async function updateDiagram(args: unknown) {
       await updateElementStrict({ id: title.id, x: title.x + next.x - zone.x, y: title.y + next.y - zone.y } as never);
     }
   }
+  const arrows = created.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed).map(e => e.id);
+  // An arrow followed each row while the others were still in their old places, so the elbow ones are routed once all is written.
+  const resized = new Set([...tables.flatMap(t => t.plan.moved.map(m => m.id)), ...pushed]);
+  const elbows = all.filter(e => e.type === 'arrow' && (e as { elbowed?: boolean }).elbowed && !(e as { fixedSegments?: unknown[] }).fixedSegments?.length && !gone.has(e.id) && arrowEnds(e).every(Boolean) && arrowEnds(e).some(end => resized.has(end!))).map(e => e.id);
+  if (arrows.length || elbows.length) await routeArrowsStrict([...arrows, ...elbows]);
   const inFrame = new Map<string, ServerElement[]>();
   const holds = (frameId: string, element: ServerElement): void => { inFrame.set(frameId, [...(inFrame.get(frameId) ?? []), element]); };
   if (scope) created.filter(e => e.frameId === scope.frame.id).forEach(e => holds(scope.frame.id, e));

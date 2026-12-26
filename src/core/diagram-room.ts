@@ -45,11 +45,14 @@ export interface Growing { card: string; parts: readonly string[]; box: Box }
 export function makeRoom(elements: readonly ServerElement[], zones: ReadonlyMap<string, Box>, lanes: ReadonlySet<string>, tables: readonly Growing[]): { down: Map<string, number>; sizes: Map<string, Box> } {
   const byId = new Map(elements.map(e => [e.id, e]));
   const inLane = (box: Box): boolean => [...lanes].some(id => centreIn(box, zones.get(id)!));
-  // A shape's pieces are grouped with it, but its subtext only names it.
+  // A shape's subtext goes with it. What is grouped moves as one, by the largest of its groups, as a container and its members
+  // do; where that group also holds a table that grows, each smaller group moves by itself.
+  const ownerOf = (e: ServerElement): ServerElement => byId.get(String((e.customData as { subtextOf?: unknown } | undefined)?.subtextOf)) ?? e;
+  const holdsTable = new Set(tables.flatMap(t => byId.get(t.card)!.groupIds?.slice(1) ?? []));
   const keyOf = (e: ServerElement): string => {
-    const owner = byId.get(String((e.customData as { subtextOf?: unknown } | undefined)?.subtextOf));
-    const of = owner ?? e;
-    return of.groupIds?.[0] ?? of.id;
+    const of = ownerOf(e);
+    const outer = of.groupIds?.at(-1);
+    return outer !== undefined && !holdsTable.has(outer) ? outer : of.groupIds?.[0] ?? of.id;
   };
   const groups = new Map<string, ServerElement[]>();
   for (const e of elements) {

@@ -769,6 +769,29 @@ try {
     assert.deepEqual([...group.nodes].sort(), ['l', 'r']);
   });
 
+  await check('a pushed container keeps its members, and its pinned arrow and that arrow\'s label go whole', async () => {
+    await clear();
+    await tool('layout_diagram', { nodes: [tableNode('top'), { id: 'u' }, { id: 'db', kind: 'database' }], edges: [{ from: 'top', to: 'u' }, { from: 'u', to: 'db', label: 'reads' }] });
+    await tool('create_container', { ids: ['u', 'db'], title: 'C' });
+    const drawn = await scene();
+    const arrow = drawn.find(e => e.type === 'arrow' && (e.end?.id ?? e.endElementId ?? e.endBinding?.elementId) === 'db');
+    const [from, to] = [arrow.points[0], arrow.points.at(-1)];
+    const points = [from, [30, from[1]], [30, to[1]], to];
+    await fetch(`${base}/api/elements/${arrow.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ points, fixedSegments: [{ index: 2, start: points[1], end: points[2] }] }) });
+    const before = await scene();
+    const was = positions(before);
+    const stored = before.find(e => e.id === arrow.id);
+    const result = await tool('update_diagram', { change: { nodes: [{ node: 'top', rows: names(8) }] } });
+    assert.ok(!result.warnings, JSON.stringify(result.warnings));
+    const all = await scene();
+    const now = positions(all);
+    const down = now.u[1] - was.u[1];
+    assert.ok(down > 0);
+    for (const id of Object.keys(was).filter(id => !id.startsWith('top'))) assert.equal(now[id][1] - was[id][1], down, id);
+    const moved = all.find(e => e.id === arrow.id);
+    assert.deepEqual([moved.points, moved.fixedSegments, moved.height, moved.y], [stored.points, stored.fixedSegments, stored.height, stored.y + down]);
+  });
+
   await check('rows can be set only on a table', async () => {
     await clear();
     await tool('layout_diagram', { nodes: [{ id: 'a' }] });
