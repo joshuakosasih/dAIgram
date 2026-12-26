@@ -174,7 +174,6 @@ try {
     assert.throws(() => cli(['compare', 'v1', '--frame', 'nowhere']), /No frame/);
   });
 
-  // After the last fetch: it blocks this process for long enough that the server drops the idle connection.
   await check('with focus, a sequence diagram keeps the lifelines of its participants', async () => {
     const sequence = label => ({ type: 'sequence', nodes: ['u', 'v', 'w', 'far'].map(id => ({ id, label: id })), edges: [{ from: 'u', to: 'v', label }, { from: 'v', to: 'w', label: 'b' }, { from: 'w', to: 'far', label: 'c' }] });
     const drawn = async definition => {
@@ -193,6 +192,7 @@ try {
     assert.equal(lifelines(two), 3, 'none of the other drawing');
   });
 
+  // After the last fetch: it blocks this process for long enough that the server drops the idle connection.
   await check('thousands of groups over the same nodes are compared in seconds, with short member lists', () => {
     const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
     const boxes = many(2500, i => box(`n${i}`, 0));
