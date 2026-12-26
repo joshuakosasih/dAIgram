@@ -207,7 +207,7 @@ Notes:
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/compare` | `{before, after?, pictures?, frame?}`: each side a snapshot name or an array of elements, `after` defaulting to the canvas; `pictures: true` adds the two marked scenes |
+| `POST` | `/api/compare` | `{before, after?, pictures?, focus?, frame?}`: each side a snapshot name or an array of elements, `after` defaulting to the canvas; `pictures: true` adds the two marked scenes, `focus: true` keeps in them only the changes and their neighbours |
 
 ### System
 

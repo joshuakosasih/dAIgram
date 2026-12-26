@@ -119,6 +119,27 @@ try {
     assert.equal(stroke(scenes.after, 'users:row-1').opacity, 55);
   });
 
+  await check('with focus, only the changes and their neighbours are drawn, closed up, alike on both sides', () => {
+    const at = (id, x) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id } });
+    const joins = (id, from, to) => ({ id, type: 'arrow', x: 0, y: 30, points: [[0, 0], [10, 0]], endArrowhead: 'arrow', startBinding: { elementId: from }, endBinding: { elementId: to } });
+    const was = [at('a', 0), at('b', 200), at('far', 2000), at('c', 4000), joins('ab', 'a', 'b'), { id: 'note', type: 'text', x: 0, y: 500, width: 40, height: 20, text: 'note' }];
+    const is = was.map(e => (e.id === 'c' ? { ...e, label: { text: 'C2' } } : e.id === 'a' ? { ...e, label: { text: 'A2' } } : e));
+    const { scenes, comparison } = compareDiagrams(was, is, { focus: true });
+    for (const scene of [scenes.before, scenes.after]) {
+      assert.deepEqual(scene.map(e => e.id).sort(), ['a', 'ab', 'b', 'c']);
+      assert.deepEqual(['a', 'b', 'c'].map(id => scene.find(e => e.id === id).x), [0, 180, 360]);
+    }
+    assert.deepEqual(comparison, compareDiagrams(was, is).comparison, 'focus changes only the pictures');
+    assert.equal(compareDiagrams(was, was, { focus: true }).scenes.after.length, was.length, 'nothing to focus on: the whole scene');
+  });
+
+  await check('with focus, a changed table is drawn whole', () => {
+    const { scenes } = compareDiagrams(before, after, { focus: true });
+    const full = compareDiagrams(before, after).scenes;
+    const ids = scene => scene.map(e => e.id).sort();
+    assert.deepEqual(ids(scenes.after), ids(full.after), 'all of v2 is next to a change');
+  });
+
   await check('a frame narrows both sides to what is on it', async () => {
     const box = (id, x, frameId) => ({ id, type: 'rectangle', x, y: 0, width: 100, height: 60, label: { text: id }, ...(frameId ? { frameId } : {}) });
     const frame = { id: 'f', type: 'frame', x: -20, y: -20, width: 200, height: 120, name: 'Core' };

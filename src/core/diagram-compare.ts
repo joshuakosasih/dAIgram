@@ -4,6 +4,7 @@ import type { Evidence } from './evidence.js';
 import { isShapeKind } from './shapes.js';
 import { extractDiagram, type ExtractedDiagram, type ExtractedEdge, type ExtractedNode } from './diagram-extract.js';
 import { norm } from './links.js';
+import { squeezed } from './compare-focus.js';
 
 export interface Comparison {
   same: boolean;
@@ -31,12 +32,14 @@ const FADED = 55;
 const drawnWith = (node: ExtractedNode): string[] =>
   [node.element, node.parts?.header, node.parts?.body, node.labelElement, ...Object.values(node.columns ?? {}), ...(node.contents ?? [])].filter((id): id is string => !!id);
 
+/** The ids an element can be drawn as a part of: its own first. */
+function ownersOf(e: ServerElement): string[] {
+  const shapeGroup = (e.groupIds as string[] | undefined)?.find(g => g.endsWith(':shape'))?.slice(0, -':shape'.length);
+  return [e.id, e.containerId, shapeGroup, e.customData?.subtextOf] as string[];
+}
+
 function marked(elements: readonly ServerElement[], marks: ReadonlyMap<string, Mark>): ServerElement[] {
-  const markOf = (e: ServerElement): Mark | undefined => {
-    const shapeGroup = (e.groupIds as string[] | undefined)?.find(g => g.endsWith(':shape'))?.slice(0, -':shape'.length);
-    const owners = [e.id, e.containerId, shapeGroup, e.customData?.subtextOf];
-    return owners.map(id => marks.get(id as string)).find(Boolean);
-  };
+  const markOf = (e: ServerElement): Mark | undefined => ownersOf(e).map(id => marks.get(id)).find(Boolean);
   return elements.filter(e => !e.isDeleted).map(e => {
     const mark = markOf(e);
     if (!mark) return { ...e, opacity: FADED };
@@ -155,8 +158,34 @@ function colourOf(node: ExtractedNode, byId: ReadonlyMap<string, ServerElement>)
 /** What evidence says, without the commit, which moves on while the lines it points at stay. */
 const cites = (e: Evidence | undefined): string => (e ? [e.grade, e.file, e.lines?.join('-'), e.symbol, e.quote].filter(Boolean).join(' ') : '');
 
-/** What changed from one scene's diagram to another's. */
-export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[]): { comparison: Comparison; scenes: MarkedScenes } {
+interface Side { diagram: ExtractedDiagram; marks: ReadonlyMap<string, Mark>; idOf: (id: string) => string }
+
+/** The elements to keep of each side: what is marked and what an arrow joins it to. Undefined when no node or arrow is marked. */
+function nearChanges(sides: readonly Side[]): Array<Set<string>> | undefined {
+  const differs = (marks: ReadonlyMap<string, Mark>, id: string): boolean => marks.has(id) && marks.get(id) !== 'kept';
+  const changed = new Set<string>();
+  for (const { diagram, marks, idOf } of sides) {
+    for (const node of diagram.nodes) if (differs(marks, node.element)) changed.add(idOf(node.id));
+    for (const edge of diagram.edges) if (differs(marks, edge.element)) { changed.add(idOf(edge.from)); changed.add(idOf(edge.to)); }
+    for (const group of diagram.groups) if (differs(marks, group.element)) for (const id of group.nodes) changed.add(idOf(id));
+  }
+  if (!changed.size) return undefined;
+  const near = new Set(changed);
+  for (const { diagram, idOf } of sides) {
+    for (const { from, to } of diagram.edges) {
+      if (changed.has(idOf(from))) near.add(idOf(to));
+      if (changed.has(idOf(to))) near.add(idOf(from));
+    }
+  }
+  return sides.map(({ diagram, marks, idOf }) => new Set([
+    ...diagram.nodes.filter(n => near.has(idOf(n.id))).flatMap(drawnWith),
+    ...diagram.edges.filter(e => near.has(idOf(e.from)) && near.has(idOf(e.to))).map(e => e.element),
+    ...diagram.groups.filter(g => differs(marks, g.element)).flatMap(g => [g.element, ...(g.title ? [g.title] : [])])
+  ]));
+}
+
+/** What changed from one scene's diagram to another's. With `focus`, the scenes hold only the changes and their neighbours. */
+export function compareDiagrams(beforeElements: readonly ServerElement[], afterElements: readonly ServerElement[], options: { focus?: boolean } = {}): { comparison: Comparison; scenes: MarkedScenes } {
   const [before, after] = [extractDiagram(beforeElements), extractDiagram(afterElements)];
   const nodes = pair(before.nodes, after.nodes, n => n.label);
   const groups = pair(before.groups, after.groups, g => g.label);
@@ -269,5 +298,14 @@ export function compareDiagrams(beforeElements: readonly ServerElement[], afterE
   const [added, removed] = [listed(nameAfter, came), listed(nameBefore, gone)];
   const same = [...Object.values(added), ...Object.values(removed), changed].every(list => list.length === 0);
   const warnings = [...new Set([...before.warnings, ...after.warnings])];
-  return { comparison: { same, added, removed, changed, ...(warnings.length ? { warnings } : {}) }, scenes: { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) } };
+  let scenes: MarkedScenes = { before: marked(beforeElements, marksBefore), after: marked(afterElements, marksAfter) };
+  const keep = options.focus ? nearChanges([
+    { diagram: before, marks: marksBefore, idOf: id => now.get(id) ?? id },
+    { diagram: after, marks: marksAfter, idOf: id => id }
+  ]) : undefined;
+  if (keep) {
+    const [was, is] = squeezed([scenes.before, scenes.after].map((scene, i) => scene.filter(e => ownersOf(e).some(id => keep[i]!.has(id)))));
+    scenes = { before: was!, after: is! };
+  }
+  return { comparison: { same, added, removed, changed, ...(warnings.length ? { warnings } : {}) }, scenes };
 }

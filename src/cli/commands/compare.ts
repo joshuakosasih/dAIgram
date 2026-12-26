@@ -16,11 +16,11 @@ function sceneRef(value: string): string | object[] {
 }
 
 export async function compare(argv: string[]): Promise<void> {
-  const { positionals, flags } = parseArgs(argv, { to: { takesValue: true }, out: { takesValue: true }, frame: { takesValue: true } });
-  if (positionals.length !== 1) throw new CliUsageError('Usage: daigram compare <snapshot|file.excalidraw> [--to <snapshot|file.excalidraw>] [--frame <name|id>] [--out <name>]');
+  const { positionals, flags } = parseArgs(argv, { to: { takesValue: true }, out: { takesValue: true }, frame: { takesValue: true }, focus: { takesValue: false } });
+  if (positionals.length !== 1) throw new CliUsageError('Usage: daigram compare <snapshot|file.excalidraw> [--to <snapshot|file.excalidraw>] [--frame <name|id>] [--out <name> [--focus]]');
   await ensureCanvasRunning();
   const out = typeof flags.out === 'string' ? flags.out : undefined;
-  const { pictures, ...comparison } = await compareScenes({ before: sceneRef(positionals[0]!), ...(typeof flags.to === 'string' ? { after: sceneRef(flags.to) } : {}), ...(out ? { pictures: true } : {}), ...(typeof flags.frame === 'string' ? { frame: flags.frame } : {}) });
+  const { pictures, ...comparison } = await compareScenes({ before: sceneRef(positionals[0]!), ...(typeof flags.to === 'string' ? { after: sceneRef(flags.to) } : {}), ...(out ? { pictures: true } : {}), ...(flags.focus ? { focus: true } : {}), ...(typeof flags.frame === 'string' ? { frame: flags.frame } : {}) });
   const written = pictures && (['before', 'after'] as const).map(side => {
     const file = `${out}-${side}.png`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
